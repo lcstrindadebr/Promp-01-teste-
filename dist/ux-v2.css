@@ -252,3 +252,9 @@ button.campaign-group-stat:disabled { cursor: default; }
 
 /* Horário de atendimento do convênio ConsigX */
 .consigx-hours { display: block; margin-top: 6px; color: var(--crm-secondary); font-size: 12px; }
+/* Refazer consultas da campanha */
+.redo-dialog { max-width: 520px; }
+.redo-options { border: 0; padding: 0; margin: 16px 0 8px; display: grid; gap: 10px; }
+.redo-options label { display: flex; gap: 10px; align-items: center; min-height: 32px; }
+.redo-options label:has(input:disabled) { color: var(--crm-secondary); }
+.redo-options legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
