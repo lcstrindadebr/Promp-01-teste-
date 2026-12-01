@@ -14,11 +14,12 @@ from urllib.parse import urlsplit
 
 
 class AmigozError(Exception):
- def __init__(self,status,code,message):
+ def __init__(self,status,code,message,detail=None):
   super().__init__(message)
   self.status=status
   self.code=code
   self.message=message
+  self.detail=detail # Trecho (sem segredos) da resposta da Amigoz, quando ela recusa a consulta.
 
 
 def load_catalog():
@@ -159,16 +160,18 @@ def request(config,path,payload,token=None,record_response=None):
   conn.request('POST',path,json.dumps(payload),headers)
   response=conn.getresponse()
   if not 200<=response.status<300:
+   try:
+    raw=response.read(8193)
+   except (OSError,http.client.HTTPException):
+    raw=b''
+   diagnostic=margin_response_diagnostic(raw,path,response.status,(
+    token,config.get('usuario'),config.get('senha'),payload.get('senha_servidor')))
    if record_response is not None:
-    try:
-     raw=response.read(8193)
-    except (OSError,http.client.HTTPException):
-     raw=b''
-    record_response(margin_response_diagnostic(raw,path,response.status,(
-     token,config.get('usuario'),config.get('senha'),payload.get('senha_servidor'))))
+    record_response(diagnostic)
    if response.status in (401,403):
     raise AmigozError(response.status,'amigoz_denied','A Amigoz recusou a autenticação ou a permissão para esta operação.')
-   raise AmigozError(response.status,'amigoz_upstream','Não foi possível concluir a consulta na Amigoz. Confira o convênio e os dados informados.')
+   detail=' '.join(diagnostic['resposta'].split())[:300] if raw else None
+   raise AmigozError(response.status,'amigoz_upstream','Não foi possível concluir a consulta na Amigoz. Confira o convênio e os dados informados.',detail)
   raw=response.read(MAX_RESPONSE+1)
   if record_response is not None:
    record_response(margin_response_diagnostic(raw,path,response.status,(
@@ -309,4 +312,20 @@ def consultation(config,payload,before_request=None,diagnostics=None):
     diagnostics.setdefault(operation,{'rota':path,'resposta':error.message})['codigo']=error.code
    message='Não foi possível consultar a margem. Confira o convênio e os dados informados.' if operation=='margem' else error.message
    result[operation]={'status':'erro','mensagem':message,'http_status':error.status,'codigo':error.code,'operacao':operation}
+   if operation=='saque' and error.detail:
+    result[operation]['detalhe']=error.detail
  return result
+
+
+# Recusa passageira: excesso de consultas (429, ou 400 com texto de limite) ou instabilidade (5xx, tempo esgotado).
+# A fila espera e repete; não conta como resultado do cliente.
+LIMIT_TEXT=re.compile(r'(?i)too many|rate.?limit|throttl|muitas (requisi|consult|solicita|tentativa)|limite de (requisi|consult|acesso|tentativa)|excedeu|aguarde|tente novamente')
+
+
+def transient(operation):
+ if not isinstance(operation,dict) or operation.get('status')!='erro':
+  return False
+ status=operation.get('http_status')
+ if status==429 or (isinstance(status,int) and status>=500):
+  return True
+ return status==400 and bool(LIMIT_TEXT.search(operation.get('detalhe') or ''))

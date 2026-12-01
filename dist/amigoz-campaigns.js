@@ -88,7 +88,7 @@ const amigozDetail=document.createElement('section');
 amigozDetail.id='amigozCampaignDetail';amigozDetail.className='amigoz-campaign-detail';amigozDetail.hidden=true;
 amigozDetail.setAttribute('aria-labelledby','amigozCampaignTitle');
 amigozDetail.innerHTML=`<div class="heading amigoz-detail-head"><div><span class="section-kicker">CAMPANHA AMIGOZ</span><h2 id="amigozCampaignTitle"></h2><p id="amigozCampaignMeta" class="muted"></p></div>
-<div class="campaign-head-actions"><button type="button" id="amigozCampaignExport">Exportar resultados</button><button type="button" id="amigozCampaignClose">Fechar</button></div></div>
+<div class="campaign-head-actions"><button type="button" id="amigozCampaignRetry" hidden>Refazer com falha</button><button type="button" id="amigozCampaignExport">Exportar resultados</button><button type="button" id="amigozCampaignClose">Fechar</button></div></div>
 <div class="amigoz-detail-progress"><div><strong id="amigozCampaignPct">0% processado</strong><span id="amigozCampaignCount" class="muted"></span></div><progress id="amigozCampaignBar" max="100" value="0" aria-label="Progresso da campanha"></progress></div>
 <div class="amigoz-detail-stats" id="amigozCampaignStats"></div>
 <div class="card tablecard"><div class="tablehead"><div><h2>Clientes da campanha</h2><p class="muted">Resultado de cada CPF consultado na Amigoz.</p></div>
@@ -105,7 +105,7 @@ function amigozOffer(r){
  return eligible.sort((a,b)=>b.valor_saque_disponivel-a.valor_saque_disponivel)[0]||null;
 }
 function amigozRowStatus(r){
- if(r.status==='aguardando')return ['Na fila','wait'];
+ if(r.status==='aguardando')return r.tentativas>0?['Nova tentativa','wait']:['Na fila','wait'];
  if(r.status==='processando')return ['Consultando','run'];
  if(r.status==='concluida')return r.modo==='margem'?['Concluída','ok']:amigozOffer(r)?['Com saque disponível','ok']:['Sem oferta','muted'];
  return [r.status==='revisao'?'Revisão':'Erro','err'];
@@ -113,7 +113,10 @@ function amigozRowStatus(r){
 function amigozRowDetail(r){
  const offer=amigozOffer(r);
  if(offer)return [offer.nome_oferta,offer.limite_cartao!=null?'limite '+amigozMoney(offer.limite_cartao):''].filter(Boolean).join(' · ');
- return r.resultado?.saque?.mensagem||r.resultado?.margem?.mensagem||(r.status==='concluida'&&r.modo!=='margem'?'Nenhuma oferta de saque para este CPF.':'')||r.message||'';
+ if(r.status==='aguardando')return r.tentativas>0?r.message||'':'';
+ // Motivo informado pela Amigoz quando ela recusa a consulta.
+ const reason=r.resultado?.saque?.detalhe?' Amigoz: '+r.resultado.saque.detalhe:'';
+ return (r.resultado?.saque?.mensagem||r.resultado?.margem?.mensagem||(r.status==='concluida'&&r.modo!=='margem'?'Nenhuma oferta de saque para este CPF.':'')||r.message||'')+reason;
 }
 function renderAmigozDetailHead(){
  const row=amigozCampaignRows.find(x=>x.id===amigozActive);if(!row)return;
@@ -126,10 +129,12 @@ function renderAmigozDetailHead(){
  $('#amigozCampaignStats').innerHTML=stat('Leads',row.leads,'')+stat('Na fila ou consultando',row.pendentes,'fila')
   +(amigozHasSaque(row)?stat('Com saque disponível',row.com_saque,'com_saque')+stat('Sem oferta',row.sem_oferta,'sem_oferta'):stat('Concluídas',row.concluidas,'concluida'))
   +stat('Com falha',row.atencao,'falha');
+ const retry=$('#amigozCampaignRetry');retry.hidden=!row.atencao;
+ retry.textContent='Refazer '+fmt.format(row.atencao)+' com falha';
 }
 function amigozQuery(id,page,size){
  const filter=$('#amigozCampaignFilter').value,cpf=$('#amigozCampaignSearch').value.replace(/\D/g,'');
- let q='/rest/v1/amigoz_jobs?select=id,nome,cpf,status,message,resultado,consultado_em,modo&import_id=eq.'+encodeURIComponent(id);
+ let q='/rest/v1/amigoz_jobs?select=id,nome,cpf,status,message,resultado,consultado_em,modo,tentativas&import_id=eq.'+encodeURIComponent(id);
  if(session?.user?.id)q+='&user_id=eq.'+encodeURIComponent(session.user.id);
  if(filter==='fila')q+='&status=in.(aguardando,processando)';else if(filter==='concluida')q+='&status=eq.concluida';
  else if(filter==='com_saque')q+='&com_saque=is.true';else if(filter==='sem_oferta')q+='&status=eq.concluida&com_saque=is.false';else if(filter==='falha')q+='&status=in.(erro,revisao)';
@@ -171,6 +176,19 @@ $('#amigozCampaignFilter').onchange=()=>{amigozPage=1;loadAmigozPage();};
 let amigozSearchTimer=0;$('#amigozCampaignSearch').oninput=()=>{clearTimeout(amigozSearchTimer);amigozSearchTimer=setTimeout(()=>{amigozPage=1;loadAmigozPage();},300);};
 $('#amigozCampaignPrev').onclick=()=>{if(amigozPage>1){amigozPage--;loadAmigozPage();}};
 $('#amigozCampaignNext').onclick=()=>{amigozPage++;loadAmigozPage();};
+// Refazer: as consultas com erro ou em revisão voltam para a fila.
+$('#amigozCampaignRetry').onclick=async()=>{
+ const id=amigozActive,button=$('#amigozCampaignRetry'),row=amigozCampaignRows.find(x=>x.id===id);if(!id||!row||button.disabled)return;
+ const ok=await askConfirm(`As ${row.atencao.toLocaleString('pt-BR')} consultas com falha voltam para a fila e serão consultadas de novo na Amigoz.`,{title:'Refazer consultas com falha',confirmLabel:'Refazer'});
+ if(!ok||id!==amigozActive)return;
+ button.disabled=true;
+ try{
+  const n=Number(await sbRequest('/rest/v1/rpc/crm_refazer_falhas_amigoz',{method:'POST',body:JSON.stringify({p_import_id:id})}))||0;
+  toast(n.toLocaleString('pt-BR')+' consultas voltaram para a fila.');
+  await refreshAmigozCampaignList();renderAmigozDetailHead();amigozPage=1;loadAmigozPage();
+ }catch(error){toast('Não foi possível refazer: '+error.message);}
+ finally{button.disabled=false;}
+};
 // Exportar a campanha inteira em partes de 1.000.
 $('#amigozCampaignExport').onclick=async()=>{
  const id=amigozActive,button=$('#amigozCampaignExport');if(!id||button.disabled)return;

@@ -29,4 +29,43 @@ class QueueTests(unittest.TestCase):
   with patch.object(q.amigoz_api,'configuration',return_value=None),patch.object(stop,'wait',side_effect=lambda _:stop.set()),patch.object(q,'process') as provider:
    calls=[];q.run(lambda *args:calls.append(args),stop)
    self.assertEqual(calls,[]);provider.assert_not_called()
+ def _run_one(self,job,process_result=None,error=None):
+  stop=threading.Event();saved=[];waits=[]
+  def db(path,payload):
+   if 'claim_' in path:
+    if saved:stop.set();return []
+    return [job]
+   saved.append((path,payload));return True
+  def wait(seconds):
+   waits.append(seconds);return stop.is_set()
+  provider=patch.object(q,'process',side_effect=error) if error else patch.object(q,'process',return_value=process_result)
+  with patch.object(q.amigoz_api,'configuration',return_value={'configured':True}),provider,patch.object(stop,'wait',side_effect=wait):
+   q.run(db,stop)
+  return saved,waits
+ def test_rejected_400_gets_one_deferred_retry_with_detail(self):
+  result={'saque':{'status':'erro','http_status':400,'codigo':'amigoz_upstream','detalhe':'{"detail": "CPF sem cartão"}'}}
+  saved,_=self._run_one({**JOB,'modo':'saque','tentativas':0},('erro',result,'Falha'))
+  self.assertEqual(saved[0][0],'/rest/v1/rpc/adiar_amigoz_import_job')
+  self.assertEqual(saved[0][1]['p_segundos'],q.RETRY_DELAY)
+  self.assertEqual(saved[0][1]['p_resultado'],result)
+  saved,_=self._run_one({**JOB,'modo':'saque','tentativas':1},('erro',result,'Falha'))
+  self.assertEqual(saved[0][0],'/rest/v1/rpc/finish_amigoz_import_job')
+ def test_rate_limit_pauses_queue_and_requeues(self):
+  for result in ({'saque':{'status':'erro','http_status':429}},
+                 {'saque':{'status':'erro','http_status':400,'detalhe':'Muitas requisições. Tente novamente mais tarde.'}}):
+   saved,waits=self._run_one({**JOB,'modo':'saque','tentativas':0},('erro',result,'Falha'))
+   self.assertEqual(saved[0][0],'/rest/v1/rpc/adiar_amigoz_import_job')
+   self.assertEqual(saved[0][1]['p_segundos'],q.BACKOFF_START)
+   self.assertIn(q.BACKOFF_START,waits)
+  saved,_=self._run_one({**JOB,'modo':'saque','tentativas':q.MAX_TRANSIENT},('erro',{'saque':{'status':'erro','http_status':429}},'Falha'))
+  self.assertEqual(saved[0][0],'/rest/v1/rpc/finish_amigoz_import_job')
+ def test_provider_failure_before_query_can_be_transient(self):
+  saved,_=self._run_one({**JOB,'tentativas':0},error=q.amigoz_api.AmigozError(503,'amigoz_busy','Ocupada'))
+  self.assertEqual(saved[0][0],'/rest/v1/rpc/adiar_amigoz_import_job')
+  saved,_=self._run_one({**JOB,'tentativas':0},error=q.amigoz_api.AmigozError(422,'invalid','CPF'))
+  self.assertEqual(saved[0][0],'/rest/v1/rpc/finish_amigoz_import_job')
+ def test_success_is_saved_and_calls_are_spaced(self):
+  saved,_=self._run_one({**JOB,'tentativas':0},('concluida',{'saque':{'status':'respondido'}},'OK'))
+  self.assertEqual(saved[0][0],'/rest/v1/rpc/finish_amigoz_import_job')
+  self.assertGreaterEqual(q.INTERVAL,1)
 if __name__=='__main__':unittest.main()
