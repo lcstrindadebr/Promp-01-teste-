@@ -18,9 +18,15 @@ function amigozCampaignCards(groups,{query,phase,service}){
    <div class="campaign-card-top"><span>${label}</span><span>${pct}%</span></div>
    <b>${escapeHTML(row.nome)}</b><span class="campaign-service">Amigoz</span>
    <progress max="100" value="${pct}" aria-label="Progresso da campanha"></progress>
-   <small>${processed} de ${row.leads} leads processados · ${row.concluidas} concluídos · ${row.atencao} para revisar</small>
+   <small>${processed} de ${row.leads} leads processados · ${amigozResultSummary(row)} · ${row.atencao} para revisar</small>
   </button>`);
  }
+}
+
+// Saque: "com saque disponível" e "sem oferta" são resultados diferentes (o banco conta cada um).
+const amigozHasSaque=row=>row.modo!=='margem'&&row.com_saque!=null;
+function amigozResultSummary(row){
+ return amigozHasSaque(row)?`${row.com_saque} com saque disponível · ${row.sem_oferta} sem oferta`:`${row.concluidas} concluídos`;
 }
 
 async function refreshAmigozCampaignList(){
@@ -87,7 +93,7 @@ amigozDetail.innerHTML=`<div class="heading amigoz-detail-head"><div><span class
 <div class="amigoz-detail-stats" id="amigozCampaignStats"></div>
 <div class="card tablecard"><div class="tablehead"><div><h2>Clientes da campanha</h2><p class="muted">Resultado de cada CPF consultado na Amigoz.</p></div>
 <div class="filters"><input id="amigozCampaignSearch" placeholder="CPF" aria-label="Buscar por CPF" inputmode="numeric">
-<select id="amigozCampaignFilter" aria-label="Filtrar resultado"><option value="">Todos os resultados</option><option value="fila">Na fila ou consultando</option><option value="concluida">Concluídas</option><option value="falha">Com falha</option></select></div></div>
+<select id="amigozCampaignFilter" aria-label="Filtrar resultado"><option value="">Todos os resultados</option><option value="fila">Na fila ou consultando</option><option value="com_saque">Com saque disponível</option><option value="sem_oferta">Sem oferta</option><option value="concluida">Concluídas (todas)</option><option value="falha">Com falha</option></select></div></div>
 <div class="scroll"><table><thead><tr><th>Cliente</th><th>Resultado</th><th>Saque disponível</th><th>Detalhe</th><th>Consultado em</th></tr></thead><tbody id="amigozCampaignRows"></tbody></table></div>
 <div class="actions amigoz-detail-pager"><button type="button" id="amigozCampaignPrev">Anterior</button><span id="amigozCampaignPage" class="muted"></span><button type="button" id="amigozCampaignNext">Próxima</button></div></div>`;
 $('#campaignDetail').after(amigozDetail);
@@ -101,7 +107,7 @@ function amigozOffer(r){
 function amigozRowStatus(r){
  if(r.status==='aguardando')return ['Na fila','wait'];
  if(r.status==='processando')return ['Consultando','run'];
- if(r.status==='concluida')return amigozOffer(r)?['Com saque disponível','ok']:['Sem oferta','muted'];
+ if(r.status==='concluida')return r.modo==='margem'?['Concluída','ok']:amigozOffer(r)?['Com saque disponível','ok']:['Sem oferta','muted'];
  return [r.status==='revisao'?'Revisão':'Erro','err'];
 }
 function amigozRowDetail(r){
@@ -117,13 +123,16 @@ function renderAmigozDetailHead(){
  $('#amigozCampaignPct').textContent=pct+'% processado';$('#amigozCampaignBar').value=pct;
  $('#amigozCampaignCount').textContent=fmt.format(processed)+' de '+fmt.format(row.leads)+' clientes';
  const stat=(label,value,filter)=>`<button type="button" class="campaign-group-stat" data-amigoz-filter="${filter}" ${value?'':'disabled'}><span>${label}</span><strong>${fmt.format(value)}</strong></button>`;
- $('#amigozCampaignStats').innerHTML=stat('Leads',row.leads,'')+stat('Na fila ou consultando',row.pendentes,'fila')+stat('Concluídas',row.concluidas,'concluida')+stat('Com falha',row.atencao,'falha');
+ $('#amigozCampaignStats').innerHTML=stat('Leads',row.leads,'')+stat('Na fila ou consultando',row.pendentes,'fila')
+  +(amigozHasSaque(row)?stat('Com saque disponível',row.com_saque,'com_saque')+stat('Sem oferta',row.sem_oferta,'sem_oferta'):stat('Concluídas',row.concluidas,'concluida'))
+  +stat('Com falha',row.atencao,'falha');
 }
 function amigozQuery(id,page,size){
  const filter=$('#amigozCampaignFilter').value,cpf=$('#amigozCampaignSearch').value.replace(/\D/g,'');
  let q='/rest/v1/amigoz_jobs?select=id,nome,cpf,status,message,resultado,consultado_em,modo&import_id=eq.'+encodeURIComponent(id);
  if(session?.user?.id)q+='&user_id=eq.'+encodeURIComponent(session.user.id);
- if(filter==='fila')q+='&status=in.(aguardando,processando)';else if(filter==='concluida')q+='&status=eq.concluida';else if(filter==='falha')q+='&status=in.(erro,revisao)';
+ if(filter==='fila')q+='&status=in.(aguardando,processando)';else if(filter==='concluida')q+='&status=eq.concluida';
+ else if(filter==='com_saque')q+='&com_saque=is.true';else if(filter==='sem_oferta')q+='&status=eq.concluida&com_saque=is.false';else if(filter==='falha')q+='&status=in.(erro,revisao)';
  if(cpf)q+='&cpf=like.'+encodeURIComponent(cpf+'*');
  return q+'&order=created_at.asc,id.asc&limit='+size+'&offset='+((page-1)*(size-1));
 }
