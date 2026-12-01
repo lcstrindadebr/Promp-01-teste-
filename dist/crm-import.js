@@ -37,19 +37,24 @@ async function crmConfirmImportBatches(payload, requestId, filename, onProgress)
   if (batch.length) batches.push(batch);
   const total = {clientes:0, clientes_novos:0, clientes_atualizados:0, consultas:0};
   let completed = 0;
-  for (let index = 0; index < batches.length; index++) {
+  const batchId = async index => {
     const bytes = new Uint8Array(await crypto.subtle.digest(
       'SHA-256', new TextEncoder().encode(requestId + ':' + index)
     ));
     bytes[6] = (bytes[6] & 15) | 80;
     bytes[8] = (bytes[8] & 63) | 128;
     const hex = [...bytes.slice(0,16)].map(value=>value.toString(16).padStart(2,'0')).join('');
-    const id = [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
+    return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
+  };
+  // Todas as partes vão para a mesma campanha: a da primeira parte (Digi+, ConsigX e Amigoz).
+  const campaignId = await batchId(0);
+  for (let index = 0; index < batches.length; index++) {
+    const id = await batchId(index);
     onProgress(completed, payload.p_rows.length);
     try {
       const result = await crmConfirmWithReceipt('crm_confirm_import', {
         ...payload, p_rows:batches[index], p_request_id:id,
-        p_arquivo:filename
+        p_arquivo:filename, p_campanha_id:campaignId
       }, id);
       for (const key of Object.keys(total)) total[key] += Number(result[key] || 0);
     } catch (error) {

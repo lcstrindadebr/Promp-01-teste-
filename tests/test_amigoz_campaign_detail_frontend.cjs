@@ -1,0 +1,69 @@
+// Campanha Amigoz: o cartão abre o detalhe (números, lista paginada no banco, filtro, oferta de saque) e a
+// importação em partes manda o id da primeira parte em todas, para virar uma campanha só.
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const {JSDOM}=require('jsdom');
+const tick=async(n=8)=>{for(let i=0;i<n;i++)await new Promise(r=>setTimeout(r,0));};
+const json=body=>({ok:true,status:200,json:async()=>body,text:async()=>JSON.stringify(body)});
+(async()=>{
+ const source=fs.readFileSync('dist/index.html','utf8');
+ const scripts=[...source.matchAll(/<script src="([^"?]+)(?:\?[^"]*)?"/g)].map(m=>m[1]).filter(s=>s!=='supabase-config.js'&&!s.startsWith('vendor/'));
+ const dom=new JSDOM(source.replace(/<script\b[^>]*><\/script>/g,''),{url:'https://painel.test/',runScripts:'outside-only',pretendToBeVisual:true});
+ const w=dom.window,doc=w.document;
+ w.SUPABASE_CONFIG={url:'https://test.supabase.co',key:'sb_publishable_test'};
+ w.setInterval=()=>0;w.HTMLElement.prototype.scrollIntoView=function(){};
+ if(!w.crypto?.subtle)Object.defineProperty(w,'crypto',{value:require('crypto').webcrypto});
+ if(!w.TextEncoder)w.TextEncoder=TextEncoder;
+ const proto=w.HTMLDialogElement?.prototype;if(proto&&!proto.showModal){proto.showModal=function(){this.open=true;};proto.close=function(){this.open=false;};}
+ const calls=[];
+ const offer={elegivel:'Sim',nome_oferta:'Cartão Consignado',valor_saque_disponivel:345.43,limite_cartao:3574.19,erro_informado:false};
+ const jobs=[
+  {id:'1',nome:'Ana',cpf:'22777039828',status:'concluida',modo:'saque',consultado_em:'2026-12-01T04:26:00Z',resultado:{saque:{status:'respondido',dados:{ofertas:[offer]}}}},
+  {id:'2',nome:'Bia',cpf:'42188175883',status:'concluida',modo:'saque',consultado_em:'2026-12-01T04:27:00Z',resultado:{saque:{status:'respondido',dados:{ofertas:[]}}}},
+  {id:'3',nome:'Caio',cpf:'02949551947',status:'erro',modo:'saque',consultado_em:'2026-12-01T04:28:00Z',resultado:{saque:{status:'erro',mensagem:'Não foi possível concluir a consulta na Amigoz.'}}},
+  {id:'4',nome:'Duda',cpf:'33369351803',status:'aguardando',modo:'saque',resultado:null}];
+ w.fetch=async(u,o)=>{
+  u=String(u);calls.push([u,o]);
+  if(u.endsWith('/rpc/my_access'))return json({role:'admin',active:true,services:[]});
+  if(u.endsWith('/rpc/crm_listar_campanhas_amigoz'))return json([{id:'camp1',nome:'Importação · PM SP · Amigoz',criado:'2026-12-01T04:21:09Z',leads:10000,pendentes:9632,concluidas:40,atencao:327}]);
+  if(u.includes('/rest/v1/amigoz_jobs')){
+   const status=new URL(u).searchParams.get('status');
+   return json(status==='in.(erro,revisao)'?jobs.filter(j=>j.status==='erro'):jobs);
+  }
+  if(u.endsWith('/rpc/crm_confirm_import')){const b=JSON.parse(o.body);return json({id:b.p_request_id,consultas:b.p_rows.length,clientes:b.p_rows.length,clientes_novos:0,clientes_atualizados:0});}
+  return json([]);
+ };
+ const ctx=dom.getInternalVMContext();
+ for(const s of scripts)vm.runInContext(fs.readFileSync('dist/'+s,'utf8'),ctx,{filename:s});
+ const run=c=>vm.runInContext(c,ctx);
+ run(`authenticated=true;session={access_token:'t',expires_at:Date.now()/1000+3600,user:{id:'u1',email:'a@b.c'}};currentAccess={role:'admin',active:true,services:[]};`);
+ run(`navigate('campaigns')`);await tick();
+ const card=doc.querySelector('[data-amigoz-campaign="camp1"]');
+ assert.ok(card,'Cartão da campanha Amigoz');assert.equal(card.tagName,'BUTTON','Cartão clicável');
+ card.click();await tick();
+ const detail=doc.querySelector('#amigozCampaignDetail');
+ assert.equal(detail.hidden,false,'Detalhe aberto');
+ assert.equal(doc.querySelector('#amigozCampaignTitle').textContent,'Importação · PM SP · Amigoz');
+ assert.match(doc.querySelector('#amigozCampaignCount').textContent,/368 de 10\.000 clientes/);
+ const rows=[...doc.querySelectorAll('#amigozCampaignRows tr')].map(tr=>tr.textContent.replace(/\s+/g,' '));
+ assert.equal(rows.length,4);
+ assert.match(rows[0],/Com saque disponível.*R\$\s*345,43.*Cartão Consignado/);
+ assert.match(rows[1],/Sem oferta/);assert.match(rows[2],/Erro.*Não foi possível concluir/);assert.match(rows[3],/Na fila/);
+ const query=calls.filter(([u])=>u.includes('/rest/v1/amigoz_jobs')).pop()[0];
+ assert.match(query,/import_id=eq\.camp1/);assert.match(query,/user_id=eq\.u1/);assert.match(query,/limit=51&offset=0/);
+ // Filtro pelo contador "Com falha".
+ doc.querySelector('[data-amigoz-filter="falha"]').click();await tick();
+ assert.equal(doc.querySelectorAll('#amigozCampaignRows tr').length,1);
+ assert.match(calls.filter(([u])=>u.includes('/rest/v1/amigoz_jobs')).pop()[0],/status=in\.\(erro,revisao\)/);
+ // Abrir uma campanha Digi+/ConsigX fecha o detalhe Amigoz.
+ doc.querySelector('#amigozCampaignClose').click();assert.equal(detail.hidden,true);
+
+ // Importação em partes: todas as partes levam o id da primeira como p_campanha_id.
+ const rowsToImport=[...Array(250)].map((_,i)=>({cpf:String(10000000000+i),nome:'N'+i,telefone:'11999999999'}));
+ const before=calls.length;
+ await run(`crmConfirmImportBatches({p_uf:'SP',p_convenio:'amigoz_33',p_servicos:['amigoz_saque'],p_rows:${JSON.stringify(rowsToImport)}},'11111111-1111-4111-8111-111111111111','base.csv',()=>{})`);
+ const parts=calls.slice(before).filter(([u])=>u.endsWith('/rpc/crm_confirm_import')).map(([,o])=>JSON.parse(o.body));
+ assert.equal(parts.length,3,'3 partes de até 100');
+ assert.ok(parts.every(p=>p.p_campanha_id===parts[0].p_request_id),'Todas na campanha da primeira parte');
+ assert.equal(new Set(parts.map(p=>p.p_request_id)).size,3,'Cada parte com id próprio');
+ console.log('amigoz campaign detail ok');
+})().catch(e=>{console.error(e);process.exit(1);});
