@@ -64,6 +64,13 @@ function page(access){
  // Recolher menu fica embaixo do menu lateral.
  assert.equal(a.doc.querySelector('aside').lastElementChild.id,'sidebarToggle');
 
+ // Componentes: um tom de etiqueta por resultado, ações da campanha juntas no cabeçalho, exportações na lista.
+ const tones=a.run(`['Concluída','Já vendeu','Inadimplência administrativa','Inadimplência jurídica','Não é cliente','Erro','Revisão','Consulta interrompida','Processando','Aguardando','Outro'].map(statusTone)`);
+ assert.deepEqual([...tones],['ok','sold','warn','warn','muted','err','err','err','run','wait','wait']);
+ const headActions=a.doc.querySelector('#campaignDetail .campaign-head-actions');
+ for(const id of ['pauseCampaign','redoCampaign','campaignWebhook'])assert.ok(headActions.querySelector('#'+id),id+' no cabeçalho da campanha');
+ assert.ok(a.doc.querySelector('#campaignDetail .tablecard .tablehead .campaign-list-actions #exportCampaign'),'Exportar junto da lista');
+
  // Parceiro sem abas de administração: não vê Administração.
  const p=page({role:'partner',active:true,services:[{id:'digimais_saldo_parcela',enabled:true}]});
  p.run(`authenticated=true;session={access_token:'t',expires_at:Date.now()/1000+3600};

@@ -22,6 +22,12 @@ module.exports=(pathname)=>{
  if(pathname.endsWith('/rpc/painel_campanhas'))return [
   {id:'c1',contagens:{concluida:2565,ja_vendeu:2228,inadimplencia_administrativa:1231,nao_cliente:106,aguardando:1505,processando:80,revisao:12}},
   {id:'c2',contagens:{concluida:5120,aguardando:3650}}];
+ if(pathname.endsWith('/rpc/painel_campanha')){
+  const all=['concluida','ja_vendeu','inadimplencia_administrativa','inadimplencia_juridica','nao_cliente','processando','aguardando','erro','revisao','interrompida'];
+  const linhas=all.map((st,i)=>({posicao:i+1,dados:{...jobs[i].dados,lote_id:'c1',status:st,saldo_liquidacao:st==='concluida'?15890.12:null,valor_parcela:st==='concluida'?512.3:null,total_parcelas:st==='concluida'?72:null,
+   message:st==='ja_vendeu'?'O atendimento Digi+ encaminhou o CPF para um especialista pela Central de cobranças e pelo Empréstimo consignado: cliente já vendeu.':st==='inadimplencia_administrativa'?'Assessoria: MZ ASSESSORIA E COBRANÇA · (11)4293-0260':null}}));
+  return {filtrados:linhas.length,linhas,consultando:[],resumo:{total:7651,clients:2565,nonclients:106,errors:3,sold:2228,inad_adm:1231,inad_jur:64,review:12,interrupted:2,waiting:1585,running:80,pace_count:0}};
+ }
  if(pathname.endsWith('/rpc/crm_filter_clients'))return names.map((nome,i)=>({cpf:cpf(i),nome,telefone:'(11) 9'+String(8000+i*13)+'-'+String(1000+i*77)}));
  if(pathname.endsWith('/rpc/crm_kanban'))return [['novo','Novo',5210],['contato','Em contato',812],['proposta','Proposta enviada',143],['ganho','Ganho',12]].map(([codigo,nome,total],k)=>({
   id:'e'+k,codigo,nome,total,cartoes:names.slice(k,k+3).map((nome,i)=>({id:'o'+k+i,nome,cpf:cpf(k+i),produto:k%2?'margem':'recompra',valor:8000+i*1500,convenio:'SIAPE',responsavel:'Ana',atualizado_em:iso(60*(i+1))}))}));
