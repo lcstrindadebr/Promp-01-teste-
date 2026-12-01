@@ -1,0 +1,29 @@
+// Respostas simuladas do Supabase para as capturas de tela (dados fictícios).
+const now=Date.now(),iso=m=>new Date(now-m*60000).toISOString();
+const names=['Maria Aparecida Souza','João Batista Lima','Ana Paula Ferreira','Carlos Eduardo Rocha','Fernanda Oliveira','Luiz Henrique Costa',
+ 'Patrícia Gomes','Roberto Carlos Nunes','Juliana Martins','Sérgio Ribeiro'];
+const cpf=i=>String(10000000000+i*7919).slice(0,11);
+const statuses=['concluida','nao_cliente','ja_vendeu','processando','aguardando','inadimplencia_administrativa','revisao','concluida','erro','concluida'];
+const jobs=names.map((nome,i)=>({chave:'j'+i,origem:'consulta_jobs',dados:{id:'j'+i,lote_id:i<6?'c1':null,user_id:'u',nome,cpf:cpf(i),telefone:'119'+String(80000000+i*1371),
+ status:statuses[i],servico:'digimais_saldo_parcela',saldo_liquidacao:statuses[i]==='concluida'?12450.37+i*900:null,total_parcelas:statuses[i]==='concluida'?84-i:null,
+ valor_parcela:statuses[i]==='concluida'?412.9+i*10:null,progress:statuses[i]==='processando'?60:0,stage:statuses[i]==='processando'?'API · saldo':null,
+ message:statuses[i]==='revisao'?'Opção esperada não encontrada no menu de saldo.':null,created_at:iso(300-i),consultado_em:['aguardando','processando'].includes(statuses[i])?null:iso(200-i)}}));
+const campaigns=[
+ {chave:'c1',origem:'consulta_lotes',dados:{id:'c1',nome:'Siape ativo — novembro',tipo:'campanha',servico:'digimais_saldo_parcela',created_at:iso(1000),paused:false,auto_paused:false}},
+ {chave:'c2',origem:'tjba_lotes',dados:{id:'c2',nome:'Gov BA · Sec. Segurança Pública',tipo:'campanha',servico:'tjba_margem',convenio:'saeb',created_at:iso(3000),paused:true,auto_paused:false}}];
+module.exports=(pathname)=>{
+ if(pathname.startsWith('/auth/v1/user'))return {id:'00000000-0000-0000-0000-000000000001',email:'operador@exemplo.com'};
+ if(pathname.endsWith('/rpc/my_access'))return {role:'admin',active:true,name:'Operador',daily_limit:null,remaining:null,
+  services:['digimais_saldo_parcela','tjba_margem','amigoz_margem'],tenant_id:'t1',tenant_name:'ApoiarCred'};
+ if(pathname.endsWith('/rpc/painel_crm_totais'))return {clientes:82927,oportunidades:{abertas:17668,ganhas:12,perdidas:3,total:17683}};
+ if(pathname.endsWith('/rpc/painel_consultas_sync'))return {snapshot:iso(0),next:null,rows:[...campaigns,...jobs]};
+ if(pathname.endsWith('/rpc/painel_resumo'))return {contagens:[{status:'aguardando',n:1505},{status:'processando',n:80},{status:'concluida',n:2565,hoje:true},
+  {status:'erro',n:3},{status:'revisao',n:12}],atencao:[],campanhas:[]};
+ if(pathname.endsWith('/rpc/painel_campanhas'))return [
+  {id:'c1',contagens:{concluida:2565,ja_vendeu:2228,inadimplencia_administrativa:1231,nao_cliente:106,aguardando:1505,processando:80,revisao:12}},
+  {id:'c2',contagens:{concluida:5120,aguardando:3650}}];
+ if(pathname.endsWith('/rpc/crm_filter_clients'))return names.map((nome,i)=>({cpf:cpf(i),nome,telefone:'(11) 9'+String(8000+i*13)+'-'+String(1000+i*77)}));
+ if(pathname.endsWith('/rpc/crm_kanban'))return [['novo','Novo',5210],['contato','Em contato',812],['proposta','Proposta enviada',143],['ganho','Ganho',12]].map(([codigo,nome,total],k)=>({
+  id:'e'+k,codigo,nome,total,cartoes:names.slice(k,k+3).map((nome,i)=>({id:'o'+k+i,nome,cpf:cpf(k+i),produto:k%2?'margem':'recompra',valor:8000+i*1500,convenio:'SIAPE',responsavel:'Ana',atualizado_em:iso(60*(i+1))}))}));
+ return [];
+};
