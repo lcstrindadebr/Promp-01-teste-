@@ -80,6 +80,27 @@ class AmigozTests(unittest.TestCase):
   self.assertEqual(provider.call_args_list[0].args[-1],{'cpf':'00000000001'})
   self.assertEqual(provider.call_args_list[1].args[-1],{'cpf':'00000000001','convenio':'33','averbadora':'9'})
 
+ def test_saque_rejection_keeps_provider_reason_without_secrets(self):
+  class Response:
+   status=400
+   def read(self,n):return b'{"detail":"CPF sem cartao ativo","token":"fixture-secret"}'
+  class Conn:
+   def __init__(self,*a,**k):pass
+   def request(self,*a):pass
+   def getresponse(self):return Response()
+   def close(self):pass
+  with patch.object(amigoz,'PublicHTTPS',Conn):
+   with self.assertRaises(amigoz.AmigozError) as caught:
+    amigoz.request(CONFIG,'/api/simulacao/v2/saque-complementar',{'cpf':'00000000001'},'tok')
+  self.assertIn('CPF sem cartao ativo',caught.exception.detail)
+  self.assertNotIn('fixture-secret',caught.exception.detail)
+  with patch.object(amigoz,'call',side_effect=amigoz.AmigozError(400,'amigoz_upstream','Falha','CPF sem cartao ativo')):
+   result=amigoz.consultation(CONFIG,{'modo':'saque','cpf':'00000000001','convenio_id':33})
+  self.assertEqual(result['saque']['detalhe'],'CPF sem cartao ativo')
+  self.assertFalse(amigoz.transient(result['saque']))
+  self.assertTrue(amigoz.transient({**result['saque'],'detalhe':'Too Many Requests'}))
+  self.assertTrue(amigoz.transient({'status':'erro','http_status':502}))
+
  def test_missing_averbadora_does_not_contact_provider(self):
   with patch.object(amigoz,'call') as call:
    result=amigoz.consultation(CONFIG,{'modo':'margem','cpf':'00000000001','convenio_id':131})
