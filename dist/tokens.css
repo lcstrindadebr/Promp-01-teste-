@@ -1,0 +1,73 @@
+/* ApoiarCred · tokens de design (Fase 0).
+   Toda cor, tamanho de texto, espaço e raio do painel sai daqui. Para mudar a identidade visual, mude só este arquivo.
+   Texto: text (títulos e corpo), text-2 (apoio), text-3 (legendas; contraste mínimo de 4,5:1 sobre o fundo). */
+:root{
+  /* Marca e ação (verde ApoiarCred) */
+  --c-brand-950:#0d2a20;
+  --c-brand-900:#102e25;
+  --c-brand-800:#163f31;
+  --c-brand-700:#0f5a3b;
+  --c-brand-600:#14734e;
+  --c-brand-500:#26835b;
+  --c-brand-400:#4fae84;
+  --c-brand-300:#7fd1a6;
+  --c-brand-200:#c9e2d4;
+  --c-brand-100:#e8f5ed;
+  --c-brand-50:#f4fbf6;
+  /* Superfícies, linhas e texto */
+  --c-surface:#ffffff;
+  --c-surface-2:#f7f9f8;
+  --c-bg:#f4f6f5;
+  --c-line-soft:#edf1ee;
+  --c-line:#dfe7e2;
+  --c-line-strong:#cbd9d3;
+  --c-text:#19392f;
+  --c-text-2:#4f665b;
+  --c-text-3:#5d7067;
+  /* Sobre o menu escuro e cinzas azulados */
+  --c-on-dark:#e8f2ec;
+  --c-on-dark-2:#b7cfc3;
+  --c-on-dark-3:#9db9ad;
+  --c-slate-300:#b0c0cf;
+  --c-slate-200:#d5dde6;
+  --c-navy-500:#58687c;
+  /* CRM (azul-marinho) e informação */
+  --c-navy-900:#122942;
+  --c-navy-800:#1c2938;
+  --c-navy-600:#2a4665;
+  --c-info-600:#3b66a0;
+  --c-info-100:#eaf1ff;
+  --c-navy-50:#f7f9fc;
+  --c-navy-line:#e5eaf0;
+  /* Perigo */
+  --c-danger-800:#8d2a2a;
+  --c-danger-600:#b23b3b;
+  --c-danger-200:#e2b4b4;
+  --c-danger-100:#f6dcdc;
+  --c-danger-50:#fdf3f3;
+  /* Atenção */
+  --c-warning-800:#80672e;
+  --c-warning-600:#946718;
+  --c-warning-200:#f0e1bf;
+  --c-warning-50:#fff9ed;
+  /* Papéis (use estes nos componentes novos) */
+  --color-action:var(--c-brand-600);--color-action-hover:var(--c-brand-700);--color-on-action:var(--c-surface);
+  --color-bg:var(--c-bg);--color-surface:var(--c-surface);--color-surface-2:var(--c-surface-2);--color-border:var(--c-line);
+  --color-text:var(--c-text);--color-text-2:var(--c-text-2);--color-text-3:var(--c-text-3);
+  --color-success:var(--c-brand-600);--color-danger:var(--c-danger-600);--color-warning:var(--c-warning-600);--color-info:var(--c-info-600);
+  --focus-ring:0 0 0 3px color-mix(in srgb,var(--c-brand-500) 35%,transparent);
+  /* Tipografia: Inter; escala 12 · 14 · 16 · 20 · 24 · 32 */
+  --font-sans:Inter,ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  --text-xs:12px;--text-sm:14px;--text-md:16px;--text-lg:20px;--text-xl:24px;--text-2xl:32px;
+  --leading-tight:1.25;--leading:1.5;
+  /* Espaços (múltiplos de 4) */
+  --space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px;--space-5:20px;--space-6:24px;--space-8:32px;--space-10:40px;--space-12:48px;
+  /* Raios e sombras */
+  --radius-sm:6px;--radius-md:10px;--radius-lg:16px;--radius-full:999px;
+  --shadow-sm:0 1px 2px rgba(16,46,37,.06);--shadow-md:0 8px 24px rgba(16,46,37,.08);
+  /* Movimento */
+  --ease:cubic-bezier(.2,.8,.2,1);--duration:180ms;
+  /* Alvo mínimo de clique */
+  --hit:40px;
+}
+@media (prefers-reduced-motion:reduce){:root{--duration:0ms}}
