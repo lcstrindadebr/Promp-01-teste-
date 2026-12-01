@@ -1,4 +1,4 @@
-let amigozCampaignRows=[],amigozCampaignEpoch=-1;
+let amigozCampaignRows=[],amigozCampaignEpoch=-1,amigozActive=null;
 const campaignFeedback=document.createElement('p');
 campaignFeedback.className='muted';
 campaignFeedback.setAttribute('role','status');
@@ -14,12 +14,12 @@ function amigozCampaignCards(groups,{query,phase,service}){
   const processed=row.leads-row.pendentes;
   const pct=row.leads?Math.round(100*processed/row.leads):0;
   const label=row.pendentes?'Em andamento':row.atencao?'Finalizada com falhas':'Concluída';
-  groups.get(key).push(`<article class="campaign-item">
+  groups.get(key).push(`<button type="button" class="campaign-item ${amigozActive===row.id?'selected':''}" data-amigoz-campaign="${escapeHTML(row.id)}">
    <div class="campaign-card-top"><span>${label}</span><span>${pct}%</span></div>
    <b>${escapeHTML(row.nome)}</b><span class="campaign-service">Amigoz</span>
    <progress max="100" value="${pct}" aria-label="Progresso da campanha"></progress>
    <small>${processed} de ${row.leads} leads processados · ${row.concluidas} concluídos · ${row.atencao} para revisar</small>
-  </article>`);
+  </button>`);
  }
 }
 
@@ -33,6 +33,7 @@ async function refreshAmigozCampaignList(){
   amigozCampaignRows=rows;amigozCampaignEpoch=epoch;
   campaignFeedback.textContent='';
   renderCampaignList();
+  if(amigozActive)renderAmigozDetailHead();
  }catch(error){
   if(epoch===authEpoch&&currentPage==='campaigns')campaignFeedback.textContent='Amigoz: '+error.message;
  }
@@ -72,5 +73,114 @@ const navigateBeforeAmigozCampaigns=navigate;
 navigate=function(page){
  navigateBeforeAmigozCampaigns(page);
  if(currentPage==='campaigns')refreshAmigozCampaignList();
- else{amigozCampaignRows=[];amigozCampaignEpoch=-1;campaignFeedback.textContent='';choices.hidden=true;newCampaign.setAttribute('aria-expanded','false');}
+ else{amigozCampaignRows=[];amigozCampaignEpoch=-1;campaignFeedback.textContent='';choices.hidden=true;newCampaign.setAttribute('aria-expanded','false');closeAmigozCampaign();}
 };
+
+// Detalhe da campanha Amigoz: números, lista dos clientes (paginada no banco), filtro, busca e exportação.
+const AMIGOZ_PAGE=50;
+const amigozDetail=document.createElement('section');
+amigozDetail.id='amigozCampaignDetail';amigozDetail.className='amigoz-campaign-detail';amigozDetail.hidden=true;
+amigozDetail.setAttribute('aria-labelledby','amigozCampaignTitle');
+amigozDetail.innerHTML=`<div class="heading amigoz-detail-head"><div><span class="section-kicker">CAMPANHA AMIGOZ</span><h2 id="amigozCampaignTitle"></h2><p id="amigozCampaignMeta" class="muted"></p></div>
+<div class="campaign-head-actions"><button type="button" id="amigozCampaignExport">Exportar resultados</button><button type="button" id="amigozCampaignClose">Fechar</button></div></div>
+<div class="amigoz-detail-progress"><div><strong id="amigozCampaignPct">0% processado</strong><span id="amigozCampaignCount" class="muted"></span></div><progress id="amigozCampaignBar" max="100" value="0" aria-label="Progresso da campanha"></progress></div>
+<div class="amigoz-detail-stats" id="amigozCampaignStats"></div>
+<div class="card tablecard"><div class="tablehead"><div><h2>Clientes da campanha</h2><p class="muted">Resultado de cada CPF consultado na Amigoz.</p></div>
+<div class="filters"><input id="amigozCampaignSearch" placeholder="CPF" aria-label="Buscar por CPF" inputmode="numeric">
+<select id="amigozCampaignFilter" aria-label="Filtrar resultado"><option value="">Todos os resultados</option><option value="fila">Na fila ou consultando</option><option value="concluida">Concluídas</option><option value="falha">Com falha</option></select></div></div>
+<div class="scroll"><table><thead><tr><th>Cliente</th><th>Resultado</th><th>Saque disponível</th><th>Detalhe</th><th>Consultado em</th></tr></thead><tbody id="amigozCampaignRows"></tbody></table></div>
+<div class="actions amigoz-detail-pager"><button type="button" id="amigozCampaignPrev">Anterior</button><span id="amigozCampaignPage" class="muted"></span><button type="button" id="amigozCampaignNext">Próxima</button></div></div>`;
+$('#campaignDetail').after(amigozDetail);
+let amigozPage=1,amigozRequest=0,amigozLoaded=[];
+const amigozMoney=v=>Number.isFinite(Number(v))?Number(v).toLocaleString('pt-BR',{style:'currency',currency:'BRL'}):'—';
+function amigozOffer(r){
+ const offers=(r.resultado?.saque?.dados?.ofertas||[]).filter(o=>o&&!o.erro_informado);
+ const eligible=offers.filter(o=>String(o.elegivel).toLowerCase()==='sim'&&Number(o.valor_saque_disponivel)>0);
+ return eligible.sort((a,b)=>b.valor_saque_disponivel-a.valor_saque_disponivel)[0]||null;
+}
+function amigozRowStatus(r){
+ if(r.status==='aguardando')return ['Na fila','wait'];
+ if(r.status==='processando')return ['Consultando','run'];
+ if(r.status==='concluida')return amigozOffer(r)?['Com saque disponível','ok']:['Sem oferta','muted'];
+ return [r.status==='revisao'?'Revisão':'Erro','err'];
+}
+function amigozRowDetail(r){
+ const offer=amigozOffer(r);
+ if(offer)return [offer.nome_oferta,offer.limite_cartao!=null?'limite '+amigozMoney(offer.limite_cartao):''].filter(Boolean).join(' · ');
+ return r.resultado?.saque?.mensagem||r.resultado?.margem?.mensagem||(r.status==='concluida'&&r.modo!=='margem'?'Nenhuma oferta de saque para este CPF.':'')||r.message||'';
+}
+function renderAmigozDetailHead(){
+ const row=amigozCampaignRows.find(x=>x.id===amigozActive);if(!row)return;
+ const processed=row.leads-row.pendentes,pct=row.leads?Math.round(100*processed/row.leads):0,fmt=new Intl.NumberFormat('pt-BR');
+ $('#amigozCampaignTitle').textContent=row.nome;
+ $('#amigozCampaignMeta').textContent='Criada em '+new Date(row.criado).toLocaleString('pt-BR');
+ $('#amigozCampaignPct').textContent=pct+'% processado';$('#amigozCampaignBar').value=pct;
+ $('#amigozCampaignCount').textContent=fmt.format(processed)+' de '+fmt.format(row.leads)+' clientes';
+ const stat=(label,value,filter)=>`<button type="button" class="campaign-group-stat" data-amigoz-filter="${filter}" ${value?'':'disabled'}><span>${label}</span><strong>${fmt.format(value)}</strong></button>`;
+ $('#amigozCampaignStats').innerHTML=stat('Leads',row.leads,'')+stat('Na fila ou consultando',row.pendentes,'fila')+stat('Concluídas',row.concluidas,'concluida')+stat('Com falha',row.atencao,'falha');
+}
+function amigozQuery(id,page,size){
+ const filter=$('#amigozCampaignFilter').value,cpf=$('#amigozCampaignSearch').value.replace(/\D/g,'');
+ let q='/rest/v1/amigoz_jobs?select=id,nome,cpf,status,message,resultado,consultado_em,modo&import_id=eq.'+encodeURIComponent(id);
+ if(session?.user?.id)q+='&user_id=eq.'+encodeURIComponent(session.user.id);
+ if(filter==='fila')q+='&status=in.(aguardando,processando)';else if(filter==='concluida')q+='&status=eq.concluida';else if(filter==='falha')q+='&status=in.(erro,revisao)';
+ if(cpf)q+='&cpf=like.'+encodeURIComponent(cpf+'*');
+ return q+'&order=created_at.asc,id.asc&limit='+size+'&offset='+((page-1)*(size-1));
+}
+async function loadAmigozPage(){
+ const id=amigozActive;if(!id)return;const request=++amigozRequest,epoch=authEpoch;
+ const body=$('#amigozCampaignRows');
+ if(!amigozLoaded.length)body.innerHTML='<tr><td colspan="5" class="empty">Carregando clientes…</td></tr>';
+ try{
+  const rows=await sbRequest(amigozQuery(id,amigozPage,AMIGOZ_PAGE+1));
+  if(request!==amigozRequest||epoch!==authEpoch||id!==amigozActive)return;
+  amigozLoaded=rows.slice(0,AMIGOZ_PAGE);
+  body.innerHTML=amigozLoaded.map(r=>{const [label,tone]=amigozRowStatus(r),offer=amigozOffer(r);
+   return `<tr><td><strong>${escapeHTML(r.nome||'CPF '+formatCpf(r.cpf))}</strong><span class="cell-sub">${escapeHTML(formatCpf(r.cpf))}</span></td>
+   <td><span class="pill ${tone}">${escapeHTML(label)}</span></td><td class="amount">${offer?amigozMoney(offer.valor_saque_disponivel):'—'}</td>
+   <td><span class="cell-sub">${escapeHTML(amigozRowDetail(r))}</span></td><td>${r.consultado_em?new Date(r.consultado_em).toLocaleString('pt-BR'):'—'}</td></tr>`;}).join('')
+   ||'<tr><td colspan="5" class="empty">Nenhum cliente com esses filtros.</td></tr>';
+  $('#amigozCampaignPrev').disabled=amigozPage<=1;$('#amigozCampaignNext').disabled=rows.length<=AMIGOZ_PAGE;
+  $('#amigozCampaignPage').textContent='Página '+amigozPage;
+ }catch(error){if(request===amigozRequest&&epoch===authEpoch)body.innerHTML=`<tr><td colspan="5" class="empty">Não foi possível carregar: ${escapeHTML(error.message)}</td></tr>`;}
+}
+function openAmigozCampaign(id){
+ activeCampaign=null;amigozActive=id;amigozPage=1;amigozLoaded=[];
+ $('#amigozCampaignSearch').value='';$('#amigozCampaignFilter').value='';
+ renderCampaigns();amigozDetail.hidden=false;renderAmigozDetailHead();loadAmigozPage();
+ amigozDetail.scrollIntoView?.({block:'start'});
+}
+function closeAmigozCampaign(){amigozActive=null;amigozLoaded=[];amigozDetail.hidden=true;amigozRequest++;}
+$('#campaignList').addEventListener('click',e=>{
+ const card=e.target.closest('[data-amigoz-campaign]');
+ if(card){openAmigozCampaign(card.dataset.amigozCampaign);return;}
+ if(e.target.closest('[data-campaign]')){closeAmigozCampaign();renderCampaignList();}
+});
+$('#amigozCampaignClose').onclick=()=>{closeAmigozCampaign();renderCampaignList();};
+$('#amigozCampaignStats').onclick=e=>{const b=e.target.closest('[data-amigoz-filter]');if(!b)return;$('#amigozCampaignFilter').value=b.dataset.amigozFilter;amigozPage=1;loadAmigozPage();};
+$('#amigozCampaignFilter').onchange=()=>{amigozPage=1;loadAmigozPage();};
+let amigozSearchTimer=0;$('#amigozCampaignSearch').oninput=()=>{clearTimeout(amigozSearchTimer);amigozSearchTimer=setTimeout(()=>{amigozPage=1;loadAmigozPage();},300);};
+$('#amigozCampaignPrev').onclick=()=>{if(amigozPage>1){amigozPage--;loadAmigozPage();}};
+$('#amigozCampaignNext').onclick=()=>{amigozPage++;loadAmigozPage();};
+// Exportar a campanha inteira em partes de 1.000.
+$('#amigozCampaignExport').onclick=async()=>{
+ const id=amigozActive,button=$('#amigozCampaignExport');if(!id||button.disabled)return;
+ button.disabled=true;const all=[],epoch=authEpoch;
+ try{
+  for(let offset=0;;offset+=1000){
+   let q='/rest/v1/amigoz_jobs?select=nome,cpf,status,message,resultado,consultado_em,modo&import_id=eq.'+encodeURIComponent(id);
+   if(session?.user?.id)q+='&user_id=eq.'+encodeURIComponent(session.user.id);
+   const rows=await sbRequest(q+'&order=created_at.asc,id.asc&limit=1000&offset='+offset);
+   if(epoch!==authEpoch)return;all.push(...rows);button.textContent='Preparando '+all.length.toLocaleString('pt-BR')+'…';
+   if(rows.length<1000)break;
+  }
+  const cell=v=>{const t=String(v??'');return /[;"\n]/.test(t)?'"'+t.replace(/"/g,'""')+'"':t;};
+  const lines=[['Nome','CPF','Resultado','Saque disponível','Oferta','Detalhe','Consultado em'].join(';')].concat(all.map(r=>{
+   const offer=amigozOffer(r);return [r.nome,formatCpf(r.cpf),amigozRowStatus(r)[0],offer?String(offer.valor_saque_disponivel).replace('.',','):'',offer?.nome_oferta||'',amigozRowDetail(r),r.consultado_em?new Date(r.consultado_em).toLocaleString('pt-BR'):''].map(cell).join(';');}));
+  const url=URL.createObjectURL(new Blob(['\ufeff'+lines.join('\n')],{type:'text/csv;charset=utf-8'}));
+  const a=document.createElement('a');a.href=url;a.download='campanha-amigoz.csv';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ }catch(error){if(epoch===authEpoch)toast('Não foi possível exportar: '+error.message);}
+ finally{button.disabled=false;button.textContent='Exportar resultados';}
+};
+// Enquanto aberto e visível, os números e a página se atualizam.
+setInterval(()=>{if(amigozActive&&currentPage==='campaigns'&&document.visibilityState!=='hidden'){refreshAmigozCampaignList();loadAmigozPage();}},15000);
