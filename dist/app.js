@@ -30,7 +30,15 @@ function askConfirm(message,{confirmLabel='Confirmar',cancelLabel='Cancelar',dan
   else{dialog.remove();resolve(window.confirm(message));}
  });
 }
-function statusLabel(status){return status==='Processando'?'Consultando...':status}
+// Com a linha (row), a consulta Digi+ concluída aparece como "Cliente"; o status gravado continua "Concluída".
+function statusLabel(status,row){if(status==='Processando')return 'Consultando...';if(status==='Concluída'&&row&&row.servico!=='tjba_margem')return 'Cliente';return status}
+// Saldo indisponível no chat: orientação para o cliente pedir o saldo no SAC do banco.
+const DIGIMAIS_SAC='4020 3300 (capitais e regiões metropolitanas) ou 0800 646 7676 (outras localidades), de segunda a sexta, das 9h às 18h, exceto feriados nacionais';
+function saldoIndisponivelMessage(r){
+ return r.saldo!=null
+  ?'Saldo obtido. Oriente o cliente a ligar no SAC do banco para solicitar o valor da parcela: '+DIGIMAIS_SAC+'.'
+  :'Oriente o cliente a ligar no SAC do banco para solicitar o saldo: '+DIGIMAIS_SAC+'.';
+}
 // Tom da etiqueta de status: o mesmo em todas as telas (cor + texto; a cor nunca é a única pista).
 const statusTones={'Concluída':'ok','Processando':'run','Aguardando retorno':'run','Aguardando':'wait','Erro':'err','Revisão':'err','Consulta interrompida':'err',
  'Já vendeu':'sold','Inadimplência administrativa':'warn','Inadimplência jurídica':'warn','Cliente · saldo indisponível':'warn','Não é cliente':'muted','Não encontrado':'muted'};
@@ -42,6 +50,7 @@ function resultMessage(r){
  if(r.status==='Erro')return 'Não foi possível concluir. Consulte o log em Configurações.';
  // Inadimplência: nome e telefone da assessoria de cobrança informada pelo Digi+.
  if(['Inadimplência administrativa','Inadimplência jurídica'].includes(r.status))return r.message||'';
+ if(r.status==='Cliente · saldo indisponível')return saldoIndisponivelMessage(r);
  // ConsigX: observação do robô no resultado (por exemplo, matrícula migrada do SAEB consultada no SUPREV).
  if(r.servico==='tjba_margem'&&['Concluída','Não encontrado'].includes(r.status))return r.message||'';
  return '';
@@ -129,7 +138,7 @@ function campaignStats(rows){
 function computeCampaignStats(rows){
  return {total:rows.length,clients:rows.filter(r=>r.saldo!=null||r.valorParcela!=null||r.emprestimo_disponivel!=null||r.cartao_disponivel!=null||r.matricula!=null||r.status==='Concluída').length,nonclients:rows.filter(r=>['Não é cliente','Não encontrado'].includes(r.status)).length,errors:rows.filter(r=>r.status==='Erro').length,sold:rows.filter(r=>r.status==='Já vendeu').length,inadAdm:rows.filter(r=>r.status==='Inadimplência administrativa').length,inadJur:rows.filter(r=>r.status==='Inadimplência jurídica').length,semSaldo:rows.filter(r=>r.status==='Cliente · saldo indisponível').length,review:rows.filter(r=>r.status==='Revisão').length,interrupted:rows.filter(r=>r.status==='Consulta interrompida').length,waiting:rows.filter(r=>['Aguardando','Processando'].includes(r.status)).length};
 }
-function rowsHTML(rows){return rows.map(r=>`<tr><td><b>${escapeHTML(r.nome)}</b><br><span class="muted">${escapeHTML(r.cpf)}</span></td><td><span class="pill ${statusTone(r.status)}">${escapeHTML(statusLabel(r.status))}</span><div class="progress-line"><progress max="100" value="${Math.max(0,Math.min(100,Number(r.progress)||(['Concluída','Não é cliente'].includes(r.status)?100:0)))}" aria-label="Progresso da consulta"></progress><small>${Math.max(0,Math.min(100,Number(r.progress)||(['Concluída','Não é cliente'].includes(r.status)?100:0)))}%</small></div>${resultMessage(r)?`<small class="muted">${escapeHTML(resultMessage(r))}</small>`:''}</td><td>${r.saldo==null?'—':r.saldo.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}</td><td>${r.parcelas??'—'}</td><td>${r.valorParcela==null?'—':r.valorParcela.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}</td><td><span class="service-tag">${escapeHTML(serviceLabel(r.servico))}</span><br><span class="muted">${new Date(r.date).toLocaleString('pt-BR')}</span></td><td>${['Erro','Revisão','Consulta interrompida'].includes(r.status)?`<button data-retry="${r.id}">Tentar novamente</button>`:'—'}<br>${typeof amigozAction==='function'?amigozAction(r):''}<button class="danger" data-delete-job="${escapeHTML(r.id)}">Excluir</button></td></tr>`).join('')||'<tr><td colspan="7" class="empty">Nenhuma consulta encontrada.</td></tr>'}
+function rowsHTML(rows){return rows.map(r=>`<tr><td><b>${escapeHTML(r.nome)}</b><br><span class="muted">${escapeHTML(r.cpf)}</span></td><td><span class="pill ${statusTone(r.status)}">${escapeHTML(statusLabel(r.status,r))}</span><div class="progress-line"><progress max="100" value="${Math.max(0,Math.min(100,Number(r.progress)||(['Concluída','Não é cliente'].includes(r.status)?100:0)))}" aria-label="Progresso da consulta"></progress><small>${Math.max(0,Math.min(100,Number(r.progress)||(['Concluída','Não é cliente'].includes(r.status)?100:0)))}%</small></div>${resultMessage(r)?`<small class="muted">${escapeHTML(resultMessage(r))}</small>`:''}</td><td>${r.saldo==null?'—':r.saldo.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}</td><td>${r.parcelas??'—'}</td><td>${r.valorParcela==null?'—':r.valorParcela.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}</td><td><span class="service-tag">${escapeHTML(serviceLabel(r.servico))}</span><br><span class="muted">${new Date(r.date).toLocaleString('pt-BR')}</span></td><td>${['Erro','Revisão','Consulta interrompida'].includes(r.status)?`<button data-retry="${r.id}">Tentar novamente</button>`:'—'}<br>${typeof amigozAction==='function'?amigozAction(r):''}<button class="danger" data-delete-job="${escapeHTML(r.id)}">Excluir</button></td></tr>`).join('')||'<tr><td colspan="7" class="empty">Nenhuma consulta encontrada.</td></tr>'}
 function renderCampaigns(renderRows=true){
  if(!campaigns.length)$('#newCampaignPanel').open=true;
  if(renderRows)$('#campaignList').innerHTML=campaigns.filter(c=>(c.servico||'digimais_saldo_parcela')===selectedService()).map(c=>{const n=campaignStats(campaignRecords(c.id));return `<button class="campaign-item ${activeCampaign===c.id?'selected':''}" data-campaign="${escapeHTML(c.id)}"><b>${escapeHTML(c.nome)}</b><span class="campaign-service">${escapeHTML(serviceLabel(c.servico)+(c.servico==='tjba_margem'?' · '+convenioLabel(c.convenio):''))}</span><small>${n.total} consultas · ${n.waiting?'Consultando...':'Finalizada'} · ${new Date(c.created_at).toLocaleDateString('pt-BR')}</small></button>`}).join('')||'<p class="muted">Crie sua primeira campanha usando a planilha padrão.</p>';
@@ -293,7 +302,7 @@ function download(name,content){const u=URL.createObjectURL(new Blob(['\uFEFF'+c
 async function exportResults(items,filename='consultas.csv') {
  const safe=value=>'"'+String(value??'').replace(/^[=+@\-]/,"'$&").replaceAll('"','""')+'"';
  let rows=[['nome','cpf','telefone','tipo_higienizacao','status','saldo','parcelas','valor_parcela','data','observacao'],
-  ...items.map(row=>[row.nome,formatCpf(row.cpf),row.telefone,serviceLabel(row.servico),statusLabel(row.status),row.saldo,row.parcelas,row.valorParcela,row.date,resultMessage(row)])];
+  ...items.map(row=>[row.nome,formatCpf(row.cpf),row.telefone,serviceLabel(row.servico),statusLabel(row.status,row),row.saldo,row.parcelas,row.valorParcela,row.date,resultMessage(row)])];
  if(typeof amigozAppendExport==='function') rows=await amigozAppendExport(rows,items.map(row=>({cpf:row.cpf,job_id:row.id,convenio:row.convenio||''})));
  if(typeof amigozCsvCells==='function') rows=[rows[0],...rows.slice(1).map(amigozCsvCells)];
  download(filename,rows.map(row=>row.map(safe).join(';')).join('\r\n'));
