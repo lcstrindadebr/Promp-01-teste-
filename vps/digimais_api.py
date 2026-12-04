@@ -28,8 +28,9 @@ class FlowStopped(Exception):
 
 BUSINESS_RESULTS={
  'DOCUMENTO_NAO_LOCALIZADO':('nao_cliente','Não é cliente'),
- # Depois do CPF o chat só responde "Aguarde um momento que um especialista vai te ajudar.": o cliente já vendeu.
- 'ENCAMINHADO_ESPECIALISTA':('ja_vendeu','Já vendeu'),
+ # Depois do CPF o chat só responde "Aguarde um momento que um especialista vai te ajudar." pela Central de cobranças
+ # e também pelo Empréstimo consignado (consult): é cliente, mas o saldo não pôde ser consultado.
+ 'ENCAMINHADO_ESPECIALISTA':('saldo_indisponivel','Cliente · saldo indisponível'),
  # Refinado por collection_result: administrativa ou jurídica, conforme a assessoria citada.
  'CONTRATO_EM_ASSESSORIA':('inadimplencia_administrativa','Inadimplência administrativa'),
 }
@@ -79,7 +80,7 @@ def assert_service_available(items,after_cpf=False):
   if 'nao consegui localizar o seu documento' in text:
    raise FlowStopped('DOCUMENTO_NAO_LOCALIZADO','O atendimento Digi+ informou que não localizou o documento.')
   if re.search(r'aguarde um momento que (?:um|uma|o|a) especialista',text):
-   raise FlowStopped('ENCAMINHADO_ESPECIALISTA','O atendimento Digi+ encaminhou o CPF para um especialista: cliente já vendeu.')
+   raise FlowStopped('ENCAMINHADO_ESPECIALISTA','O atendimento Digi+ encaminhou o CPF para um especialista.')
   if re.search(r'(?:seu|o) contrato esta sob (?:a )?responsabilidade d[ae] (?:nossa |uma )?assessoria de cobranca',text):
    raise FlowStopped('CONTRATO_EM_ASSESSORIA','O atendimento Digi+ informou que o contrato está sob responsabilidade de uma assessoria de cobrança.')
 
@@ -241,14 +242,15 @@ class ApiSession:
 
  async def consult(self,job,kind,on_progress=None):
   """Saldo ou parcela pela Central de cobranças; se o chat encaminhar ao especialista, repete pelo
-  Empréstimo consignado antes de concluir "Já vendeu" (vale também para a parcela depois do saldo)."""
+  Empréstimo consignado. Especialista também ali: cliente com saldo indisponível (vale também para a parcela)."""
   first=await self.flow(job,kind)
   if first.get('codigo')!='ENCAMINHADO_ESPECIALISTA':return first
   if on_progress:await on_progress(25 if kind=='saldo' else 75,'API · '+kind+' pelo empréstimo consignado')
   second=await self.flow(job,kind,menu='consignado')
   second['fluxo_cobranca']={'codigo':first.get('codigo'),'etapa':first.get('etapa'),'motivo_interrupcao':first.get('motivo_interrupcao')}
   if second.get('codigo')=='ENCAMINHADO_ESPECIALISTA':
-   second['motivo_interrupcao']='O atendimento Digi+ encaminhou o CPF para um especialista pela Central de cobranças e pelo Empréstimo consignado: cliente já vendeu.'
+   second['motivo_interrupcao']=('O atendimento Digi+ encaminhou o CPF para um especialista pela Central de cobranças e pelo '
+    'Empréstimo consignado: cliente, mas não foi possível consultar o '+('saldo.' if kind=='saldo' else 'valor da parcela.'))
   elif second.get('motivo_interrupcao'):
    second['motivo_interrupcao']='Cobrança encaminhou ao especialista; no empréstimo consignado: '+second['motivo_interrupcao']
   return second
@@ -284,6 +286,7 @@ class ApiSession:
   result.update(status='concluida' if first['sucesso'] and second['sucesso'] else 'revisao',progress=100,stage='API experimental · finalizada')
   if second.get('codigo') in BUSINESS_RESULTS:
    status,label,message=business_result(second)
+   if status=='saldo_indisponivel':message='Saldo obtido. '+message
    result.update(status=status,stage=label,message=message)
    return result
   result['message']='Fluxos API executados. Confira os valores retornados.'

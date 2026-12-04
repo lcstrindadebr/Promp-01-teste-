@@ -33,7 +33,7 @@ function askConfirm(message,{confirmLabel='Confirmar',cancelLabel='Cancelar',dan
 function statusLabel(status){return status==='Processando'?'Consultando...':status}
 // Tom da etiqueta de status: o mesmo em todas as telas (cor + texto; a cor nunca é a única pista).
 const statusTones={'Concluída':'ok','Processando':'run','Aguardando retorno':'run','Aguardando':'wait','Erro':'err','Revisão':'err','Consulta interrompida':'err',
- 'Já vendeu':'sold','Inadimplência administrativa':'warn','Inadimplência jurídica':'warn','Não é cliente':'muted','Não encontrado':'muted'};
+ 'Já vendeu':'sold','Inadimplência administrativa':'warn','Inadimplência jurídica':'warn','Cliente · saldo indisponível':'warn','Não é cliente':'muted','Não encontrado':'muted'};
 function statusTone(status){return statusTones[status]||'wait';}
 function resultMessage(r){
  if(['Aguardando','Processando'].includes(r.status))return '';
@@ -47,7 +47,7 @@ function resultMessage(r){
  return '';
 }
 function consultationWasPerformed(row){
- return ['Concluída','Não é cliente','Já vendeu','Inadimplência administrativa','Inadimplência jurídica','Não encontrado','Erro','Revisão','Consulta interrompida'].includes(row.status);
+ return ['Concluída','Não é cliente','Já vendeu','Inadimplência administrativa','Inadimplência jurídica','Cliente · saldo indisponível','Não encontrado','Erro','Revisão','Consulta interrompida'].includes(row.status);
 }
 function consultationLogRecords(){
  const selection=$('#consultationLogRobot').value;
@@ -127,7 +127,7 @@ function campaignStats(rows){
  const stats=computeCampaignStats(rows);campaignStatsCache.set(rows,stats);return stats;
 }
 function computeCampaignStats(rows){
- return {total:rows.length,clients:rows.filter(r=>r.saldo!=null||r.valorParcela!=null||r.emprestimo_disponivel!=null||r.cartao_disponivel!=null||r.matricula!=null||r.status==='Concluída').length,nonclients:rows.filter(r=>['Não é cliente','Não encontrado'].includes(r.status)).length,errors:rows.filter(r=>r.status==='Erro').length,sold:rows.filter(r=>r.status==='Já vendeu').length,inadAdm:rows.filter(r=>r.status==='Inadimplência administrativa').length,inadJur:rows.filter(r=>r.status==='Inadimplência jurídica').length,review:rows.filter(r=>r.status==='Revisão').length,interrupted:rows.filter(r=>r.status==='Consulta interrompida').length,waiting:rows.filter(r=>['Aguardando','Processando'].includes(r.status)).length};
+ return {total:rows.length,clients:rows.filter(r=>r.saldo!=null||r.valorParcela!=null||r.emprestimo_disponivel!=null||r.cartao_disponivel!=null||r.matricula!=null||r.status==='Concluída').length,nonclients:rows.filter(r=>['Não é cliente','Não encontrado'].includes(r.status)).length,errors:rows.filter(r=>r.status==='Erro').length,sold:rows.filter(r=>r.status==='Já vendeu').length,inadAdm:rows.filter(r=>r.status==='Inadimplência administrativa').length,inadJur:rows.filter(r=>r.status==='Inadimplência jurídica').length,semSaldo:rows.filter(r=>r.status==='Cliente · saldo indisponível').length,review:rows.filter(r=>r.status==='Revisão').length,interrupted:rows.filter(r=>r.status==='Consulta interrompida').length,waiting:rows.filter(r=>['Aguardando','Processando'].includes(r.status)).length};
 }
 function rowsHTML(rows){return rows.map(r=>`<tr><td><b>${escapeHTML(r.nome)}</b><br><span class="muted">${escapeHTML(r.cpf)}</span></td><td><span class="pill ${statusTone(r.status)}">${escapeHTML(statusLabel(r.status))}</span><div class="progress-line"><progress max="100" value="${Math.max(0,Math.min(100,Number(r.progress)||(['Concluída','Não é cliente'].includes(r.status)?100:0)))}" aria-label="Progresso da consulta"></progress><small>${Math.max(0,Math.min(100,Number(r.progress)||(['Concluída','Não é cliente'].includes(r.status)?100:0)))}%</small></div>${resultMessage(r)?`<small class="muted">${escapeHTML(resultMessage(r))}</small>`:''}</td><td>${r.saldo==null?'—':r.saldo.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}</td><td>${r.parcelas??'—'}</td><td>${r.valorParcela==null?'—':r.valorParcela.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}</td><td><span class="service-tag">${escapeHTML(serviceLabel(r.servico))}</span><br><span class="muted">${new Date(r.date).toLocaleString('pt-BR')}</span></td><td>${['Erro','Revisão','Consulta interrompida'].includes(r.status)?`<button data-retry="${r.id}">Tentar novamente</button>`:'—'}<br>${typeof amigozAction==='function'?amigozAction(r):''}<button class="danger" data-delete-job="${escapeHTML(r.id)}">Excluir</button></td></tr>`).join('')||'<tr><td colspan="7" class="empty">Nenhuma consulta encontrada.</td></tr>'}
 function renderCampaigns(renderRows=true){
@@ -136,7 +136,7 @@ function renderCampaigns(renderRows=true){
  const c=campaigns.find(c=>c.id===activeCampaign);if(typeof setTableHead==='function'&&c)setTableHead(c.servico,'campaignHead');$('#campaignDetail').classList.toggle('hide',!c);if(!c)return;
  const rows=campaignRecords(c.id),n=campaignStats(rows);
  $('#campaignTitle').textContent=c.nome;$('#campaignState').textContent=serviceLabel(c.servico)+(c.servico==='tjba_margem'?' · '+convenioLabel(c.convenio):'')+' · '+(n.waiting?'Consultando...':'Campanha finalizada');
- $('#campaignReport').innerHTML=[['Consultas solicitadas',n.total],[c.servico==='tjba_margem'?'CPFs localizados':'Clientes identificados',n.clients],[c.servico==='tjba_margem'?'Não encontrados':'Não são clientes',n.nonclients],['Erros',n.errors],['Solicitam revisão',n.review],...c.servico==='tjba_margem'?[]:[['Já vendeu',n.sold],['Interrompidas',n.interrupted]],['Na fila / consultando',n.waiting]].map(([label,value])=>`<div class="stat"><label>${label}</label><strong>${value}</strong></div>`).join('');
+ $('#campaignReport').innerHTML=[['Consultas solicitadas',n.total],[c.servico==='tjba_margem'?'CPFs localizados':'Clientes identificados',n.clients],[c.servico==='tjba_margem'?'Não encontrados':'Não são clientes',n.nonclients],['Erros',n.errors],['Solicitam revisão',n.review],...c.servico==='tjba_margem'?[]:[['Cliente · saldo indisponível',n.semSaldo||0],['Já vendeu',n.sold],['Interrompidas',n.interrupted]],['Na fila / consultando',n.waiting]].map(([label,value])=>`<div class="stat"><label>${label}</label><strong>${value}</strong></div>`).join('');
  $('#retryCampaign').disabled=retryingCampaign||!(n.errors+n.review+n.interrupted);$('#retryCampaign').textContent=`Nova tentativa: consultas com falha (${n.errors+n.review+n.interrupted})`;
  if(renderRows)$('#campaignRows').innerHTML=rowsHTML(rows).replace(/<button data-retry="[^"]+">Tentar novamente<\/button>/g,'Use o botão da campanha');
 }
@@ -303,7 +303,7 @@ $('#exportCampaign').onclick=()=>exportResults(campaignRecords(activeCampaign),'
 $('#exportCampaignReport').onclick=()=>{
  const c=campaigns.find(c=>c.id===activeCampaign);if(!c)return;const n=typeof campaignSummary==='function'?campaignSummary(c).n:campaignStats(campaignRecords(c.id));
  const safe=value=>'"'+String(value).replaceAll('"','""').replace(/^[=+@\-]/,"'$&")+'"';
- download('campanha-relatorio.csv',[['campanha','solicitadas',c.servico==='tjba_margem'?'cpfs_localizados':'clientes',c.servico==='tjba_margem'?'nao_encontrados':'nao_clientes','erros','revisao','interrompidas',...c.servico==='tjba_margem'?[]:['ja_vendeu','inadimplencia_administrativa','inadimplencia_juridica'],'pendentes'],[c.nome,n.total,n.clients,n.nonclients,n.errors,n.review,n.interrupted,...c.servico==='tjba_margem'?[]:[n.sold,n.inadAdm||0,n.inadJur||0],n.waiting]].map(row=>row.map(safe).join(';')).join('\r\n'));
+ download('campanha-relatorio.csv',[['campanha','solicitadas',c.servico==='tjba_margem'?'cpfs_localizados':'clientes',c.servico==='tjba_margem'?'nao_encontrados':'nao_clientes','erros','revisao','interrompidas',...c.servico==='tjba_margem'?[]:['ja_vendeu','inadimplencia_administrativa','inadimplencia_juridica','saldo_indisponivel'],'pendentes'],[c.nome,n.total,n.clients,n.nonclients,n.errors,n.review,n.interrupted,...c.servico==='tjba_margem'?[]:[n.sold,n.inadAdm||0,n.inadJur||0,n.semSaldo||0],n.waiting]].map(row=>row.map(safe).join(';')).join('\r\n'));
 };
 $('#campaignList').onclick=e=>{const button=e.target.closest('[data-campaign]');if(!button)return;activeCampaign=button.dataset.campaign;renderCampaigns()};
 $('#retryCampaign').onclick=async()=>{

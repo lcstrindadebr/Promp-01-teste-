@@ -42,6 +42,8 @@
   const summary=campaignSummary(c),n=summary.n,tjba=c.servico==='tjba_margem',problems=n.errors+n.review+n.interrupted;
   $('#cgResults').innerHTML=stat(tjba?'CPFs localizados':'Clientes identificados',n.clients,'Concluída')
    +stat(tjba?'Não encontrados':'Não são clientes',n.nonclients,null)
+   // Especialista pela cobrança e pelo consignado: cliente com saldo indisponível.
+   +(tjba?'':stat('Cliente · saldo indisponível',n.semSaldo||0,'Cliente · saldo indisponível'))
    // Contrato com assessoria de cobrança: inadimplência administrativa ou jurídica ("Já vendeu" só para registros antigos).
    +(tjba?'':stat('Inadimplência administrativa',n.inadAdm||0,'Inadimplência administrativa')+stat('Inadimplência jurídica',n.inadJur||0,'Inadimplência jurídica')+(n.sold?stat('Já vendeu',n.sold,null):''));
   $('#cgAttention').innerHTML=stat('Erros',n.errors,'attention')+stat('Em revisão',n.review,'attention')+(tjba?'':stat('Interrompidas',n.interrupted,'Consulta interrompida'));

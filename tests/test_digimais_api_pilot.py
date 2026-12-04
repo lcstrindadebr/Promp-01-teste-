@@ -107,8 +107,8 @@ class PilotTests(unittest.IsolatedAsyncioTestCase):
    ('Desculpe, não consegui localizar o seu documento. Este canal é exclusivo para clientes.', 'nao_cliente', 'DOCUMENTO_NAO_LOCALIZADO'),
    ('Informamos que seu contrato está sob a responsabilidade da nossa assessoria de cobrança,**MZ ASSESSORIA E COBRANÇA - (11)4293-0260**.', 'inadimplencia_administrativa', 'CONTRATO_EM_ASSESSORIA'),
    ('Informamos que seu contrato está sob a responsabilidade da nossa assessoria de cobrança, J.S. SANTOS- JURIDICO. Assim, todas as negociações.', 'inadimplencia_juridica', 'CONTRATO_EM_ASSESSORIA'),
-   # Only "wait for a specialist" after the CPF: the client already sold, no retry and no robot.
-   ('Aguarde um momento que um especialista vai te ajudar.', 'ja_vendeu', 'ENCAMINHADO_ESPECIALISTA'),
+   # Only "wait for a specialist" after the CPF (also by the consignado retry): client, balance unavailable, no robot.
+   ('Aguarde um momento que um especialista vai te ajudar.', 'saldo_indisponivel', 'ENCAMINHADO_ESPECIALISTA'),
   ]
   for message,status,code in cases:
    with self.subTest(status=status):
@@ -190,11 +190,19 @@ class PilotTests(unittest.IsolatedAsyncioTestCase):
   r=await api.run({})
   self.assertEqual(calls,[('saldo','cobranca'),('parcela','cobranca'),('parcela','consignado')])
   self.assertEqual(r['status'],'concluida');self.assertEqual(r['saldo_liquidacao'],1000.0);self.assertEqual(r['valor_parcela'],100.0)
-  # Especialista nos dois fluxos da parcela: já vendeu, com o saldo preservado.
+  # Especialista nos dois fluxos do saldo: cliente, saldo indisponível; encerra sem consultar a parcela.
+  api=ApiSession({});api.flow,calls=fake({('saldo','cobranca'):specialist,('saldo','consignado'):specialist})
+  r=await api.run({})
+  self.assertEqual(calls,[('saldo','cobranca'),('saldo','consignado')])
+  self.assertEqual(r['status'],'saldo_indisponivel');self.assertEqual(r['stage'],'Cliente · saldo indisponível')
+  self.assertEqual(r['progress'],100);self.assertIsNone(r['saldo_liquidacao'])
+  self.assertIn('não foi possível consultar o saldo',r['message']);self.assertIn('Empréstimo consignado',r['message'])
+  # Especialista nos dois fluxos da parcela: mesmo status, com o saldo preservado.
   api=ApiSession({});api.flow,calls=fake({('saldo','cobranca'):saldo_ok,('parcela','cobranca'):specialist,('parcela','consignado'):specialist})
   r=await api.run({})
-  self.assertEqual(r['status'],'ja_vendeu');self.assertEqual(r['saldo_liquidacao'],1000.0);self.assertIn('Empréstimo consignado',r['message'])
-  # Consignado sem o botão esperado: revisão (não conclui "Já vendeu" sem confirmar).
+  self.assertEqual(r['status'],'saldo_indisponivel');self.assertEqual(r['saldo_liquidacao'],1000.0)
+  self.assertIn('Saldo obtido',r['message']);self.assertIn('valor da parcela',r['message'])
+  # Consignado sem o botão esperado: revisão (não encerra sem a segunda tentativa confirmar).
   failed={'sucesso':False,'codigo':'TENTATIVAS_ESGOTADAS','etapa':'menu de empréstimo consignado','motivo_interrupcao':'Opção esperada não encontrada no menu de saldo','todasMensagens':[]}
   api=ApiSession({});api.flow,calls=fake({('saldo','cobranca'):specialist,('saldo','consignado'):failed})
   r=await api.run({})
