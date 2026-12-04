@@ -23,6 +23,7 @@
    ['Com falha (erro ou revisão)',['erro','revisao'],n.errors+n.review]];
   return [
    ['Concluídas',['concluida'],n.clients],
+   ['Cliente · saldo indisponível',['saldo_indisponivel'],n.semSaldo],
    ['Já vendeu',['ja_vendeu'],n.sold],
    ['Inadimplência administrativa',['inadimplencia_administrativa'],n.inadAdm],
    ['Inadimplência jurídica',['inadimplencia_juridica'],n.inadJur],

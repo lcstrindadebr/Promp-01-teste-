@@ -99,15 +99,22 @@ class TwoQueriesTests(unittest.IsolatedAsyncioTestCase):
   self.assertEqual([call.kwargs for call in one.await_args_list],[
    {'kind':'saldo'},{'kind':'saldo','route':'emprestimo_consignado'},{'kind':'parcela'}])
   self.assertEqual(result['saldo_liquidacao'],1234.56);self.assertEqual(result['valor_parcela'],99)
-  # Especialista nos dois caminhos: já vendeu.
+  # Especialista nos dois caminhos: cliente, saldo indisponível.
   with patch('robot.run_once',new=AsyncMock(side_effect=[sold,dict(sold,rota='emprestimo_consignado')])) as one:
    result=await run(CLIENT)
-  self.assertEqual(one.await_count,2);self.assertEqual(result['status'],'ja_vendeu')
-  self.assertIn('Empréstimo consignado',result['message'])
-  # Já veio pelo consignado: não volta para a cobrança.
+  self.assertEqual(one.await_count,2);self.assertEqual(result['status'],'saldo_indisponivel')
+  self.assertEqual(result['stage'],'Cliente · saldo indisponível');self.assertEqual(result['progress'],100)
+  self.assertIn('Central de cobrança e pelo Empréstimo consignado',result['message'])
+  self.assertIn('não foi possível consultar o saldo',result['message'])
+  # Já veio pelo consignado: não volta para a cobrança e encerra do mesmo jeito.
   with patch('robot.run_once',new=AsyncMock(return_value=dict(sold,rota='emprestimo_consignado'))) as one:
    result=await run(CLIENT)
-  self.assertEqual(one.await_count,1);self.assertEqual(result['status'],'ja_vendeu')
+  self.assertEqual(one.await_count,1);self.assertEqual(result['status'],'saldo_indisponivel')
+  # Parcela: especialista nos dois caminhos, saldo preservado.
+  with patch('robot.run_once',new=AsyncMock(side_effect=[SALDO,dict(sold,rota='central_cobranca'),dict(sold,rota='emprestimo_consignado')])):
+   result=await run(CLIENT)
+  self.assertEqual(result['status'],'saldo_indisponivel');self.assertEqual(result['saldo_liquidacao'],1234.56)
+  self.assertIn('valor da parcela',result['message'])
 
  async def test_route_does_not_retry_refused_cpf_or_human_verification(self):
   for code in ('CPF_RECUSADO','VERIFICACAO_HUMANA'):

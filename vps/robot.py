@@ -37,9 +37,10 @@ def parse_response(text, *, ended=False, cpf_sent=False, kind="saldo"):
    result={'status':'revisao','message':'Resposta parcial de saldo e parcelas.','diagnostico':failure('retorno_portal','SALDO_PARCIAL')}
    if saldo:result.update(saldo_liquidacao=float(value),message='Saldo informado. Total de parcelas não confirmado.')
    return result
- # Depois do CPF, "Aguarde um momento que um especialista vai te ajudar." significa que o cliente já vendeu.
+ # Depois do CPF, "Aguarde um momento que um especialista vai te ajudar.": encaminhado ao especialista.
+ # 'ja_vendeu' é só o marcador interno desta rota; run_with_alternate_route decide o status final.
  if cpf_sent and re.search(r'aguarde um momento que (?:um|uma|o|a) especialista',lower):
-  return {'status':'ja_vendeu','message':'O chat encaminhou o CPF para um especialista: cliente já vendeu.'}
+  return {'status':'ja_vendeu','message':'O chat encaminhou o CPF para um especialista.'}
  # Technical failures must never be classified as absence of a client.
  if inactive:
   return {'status':'interrompida' if cpf_sent else 'erro','message':'Sessão encerrada por falta de interação.'}
@@ -162,7 +163,7 @@ async def run_once(client,timeout=60000,on_progress=None,kind="saldo",session=No
    result=on_progress(percent,label)
    if inspect.isawaitable(result):await result
  async def finish(result):
-  if result['status'] in ('concluida','nao_cliente','ja_vendeu'):await emit(100,{'concluida':'Concluída','nao_cliente':'Não é cliente','ja_vendeu':'Já vendeu'}[result['status']])
+  if result['status'] in ('concluida','nao_cliente','ja_vendeu'):await emit(100,{'concluida':'Concluída','nao_cliente':'Não é cliente','ja_vendeu':'Encaminhado ao especialista'}[result['status']])
   if result['status'] in ('erro','revisao','interrompida') and not result.get('diagnostico'):
    message=result.get('message','')
    code='CPF_RECUSADO' if 'CPF como inválido' in message else 'CHAT_SEM_RESULTADO'
@@ -244,7 +245,7 @@ async def run_once(client,timeout=60000,on_progress=None,kind="saldo",session=No
 
 
 def route_can_retry(result):
- # Especialista pela Central de cobrança: confirma pelo Empréstimo consignado antes de concluir "Já vendeu".
+ # Especialista pela Central de cobrança: tenta pelo Empréstimo consignado antes de encerrar.
  if result['status']=='ja_vendeu':return result.get('rota')=='central_cobranca'
  diagnostic=result.get('diagnostico') or {}
  if diagnostic.get('categoria') in ('acesso_portal','dados','tls','proxy_autenticacao','proxy_configuracao','autenticacao_http'):
@@ -261,7 +262,7 @@ def route_can_retry(result):
 async def run_with_alternate_route(client,timeout,report,kind,**options):
  first=await run_once(client,timeout,report,kind=kind,**options)
  route=first.get('rota')
- if route not in ROUTES or not route_can_retry(first):return first
+ if route not in ROUTES or not route_can_retry(first):return specialist_result(first,kind)
  alternate='emprestimo_consignado' if route=='central_cobranca' else 'central_cobranca'
  executor=getattr(getattr(options.get('session'),'telemetry',None),'name','executor')
  diagnostic=first.get('diagnostico')
@@ -278,15 +279,21 @@ async def run_with_alternate_route(client,timeout,report,kind,**options):
  if 'saldo_liquidacao' in first and second['status']!='concluida' and 'saldo_liquidacao' not in second:
   final.update(status='revisao',saldo_liquidacao=first['saldo_liquidacao'],
                message='Saldo informado na primeira rota. Total de parcelas não confirmado.')
- if first['status']=='ja_vendeu' and second['status']=='ja_vendeu':
-  final['message']='O chat encaminhou o CPF para um especialista pela Central de cobrança e pelo Empréstimo consignado: cliente já vendeu.'
  final['tentativa_anterior']=first
  final['rota_alternativa']=alternate
  diagnostic=second.get('diagnostico') or (first.get('diagnostico') if final['status']=='revisao' else None)
  if diagnostic:final['diagnostico']=dict(diagnostic,repetir=False)
  final['progress']=max(first.get('progress',0),second.get('progress',0))
  final['recuperacao']=f'Rota alternativa tentada: {ROUTES[alternate]}.'
- return final
+ return specialist_result(final,kind)
+
+
+def specialist_result(result,kind):
+ """Especialista também pelo Empréstimo consignado: cliente, mas o saldo (ou a parcela) não pôde ser consultado."""
+ if result.get('status')!='ja_vendeu' or result.get('rota')!='emprestimo_consignado':return result
+ routes='pela Central de cobrança e pelo Empréstimo consignado' if result.get('tentativa_anterior') else 'pelo Empréstimo consignado'
+ return dict(result,status='saldo_indisponivel',stage='Cliente · saldo indisponível',
+  message=f'O chat encaminhou o CPF para um especialista {routes}: cliente, mas não foi possível consultar o '+('saldo.' if kind=='saldo' else 'valor da parcela.'))
 
 
 async def run(client,timeout=60000,on_progress=None,on_checkpoint=None,session=None):
@@ -303,6 +310,7 @@ async def run(client,timeout=60000,on_progress=None,on_checkpoint=None,session=N
  combined.update(resultado_saldo=first,progress=first.get('progress',0)//2,stage='1/2 Saldo: '+first.get('stage',''))
  if first['status']!='concluida':
   if first['status']=='nao_cliente':combined.update(progress=100,stage='Não é cliente')
+  if first['status']=='saldo_indisponivel':combined.update(progress=100,stage='Cliente · saldo indisponível')
   return combined
  combined.update(status='processando',progress=50,stage='Saldo salvo; iniciando consulta da parcela')
  if on_checkpoint:
@@ -322,7 +330,7 @@ async def run(client,timeout=60000,on_progress=None,on_checkpoint=None,session=N
    print(f'FALHA | {executor} · Digi+ · parcela | {label(diagnostic)} | Recriando sessão e repetindo somente a parcela.',flush=True)
    if session is not None:await session.close()
    await asyncio.sleep(3)
-   second=await run_once(client,timeout,second_progress,kind='parcela',**options)
+   second=specialist_result(await run_once(client,timeout,second_progress,kind='parcela',**options),'parcela')
    second['recuperacao']=f'Recuperação automática da parcela após {label(diagnostic)}.'
  except Exception as error:
   diagnostic=diagnose(error)
@@ -333,6 +341,8 @@ async def run(client,timeout=60000,on_progress=None,on_checkpoint=None,session=N
   combined.update(valor_parcela=second['valor_parcela'],status='concluida',progress=100,stage='Saldo e parcela consultados',message='Saldo, total de parcelas e valor da parcela informados pelo chat.')
  elif second['status']=='interrompida':
   combined.update(status='interrompida',message='Saldo obtido. Consulta da parcela interrompida.')
+ elif second['status']=='saldo_indisponivel':
+  combined.update(status='saldo_indisponivel',progress=100,stage='Cliente · saldo indisponível',message='Saldo obtido. '+second['message'])
  else:
   combined.update(status='revisao',message='Saldo preservado. Consulta da parcela: '+second.get('message','sem resultado conclusivo.'))
  if second.get('recuperacao') and combined['status']!='interrompida':combined['message']+=' '+second['recuperacao']
