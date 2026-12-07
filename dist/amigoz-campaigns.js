@@ -195,15 +195,23 @@ $('#amigozCampaignExport').onclick=async()=>{
  button.disabled=true;const all=[],epoch=authEpoch;
  try{
   for(let offset=0;;offset+=1000){
-   let q='/rest/v1/amigoz_jobs?select=nome,cpf,status,message,resultado,consultado_em,modo&import_id=eq.'+encodeURIComponent(id);
+   let q='/rest/v1/amigoz_jobs?select=nome,cpf,telefone,convenio,numero_matricula,status,message,resultado,consultado_em,modo&import_id=eq.'+encodeURIComponent(id);
    if(session?.user?.id)q+='&user_id=eq.'+encodeURIComponent(session.user.id);
    const rows=await sbRequest(q+'&order=created_at.asc,id.asc&limit=1000&offset='+offset);
    if(epoch!==authEpoch)return;all.push(...rows);button.textContent='Preparando '+all.length.toLocaleString('pt-BR')+'…';
    if(rows.length<1000)break;
   }
-  const cell=v=>{const t=String(v??'');return /[;"\n]/.test(t)?'"'+t.replace(/"/g,'""')+'"':t;};
-  const lines=[['Nome','CPF','Resultado','Saque disponível','Oferta','Detalhe','Consultado em'].join(';')].concat(all.map(r=>{
-   const offer=amigozOffer(r);return [r.nome,formatCpf(r.cpf),amigozRowStatus(r)[0],offer?String(offer.valor_saque_disponivel).replace('.',','):'',offer?.nome_oferta||'',amigozRowDetail(r),r.consultado_em?new Date(r.consultado_em).toLocaleString('pt-BR'):''].map(cell).join(';');}));
+  // Mesma planilha das outras campanhas: telefone e simulação Amigoz por tabela no fim de cada linha.
+  const cell=v=>{const t=String(v??'').replace(/^[=+@\-]/,"'$&");return /[;"\n]/.test(t)?'"'+t.replace(/"/g,'""')+'"':t;};
+  let rows=[['Nome','CPF','Telefone','Resultado','Saque disponível','Oferta','Detalhe','Consultado em'],...all.map(r=>{
+   const offer=amigozOffer(r);return [r.nome,formatCpf(r.cpf),r.telefone||'',amigozRowStatus(r)[0],offer?String(offer.valor_saque_disponivel).replace('.',','):'',offer?.nome_oferta||'',amigozRowDetail(r),r.consultado_em?new Date(r.consultado_em).toLocaleString('pt-BR'):''];})];
+  if(typeof amigozAppendExport==='function'){
+   button.textContent='Simulando '+all.length.toLocaleString('pt-BR')+'…';
+   rows=await amigozAppendExport(rows,all.map(r=>({cpf:r.cpf,convenio:r.convenio||'',matricula:r.numero_matricula||undefined})));
+   if(epoch!==authEpoch)return;
+   if(typeof amigozCsvCells==='function')rows=[rows[0],...rows.slice(1).map(amigozCsvCells)];
+  }
+  const lines=rows.map(row=>row.map(cell).join(';'));
   const url=URL.createObjectURL(new Blob(['\ufeff'+lines.join('\n')],{type:'text/csv;charset=utf-8'}));
   const a=document.createElement('a');a.href=url;a.download='campanha-amigoz.csv';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
  }catch(error){if(epoch===authEpoch)toast('Não foi possível exportar: '+error.message);}

@@ -17,7 +17,7 @@ const json=body=>({ok:true,status:200,json:async()=>body,text:async()=>JSON.stri
  const calls=[];
  const offer={elegivel:'Sim',nome_oferta:'Cartão Consignado',valor_saque_disponivel:345.43,limite_cartao:3574.19,erro_informado:false};
  const jobs=[
-  {id:'1',nome:'Ana',cpf:'22777039828',status:'concluida',modo:'saque',consultado_em:'2026-12-01T04:26:00Z',resultado:{saque:{status:'respondido',dados:{ofertas:[offer]}}}},
+  {id:'1',nome:'Ana',cpf:'22777039828',telefone:'11988887777',convenio:'amigoz_33',numero_matricula:'123',status:'concluida',modo:'saque',consultado_em:'2026-12-01T04:26:00Z',resultado:{saque:{status:'respondido',dados:{ofertas:[offer]}}}},
   {id:'2',nome:'Bia',cpf:'42188175883',status:'concluida',modo:'saque',consultado_em:'2026-12-01T04:27:00Z',resultado:{saque:{status:'respondido',dados:{ofertas:[]}}}},
   {id:'3',nome:'Caio',cpf:'02949551947',status:'erro',modo:'saque',consultado_em:'2026-12-01T04:28:00Z',resultado:{saque:{status:'erro',mensagem:'Não foi possível concluir a consulta na Amigoz.',detalhe:'CPF sem cartão ativo'}}},
   {id:'5',nome:'Edu',cpf:'11122233344',status:'aguardando',tentativas:1,modo:'saque',message:'A Amigoz recusou; nova tentativa automática em 30 minutos.',resultado:{saque:{status:'erro',mensagem:'Não foi possível concluir a consulta na Amigoz.'}}},
@@ -34,6 +34,8 @@ const json=body=>({ok:true,status:200,json:async()=>body,text:async()=>JSON.stri
    return json(status==='in.(erro,revisao)'?jobs.filter(j=>j.status==='erro'):jobs);
   }
   if(u.endsWith('/rpc/crm_refazer_falhas_amigoz'))return json(327);
+  if(u.endsWith('/rpc/amigoz_exportar_estimativas'))return json(JSON.parse(o.body).p_items.map(()=>({base:200,prazo:96,motivo:'Simulação preliminar',version_id:6,
+   tabelas:[3,3.25,3.5,3.75,3.98,4.5].map(taxa=>({taxa,troco:1000+taxa,regra_calculo:'limite_residual_v1',nome_tabela:'Tabela '+taxa}))})));
   if(u.endsWith('/rpc/crm_confirm_import')){const b=JSON.parse(o.body);return json({id:b.p_request_id,consultas:b.p_rows.length,clientes:b.p_rows.length,clientes_novos:0,clientes_atualizados:0});}
   return json([]);
  };
@@ -78,6 +80,16 @@ const json=body=>({ok:true,status:200,json:async()=>body,text:async()=>JSON.stri
  dialog.querySelector('[data-answer="yes"]').click();await tick();
  const redo=calls.filter(([u])=>u.endsWith('/rpc/crm_refazer_falhas_amigoz'));
  assert.equal(redo.length,1);assert.deepEqual(JSON.parse(redo[0][1].body),{p_import_id:'camp1'});
+ // Exportar: telefone e simulação Amigoz por tabela, como nas outras campanhas.
+ let blob=null;w.URL.createObjectURL=b=>{blob=b;return 'blob:x';};w.URL.revokeObjectURL=()=>{};
+ doc.querySelector('#amigozCampaignExport').click();await tick(30);
+ assert.ok(blob,'Arquivo gerado');
+ const csv=await new Promise(r=>{const f=new w.FileReader();f.onload=()=>r(f.result);f.readAsText(blob);});
+ const lines=csv.replace(/^\ufeff/,'').split('\n');
+ assert.match(lines[0],/^Nome;CPF;Telefone;Resultado;Saque disponível;/);assert.match(lines[0],/Saque líquido estimado · 3,00% a\.m\./);
+ assert.match(lines[1],/^Ana;227\.770\.398-28;11988887777;Com saque disponível;345,43;/);assert.match(lines[1],/1003,00/);
+ const sim=calls.filter(([u])=>u.endsWith('/rpc/amigoz_exportar_estimativas')).pop();
+ assert.deepEqual(JSON.parse(sim[1].body).p_items[0],{cpf:'22777039828',convenio:'amigoz_33',matricula:'123'});
  // Abrir uma campanha Digi+/ConsigX fecha o detalhe Amigoz.
  doc.querySelector('#amigozCampaignClose').click();assert.equal(detail.hidden,true);
 
