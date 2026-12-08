@@ -40,7 +40,7 @@ As consultas continuam executando nos trabalhadores ao navegar entre páginas. E
 
 Esta entrega implementa os ajustes solicitados de navegação, filtros/exportação e Kanban. **Não comprova conclusão integral do plano diretor.** Permanecem pontos maiores identificados anteriormente: catálogo único UF → convênio → serviços para todos os fluxos, importação com múltiplos serviços na mesma campanha, persistência de resultados Amigoz na ficha, listas dinâmicas salvas, responsáveis/atividades e simulações versionadas. Também falta substituir o carregamento global legado de resultados da conta por consultas paginadas no servidor nas telas antigas.
 
-As referências estão em `docs/plano-diretor.md` e `docs/diretrizes/`. As instruções mais recentes do usuário prevalecem: Campanhas fica dentro de Consultas, embora o exemplo de menu da diretriz V2 mostre os dois itens.
+As referências estão em `docs/plano-diretor-v1-crm.md` (plano de CRM de novembro; o plano atual é `docs/plano-diretor.md`) e `docs/diretrizes/`. As instruções mais recentes do usuário prevalecem: Campanhas fica dentro de Consultas, embora o exemplo de menu da diretriz V2 mostre os dois itens.
 
 ## Avisos preexistentes do projeto
 
