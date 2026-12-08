@@ -120,7 +120,7 @@
   // Estado inicial: o do login, senão o primeiro com convênio ainda sem login.
   const list=ufs(),first=login?conv(login.convenios[0])?.uf||'':(state.convenios.find(c=>selected.has(c.codigo))?.uf??list[0]??'');
   $('#cxlUf').innerHTML=list.map(u=>`<option value="${esc(u)}">${esc(ufName(u))}${u?` (${esc(u)})`:''}</option>`).join('');
-  $('#cxlUf').value=first;$('#cxlUf').disabled=list.length<2;
+  $('#cxlUf').value=first;
   renderConvs(new Set([...selected].filter(c=>(conv(c)?.uf||'')===first)));
   for(const el of $('#cxlForm').querySelectorAll('[aria-invalid]'))el.removeAttribute('aria-invalid');
   $('#cxlForm').hidden=false;$('#cxlList').hidden=true;$('#cxlAddHint').hidden=true;status('');
