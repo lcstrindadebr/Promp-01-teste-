@@ -1,0 +1,92 @@
+// Configurações · logins do ConsigX: a promotora cadastra um login por robô contratado e marca os convênios
+// de cada login. A equipe ApoiarCred continua com o acesso por robô (tela antiga).
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const {JSDOM}=require('jsdom');
+const tick=async(n=8)=>{for(let i=0;i<n;i++)await new Promise(r=>setTimeout(r,0));};
+const json=(body,status=200)=>({ok:status<400,status,json:async()=>body,text:async()=>JSON.stringify(body)});
+function load(handler){
+ const source=fs.readFileSync('dist/index.html','utf8');
+ const scripts=[...source.matchAll(/<script src="([^"?]+)(?:\?[^"]*)?"/g)].map(m=>m[1]).filter(s=>s!=='supabase-config.js'&&!s.startsWith('vendor/'));
+ assert.ok(scripts.indexOf('consigx-logins.js')>scripts.indexOf('tjba.js'),'consigx-logins.js depois de tjba.js');
+ const dom=new JSDOM(source.replace(/<script\b[^>]*><\/script>/g,''),{url:'https://painel.test/',runScripts:'outside-only',pretendToBeVisual:true});
+ const w=dom.window;
+ w.SUPABASE_CONFIG={url:'https://test.supabase.co',key:'sb_publishable_test'};
+ w.setInterval=()=>0;w.HTMLElement.prototype.scrollIntoView=function(){};w.confirm=()=>true;
+ w.matchMedia=w.matchMedia||(()=>({matches:false,addEventListener(){},removeEventListener(){}}));
+ w.fetch=async(u,o={})=>{u=String(u);const body=typeof o.body==='string'?JSON.parse(o.body):null;return handler(u,body)||json([]);};
+ const ctx=dom.getInternalVMContext();
+ for(const s of scripts)vm.runInContext(fs.readFileSync('dist/'+s,'utf8'),ctx,{filename:s});
+ vm.runInContext('askConfirm=async()=>true',ctx);
+ return {w,doc:w.document,run:c=>vm.runInContext(c,ctx)};
+}
+const convenios=[{codigo:'saeb',nome:'Governo do Estado da Bahia (SAEB)',atendido:true},{codigo:'suprev',nome:'Superintendência de Previdência (SUPREV)',atendido:false},{codigo:'tjba',nome:'Tribunal de Justiça da Bahia (TJBA)',atendido:true}];
+(async()=>{
+ {
+  const calls=[];let state={contratados:2,pode_editar:true,acesso_antigo:false,convenios,logins:[
+   {id:'l1',apelido:'Governo da Bahia',usuario:'gov',ativo:true,convenios:['saeb','tjba'],no_contrato:true,em_uso:true}]};
+  const {w,doc,run}=load((u,b)=>{
+   if(u.endsWith('/rpc/consigx_logins')){
+    calls.push(b);
+    const i=b.p_input;
+    if(i?.acao==='salvar'&&!i.id)state={...state,logins:[...state.logins,{id:'l2',apelido:i.apelido,usuario:i.usuario,ativo:i.ativo,convenios:i.convenios,no_contrato:true,em_uso:false}],
+     convenios:convenios.map(c=>({...c,atendido:true}))};
+    if(i?.acao==='remover')state={...state,logins:state.logins.filter(l=>l.id!==i.id)};
+    return json(state);
+   }
+  });
+  run(`authenticated=true;session={access_token:'t',expires_at:Date.now()/1000+3600,user:{id:'u1',email:'p@exemplo.com'}};refreshSession=async()=>{};currentAccess={role:'partner',active:true,services:[],tenant:{permissions:['acesso.portais']}};`);
+  await run('loadTjbaSettings()');await tick();
+  assert.deepEqual(calls[0],{},'Lê os logins');
+  assert.equal(doc.querySelector('#consigxLogins').hidden,false,'Promotora vê os logins');
+  for(const id of ['#tjbaAccessPicker','#editTjbaAccess','#tjbaCredentials'])assert.equal(doc.querySelector(id).hidden,true,'Acesso antigo escondido: '+id);
+  assert.equal(doc.querySelector('#cxlCount').textContent,'1 de 2 robôs contratados em uso');
+  assert.match(doc.querySelector('#cxlSemLogin').textContent,/Sem login ativo:.*SUPREV.*ficam na fila/s,'Avisa convênio sem login');
+  const item=doc.querySelector('.cxl-item');
+  assert.match(item.textContent,/Governo da Bahia.*Ativo.*Consultando.*Usuário gov.*SAEB.*TJBA/s);
+  assert.equal(item.querySelector('[data-cxl-remove]').disabled,true,'Login consultando não é removido');
+  assert.match(doc.querySelector('#cxlAddHint').textContent,/mais 1 login/);
+  // Novo login: só o convênio ainda sem login vem marcado; validação antes de enviar.
+  doc.querySelector('#cxlAdd').click();
+  assert.equal(doc.querySelector('#cxlForm').hidden,false);
+  const checked=()=>[...doc.querySelectorAll('#cxlConvs input:checked')].map(b=>b.value);
+  assert.deepEqual(checked(),['suprev']);
+  assert.match(doc.querySelector('#cxlConvs').textContent,/Também em outro login/);
+  doc.querySelector('#cxlForm').dispatchEvent(new w.Event('submit',{cancelable:true}));await tick();
+  assert.equal(doc.querySelector('#cxlStatus').textContent,'Dê um nome ao login (ex.: Governo da Bahia).');
+  doc.querySelector('#cxlApelido').value='Previdência';doc.querySelector('#cxlUsuario').value='prev';
+  doc.querySelector('#cxlForm').dispatchEvent(new w.Event('submit',{cancelable:true}));await tick();
+  assert.equal(doc.querySelector('#cxlSenha').getAttribute('aria-invalid'),'true','Login novo exige senha');
+  assert.equal(calls.length,1,'Nada enviado com erro');
+  doc.querySelector('#cxlSenha').value='s2';
+  doc.querySelector('#cxlForm').dispatchEvent(new w.Event('submit',{cancelable:true}));await tick(12);
+  assert.deepEqual(calls[1],{p_input:{acao:'salvar',apelido:'Previdência',usuario:'prev',senha:'s2',ativo:true,convenios:['suprev']}});
+  assert.equal(doc.querySelector('#cxlSenha').value,'','Senha some do formulário');
+  assert.equal(doc.querySelector('#cxlForm').hidden,true);
+  assert.equal(doc.querySelectorAll('.cxl-item').length,2);
+  assert.equal(doc.querySelector('#cxlSemLogin').hidden,true);
+  assert.equal(doc.querySelector('#cxlAdd').disabled,true,'Todos os robôs com login');
+  assert.match(doc.querySelector('#cxlAddHint').textContent,/fale com a ApoiarCred/);
+  // Editar sem trocar o usuário: senha em branco mantém a atual.
+  doc.querySelector('[data-cxl-edit="l2"]').click();
+  assert.equal(doc.querySelector('#cxlUsuario').value,'prev');
+  doc.querySelector('#cxlForm').dispatchEvent(new w.Event('submit',{cancelable:true}));await tick(12);
+  assert.deepEqual(calls[2].p_input,{acao:'salvar',apelido:'Previdência',usuario:'prev',senha:'',ativo:true,convenios:['suprev'],id:'l2'});
+  doc.querySelector('[data-cxl-remove="l2"]').click();await tick(12);
+  assert.deepEqual(calls[3],{p_input:{acao:'remover',id:'l2'}});
+  assert.equal(doc.querySelectorAll('.cxl-item').length,1);
+ }
+ {
+  // A equipe ApoiarCred continua com o acesso por robô.
+  const calls=[];
+  const {doc,run}=load(u=>{
+   if(u.endsWith('/rpc/consigx_logins')){calls.push('logins');return json({});}
+   if(u.endsWith('/rpc/manage_consigx_access'))return json({shared:{configured:false},robots:[]});
+  });
+  run(`authenticated=true;session={access_token:'t',expires_at:Date.now()/1000+3600,user:{id:'a',email:'a@exemplo.com'}};refreshSession=async()=>{};currentAccess={role:'admin',active:true,services:[]};`);
+  await run('loadTjbaSettings()');await tick();
+  assert.equal(calls.length,0);
+  assert.equal(doc.querySelector('#consigxLogins').hidden,true);
+  assert.equal(doc.querySelector('#tjbaAccessPicker').hidden,false,'Equipe escolhe o robô');
+ }
+ console.log('consigx logins frontend ok');
+})().catch(e=>{console.error(e);process.exit(1);});

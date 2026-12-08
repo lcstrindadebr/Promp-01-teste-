@@ -53,7 +53,11 @@ async def process_tjba(job,adapter):
  if MODE!='live':return job_result({'status':'sessao_expirada','observacoes':'Robô desativado. Ative somente após homologação.'})
  payload={'p_user_id':job['user_id']}
  route='rpc/get_tjba_credentials'
- if job.get('robot_slot'):
+ if job.get('login_id'):
+  # Login da promotora escolhido pela fila (um robô por login no ConsigX).
+  route='rpc/get_consigx_job_credentials'
+  payload={'p_job':job['id']}
+ elif job.get('robot_slot'):
   route='rpc/get_tjba_robot_credentials'
   payload['p_slot']=job['robot_slot']
  try:

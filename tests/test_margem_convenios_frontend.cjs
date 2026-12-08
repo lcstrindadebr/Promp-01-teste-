@@ -30,7 +30,8 @@ const services=[{id:'tjba_margem',enabled:true,allow_individual:true,allow_campa
   const calls=[];let state={consigx:true,amigoz:false,convenios:[
    {uf:'BA',codigo:'tjba',nome:'Tribunal de Justiça da Bahia',provedor:'consigx',liberado:true},
    {uf:'BA',codigo:'saeb',nome:'Governo da Bahia (SAEB)',provedor:'consigx',liberado:false},
-   {uf:'AM',codigo:'amigoz_132',nome:'Governo Amazonas - AM',provedor:'amigoz',liberado:false}]};
+   {uf:'AM',codigo:'amigoz_132',nome:'Governo Amazonas - AM',provedor:'amigoz',liberado:false}],
+   consigx_robos:1,consigx_logins:[{apelido:'Governo da Bahia',usuario:'gov',ativo:true,convenios:['tjba','saeb']},{apelido:'Prefeitura',usuario:'pref',ativo:true,convenios:['tjba']}]};
   const partner={user_id:'u2',tenant_id:'t2',name:'Promotora',email:'p@exemplo.com',active:true,allow_integrations:false,allow_amigoz:false,shared_quota:true,shared_daily_limit:100,
    access:{services:[],shared_quota:true,daily_limit:100,remaining:100}};
   const {w,doc,run}=load((u,b)=>{
@@ -53,12 +54,19 @@ const services=[{id:'tjba_margem',enabled:true,allow_individual:true,allow_campa
   assert.equal(states[0].querySelector('[data-pmg-all]').indeterminate,true);
   assert.match(doc.querySelector('#pmgCount').textContent,/1 de 3 convênios liberados em 1 estado/);
   assert.match(states[1].textContent,/A consulta Amigoz não está liberada nesta promotora/,'Aviso quando o banco não está liberado');
+  // Robôs do ConsigX: um por login; o segundo login fica sem robô contratado.
+  assert.equal(doc.querySelector('#pmgConsigx').hidden,false);
+  assert.equal(doc.querySelector('#pmgRobos').value,'1');
+  const logins=[...doc.querySelectorAll('#pmgLogins li')];
+  assert.match(logins[0].textContent,/Governo da Bahia.*gov.*Tribunal de Justiça da Bahia, Governo da Bahia \(SAEB\)/s);
+  assert.ok(logins[1].classList.contains('is-off'));assert.match(logins[1].textContent,/sem robô contratado/);
+  doc.querySelector('#pmgRobos').value='3';
   // Marca o estado inteiro do Amazonas e desmarca o TJBA.
   const all=states[1].querySelector('[data-pmg-all]');all.checked=true;all.dispatchEvent(new w.Event('change',{bubbles:true}));
   const tj=doc.querySelector('[data-pmg-conv][value="tjba"]');tj.checked=false;tj.dispatchEvent(new w.Event('change',{bubbles:true}));
   assert.match(doc.querySelector('#pmgCount').textContent,/1 de 3 .* 1 estado/);
   calls.length=0;doc.querySelector('#partnerForm').dispatchEvent(new w.Event('submit',{cancelable:true}));await tick(20);
-  assert.deepEqual(calls[0],['margem',{p_tenant:'t2',p_input:{convenios:['amigoz_132']}}],'Grava a lista completa primeiro');
+  assert.deepEqual(calls[0],['margem',{p_tenant:'t2',p_input:{convenios:['amigoz_132'],consigx_robos:3}}],'Grava a lista completa e os robôs primeiro');
   assert.ok(calls.some(c=>c[0]==='parceiros'),'Depois o parceiro');
  }
  // 2. Promotora: só os convênios liberados no seletor da margem.

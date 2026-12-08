@@ -9,6 +9,12 @@
   <p class="muted">Marque os estados e convênios que a promotora pode consultar. Os outros não aparecem para ela e o servidor recusa.</p>
   <p id="pmgCount" class="partner-margem-count"></p>
   <div id="pmgStates" class="partner-margem-states"></div>
+  <div id="pmgConsigx" class="partner-consigx" hidden>
+   <div class="partner-consigx-head"><div><strong>Robôs do ConsigX</strong>
+    <p class="muted">Um robô por login na consignatária. Convênios que usam o mesmo login (ex.: Governo da Bahia, TJBA, EMBASA, SAEB e SUPREV) precisam de um robô; outro login (ex.: uma prefeitura) precisa de outro.</p></div>
+    <div class="partner-consigx-qtd"><label class="field" for="pmgRobos">Robôs contratados</label><input id="pmgRobos" type="number" min="0" max="20" step="1" inputmode="numeric"></div></div>
+   <ul id="pmgLogins" class="partner-consigx-logins" aria-label="Logins cadastrados pela promotora"></ul>
+  </div>
  </div>
  <p id="pmgStatus" role="status" class="muted"></p>`;
  const anchor=$('#partnerModules')||$('#savePartner')?.closest('.actions')||$('#savePartner');
@@ -50,6 +56,17 @@
     }).join('')}</div></details>`;
   }).join('');
   counts();
+  renderConsigx();
+ }
+ // Robôs contratados e os logins que a promotora já cadastrou (sem senha).
+ function renderConsigx(){
+  const on=state.consigx&&'consigx_robos' in state;
+  $('#pmgConsigx').hidden=!on;if(!on)return;
+  $('#pmgRobos').value=state.consigx_robos??0;
+  const robos=Number(state.consigx_robos)||0,logins=state.consigx_logins||[];
+  const nome=code=>state.convenios.find(c=>c.codigo===code)?.nome||code;
+  $('#pmgLogins').innerHTML=logins.map((l,i)=>`<li${l.ativo&&i<robos?'':' class="is-off"'}><strong>${esc(l.apelido)}</strong> <small class="muted">· ${esc(l.usuario)}${!l.ativo?' · desativado':i>=robos?' · sem robô contratado':''}</small><br><small>${l.convenios.map(c=>esc(nome(c))).join(', ')}</small></li>`).join('')
+   ||'<li class="muted">A promotora ainda não cadastrou logins. Ela cadastra em Configurações, um por robô contratado.</li>';
  }
  $('#pmgStates').addEventListener('change',e=>{
   if(e.target.matches('[data-pmg-all]')){
@@ -74,10 +91,15 @@
  }
  async function persist(){
   if(!state||!tenant)return true;
-  const convenios=checks().filter(b=>b.checked).map(b=>b.value);
+  const convenios=checks().filter(b=>b.checked).map(b=>b.value),input={convenios};
+  if(!$('#pmgConsigx').hidden){
+   const robos=Number($('#pmgRobos').value);
+   if(!Number.isInteger(robos)||robos<0||robos>20){$('#pmgStatus').textContent='Informe de 0 a 20 robôs do ConsigX.';$('#pmgRobos').focus?.();return false;}
+   input.consigx_robos=robos;
+  }
   $('#pmgStatus').textContent='Salvando os convênios de margem…';
   try{
-   state=await sbRequest('/rest/v1/rpc/admin_promotora_margem',{method:'POST',body:JSON.stringify({p_tenant:tenant,p_input:{convenios}})});
+   state=await sbRequest('/rest/v1/rpc/admin_promotora_margem',{method:'POST',body:JSON.stringify({p_tenant:tenant,p_input:input})});
    $('#pmgStatus').textContent='';return true;
   }catch(error){$('#pmgStatus').textContent='Não foi possível salvar os convênios de margem: '+(error.message||'erro');return false;}
  }

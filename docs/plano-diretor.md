@@ -55,6 +55,7 @@ Isso muda três coisas:
 - **Digi+ continua como está:** API com o robô de reserva, individual e em lote.
 - **Master é manual.** O usuário faz o pedido como em qualquer consulta, e o pedido vai para a **fila de atendimento**. Um atendente consulta no Master e lança o resultado com os mesmos resultados do módulo (saldo, parcela, "Saldo indisponível" etc.).
   - O pedido aparece como *Na fila* → *Em atendimento* → resultado, com o nome de quem atendeu e o horário.
+  - **Tela em Kanban (08/12):** três colunas (Na fila · Em atendimento · Respondidos), números no topo (fila, espera mais longa, em atendimento, respondidos hoje), filtro por tipo e busca. O primeiro da fila fica em destaque como "Próximo da fila", e o tempo de espera muda de cor conforme a urgência. Assumir ou abrir um pedido abre o painel lateral com os dados e a resposta.
   - O usuário é avisado no painel quando o resultado sai. Pedidos parados há muito tempo aparecem em 01 · Exige sua atenção.
   - Pedido em lote do Master vira vários pedidos na mesma fila.
 
@@ -83,6 +84,7 @@ Isso muda três coisas:
 - **Números do módulo:** com margem · margem bruta somada · sem margem · não localizados.
 - **Ações:** criar oportunidade · ver o histórico de margens do cliente.
 - **Vai para dentro do módulo:** o histórico ConsigX e o horário de funcionamento do portal.
+- **Robô por login (08/12):** a promotora contrata **um robô por login na consignatária**, não por convênio. Um mesmo usuário do ConsigX pode atender vários convênios (ex.: Governo da Bahia, TJBA, Embasa, SAEB, Suprev), e outro usuário atende outros (ex.: prefeituras). O admin define quantos robôs a promotora tem (Administração › Promotora, 0 a 20). A promotora cadastra seus logins em **Configurações › Operação › Logins do ConsigX**, marcando os convênios de cada um. Cada login contratado roda uma consulta por vez; convênio sem login espera na fila e o painel avisa. O acesso antigo virou o "Login principal" (`supabase/upgrade_consigx_logins.sql`). Prefeituras entram quando o robô passar a atendê-las.
 
 ### 3.4 Saque complementar
 - **Entrada:** CPF. Convênio quando necessário.
