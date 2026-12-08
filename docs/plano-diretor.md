@@ -388,6 +388,7 @@ Ordem combinada: primeiro a **ficha do cliente e a liberação por promotora**, 
   - Ficha, simulador e outras janelas fecham com Voltar e com Esc.
   - Endereços antigos (`#campaigns` etc.) redirecionam para os novos.
 - Teste: um roteiro em jsdom e um em Playwright que navega por todas as páginas, usa Voltar/Avançar e recarrega, conferindo a página certa a cada passo.
+- **Entregue (08/12), primeira etapa:** `dist/router.js` dá endereço a cada página (`#/inicio`, `#/clientes`, `#/oportunidades`, `#/atendimento`, `#/modulos/<módulo>`, `#/modulos/<módulo>/lotes`, `#/consultas`, `#/lotes`, `#/configuracoes/<aba>`, `#/administracao/<aba>`), com o título da aba do navegador. Recarregar restaura a sessão salva e volta à mesma página. Voltar e Avançar funcionam, e um endereço sem permissão cai no Início. Os embrulhos de `navigate` continuam; trocá-los por ganchos do roteador, e dar endereço à ficha e ao lote aberto, fica para a etapa seguinte.
 
 **Pronto quando:** uma promotora sem Saque complementar não vê o módulo nem os botões de simular; com Amigoz liberado mas sem API configurada, vê o aviso de configuração e nenhum botão de simular Amigoz; a margem mostra só os estados e convênios liberados; Voltar/Avançar/recarregar funcionam em todas as páginas.
 
