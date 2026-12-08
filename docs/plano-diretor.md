@@ -38,7 +38,7 @@ Isso muda três coisas:
 
 | Módulo | Provedores hoje | Depois | Modos |
 |---|---|---|---|
-| **Consulta de saldo** | Digi+ (API e robô) | Master | Individual e em lote |
+| **Consulta de saldo** | Digi+ (API e robô) | Master (manual, por atendente) | Individual e em lote |
 | **Solicitação de boleto** | — | Digi+, Master | Individual. Lote: pendente (pergunta 3) |
 | **Consulta de margem** | ConsigX (convênios da Bahia) | outros portais e convênios | Individual e em lote |
 | **Saque complementar** | Amigoz | outros | Individual e em lote |
@@ -49,6 +49,11 @@ Isso muda três coisas:
 - **Números do módulo:** clientes com saldo · saldo indisponível · já vendeu · inadimplência.
 - **Ações no resultado:** criar oportunidade · solicitar boleto no mesmo banco (quando o módulo de boleto estiver ativo) · refazer.
 - **Exportação:** as colunas de hoje (saldo, parcela, contratos), mais a coluna Banco.
+- **Digi+ continua como está:** API com o robô de reserva, individual e em lote.
+- **Master é manual.** O usuário faz o pedido como em qualquer consulta, e o pedido vai para a **fila de atendimento**. Um atendente consulta no Master e lança o resultado com os mesmos resultados do módulo (saldo, parcela, "Saldo indisponível" etc.).
+  - O pedido aparece como *Na fila* → *Em atendimento* → resultado, com o nome de quem atendeu e o horário.
+  - O usuário é avisado no painel quando o resultado sai. Pedidos parados há muito tempo aparecem em 01 · Exige sua atenção.
+  - Pedido em lote do Master vira vários pedidos na mesma fila.
 
 ### 3.2 Solicitação de boleto
 - **Entrada:** um cliente com saldo encontrado no mesmo banco. Também aceita CPF e contrato, se o provedor permitir.
@@ -278,7 +283,7 @@ Todo provedor segue o mesmo contrato:
 4. traduz para o código do módulo;
 5. libera.
 
-O worker do Master nasce nesse contrato. Os de hoje ganham só a tradução, sem mudar o fluxo.
+No Master, quem executa é uma pessoa: a tela **Fila de atendimento** (permissão nova `atendimento.master`) pega o próximo pedido, mostra os dados do cliente e grava o resultado pela mesma tradução. Os workers de hoje ganham só a tradução, sem mudar o fluxo.
 
 ### 11.4 Compatibilidade
 - A API externa e os webhooks mantêm os ids de serviço atuais (`digimais_saldo_parcela`, `tjba_margem`). Os módulos são um campo a mais na resposta.
@@ -291,17 +296,17 @@ Cada fase vai para produção sozinha. Depois de cada uma: `sudo bash /opt/apoia
 
 | Fase | Entrega | Pronto quando | Depende de |
 |---|---|---|---|
-| **1 · Fundação** | Tabelas de módulos, provedores e resultados; visão `resultados`; `painel_resumo` v2; `my_access` com módulos; `modules.js`; menu com o grupo **Módulos** (apontando para as telas atuais) | Menu mostra só os módulos liberados para cada usuário; números de hoje batem com a visão nova; todos os testes passam | — |
-| **2 · Consulta de saldo** | `module-page.js` + `mod-saldo.js`; Nova consulta e lotes Digi+ dentro do módulo | Uma consulta e um lote Digi+ feitos do começo ao fim pela página nova; capturas aprovadas | 1 |
-| **3 · Início novo** | Seções 01–04 da seção 8 | Início sem nenhum número específico de módulo | 2 |
-| **4 · Margem e Saque complementar** | `mod-margem.js`, `mod-saque.js` com Simulador/Tabelas/Histórico; Consulta individual e Campanhas antigas viram redirecionamentos | Nenhuma função fica só na tela antiga | 2 |
-| **5 · CRM** | Clientes com resultados por módulo, Ficha com linha do tempo, origem nas oportunidades, Importações com escolha de módulos | Importar uma base e rodar dois módulos de uma vez | 4 |
-| **6 · Configurações e Administração** | Bancos e acessos por provedor e por promotora; Administração separada | Uma promotora cadastra o próprio acesso ConsigX sem ver o de outra | 1 |
-| **7 · Master no saldo** | Worker Master + tradução de resultados | Seletor "Digi+ / Master" e consulta lado a lado | 2, 6 · pergunta 1 |
-| **8 · Solicitação de boleto** | `mod-boleto.js`, Digi+ primeiro, depois Master; ação na ficha e na oportunidade | Do saldo encontrado ao boleto emitido sem sair da ficha | 5, 7 · perguntas 2 e 3 |
+| **1 · Fundação** ✅ entregue | Catálogo de módulos, provedores, resultados e estados comuns (`upgrade_modulos.sql`); `my_access` com módulos; `modules.js`; menu com o grupo **Módulos**, cada módulo abrindo a consulta só com os bancos dele | Menu mostra só os módulos liberados para cada usuário; todos os testes passam | — |
+| **2 · Consulta de saldo** | `module-page.js` + `mod-saldo.js`; Nova consulta e lotes Digi+ dentro do módulo; visão `resultados` e `painel_resumo` v2 | Uma consulta e um lote Digi+ feitos do começo ao fim pela página nova; capturas aprovadas | 1 |
+| **3 · Master no saldo (manual)** | Pedido Master na página do módulo; tabela `execucoes`; tela **Fila de atendimento** para o atendente lançar o resultado; aviso ao usuário | Um pedido Master feito, atendido e visto na ficha, com seletor "Digi+ / Master" | 2 · pergunta 1 |
+| **4 · Início novo** | Seções 01–04 da seção 8 | Início sem nenhum número específico de módulo | 2 |
+| **5 · Margem e Saque complementar** | `mod-margem.js`, `mod-saque.js` com Simulador/Tabelas/Histórico; Consulta individual e Campanhas antigas viram redirecionamentos | Nenhuma função fica só na tela antiga | 2 |
+| **6 · CRM** | Clientes com resultados por módulo, Ficha com linha do tempo, origem nas oportunidades, Importações com escolha de módulos | Importar uma base e rodar dois módulos de uma vez | 5 |
+| **7 · Configurações e Administração** | Bancos e acessos por provedor e por promotora; Administração separada | Uma promotora cadastra o próprio acesso ConsigX sem ver o de outra | 1 |
+| **8 · Solicitação de boleto** | `mod-boleto.js`, Digi+ primeiro, depois Master; ação na ficha e na oportunidade | Do saldo encontrado ao boleto emitido sem sair da ficha | 3, 6 · perguntas 2 e 3 |
 | **9 · Comercialização** | Marca por promotora, contratação de módulos, cobrança | Uma promotora nova entra sem ajuda manual | perguntas 4, 5 e 7 |
 
-As fases 6 e 7 podem andar junto com a 3–5, porque mexem em outras partes. As fases 7 e 8 podem trocar de ordem se o boleto do Digi+ for mais urgente que o Master.
+O Master subiu para a fase 3 porque já pode ser feito: a consulta é manual e não depende de integração. A fase 7 pode andar junto com a 4–6, porque mexe em outras partes.
 
 ## 13. Riscos e cuidados
 
@@ -315,7 +320,7 @@ As fases 6 e 7 podem andar junto com a 3–5, porque mexem em outras partes. As 
 
 | # | Pergunta | Trava |
 |---|---|---|
-| 1 | Master: acesso por portal (robô) ou por API? | Fase 7 |
+| 1 | ~~Master: robô ou API?~~ Respondida: **manual**, por atendente. Falta: quem atende (equipe ApoiarCred ou cada promotora) e em quanto tempo | Fase 3 |
 | 2 | Boleto: o que volta (PDF, linha digitável, valor, validade)? Na hora ou depois? | Fase 8 |
 | 3 | Boleto em lote ou só um cliente por vez? | Fase 8 |
 | 4 | Marca: as promotoras usam ApoiarCred ou a própria? | Fase 9 |
