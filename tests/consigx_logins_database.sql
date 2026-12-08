@@ -26,7 +26,7 @@ begin
 
  perform set_config('request.jwt.claim.sub',f.dono::text,true);
  r:=public.consigx_logins();
- if (r->>'contratados')::int<>0 or r->'logins'<>'[]'::jsonb or not (r->>'pode_editar')::boolean or jsonb_array_length(r->'convenios')<>3
+ if (r->>'contratados')::int<>0 or r->'logins'<>'[]'::jsonb or not (r->>'pode_editar')::boolean or jsonb_array_length(r->'convenios')<>3 or r->'convenios'->0->>'uf' is distinct from 'BA'
  then raise exception 'Estado inicial errado: %',r;end if;
  -- Sem robô contratado, não cadastra login.
  begin perform public.consigx_logins('{"acao":"salvar","apelido":"Governo da Bahia","usuario":"gov","senha":"s1","convenios":["tjba"]}');
