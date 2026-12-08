@@ -39,6 +39,7 @@ const tick=async(n=6)=>{for(let i=0;i<n;i++)await new Promise(setImmediate);};
  // Digi+ sem convênio no CRM: sem simulação; com convênio (SIAPE): Amigoz e AKI Capital.
  assert.equal(run("amigozAction({...window.__digi,id:'d9',cpf:'00000000999'})"),'','Sem convênio, sem simulação');
  assert.equal(run('amigozAction(window.__digi)'),'','Enquanto o convênio carrega, nada');
+ for(let i=0;i<200&&!calls.some(c=>c[0]==='convenios');i++)await tick(5);
  await tick(10);
  assert.deepEqual(calls.find(c=>c[0]==='convenios')[1].p_cpfs.sort(),['00000000191','00000000999']);
  const digiHtml=run('amigozAction(window.__digi)');
