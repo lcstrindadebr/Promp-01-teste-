@@ -12,8 +12,11 @@ insert into apoiarcred_private.tenant_grants(tenant_id,permission_key)
  select m.tenant_id,'consulta.digimais.campanha' from tm join apoiarcred_private.tenant_members m on m.user_id=tm.saldo
  union all
  select m.tenant_id,p.key from tm join apoiarcred_private.tenant_members m on m.user_id=tm.tudo
-  cross join apoiarcred_private.permissions p where p.service is not null
+  cross join apoiarcred_private.permissions p where p.service is not null or p.key='modulo.saque'
  on conflict do nothing;
+-- Empresa "tudo" usa a API Amigoz da ApoiarCred.
+insert into apoiarcred_private.tenant_provedor_api(tenant_id,provedor_id,credencial,configurado,teste_ok)
+ select m.tenant_id,'amigoz','apoiarcred',true,true from tm join apoiarcred_private.tenant_members m on m.user_id=tm.tudo;
 
 do $$
 declare f tm; a jsonb; mods jsonb; ids text; banks text;

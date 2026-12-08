@@ -311,7 +311,7 @@ A lista detalhada do que falta, em ordem, está na seção 16.
 | Fase | Situação | O que falta |
 |---|---|---|
 | **1 · Fundação** | ✅ entregue | — |
-| **1b · Liberação por promotora, ficha e navegação** (nova, 08/12) | ⏳ próxima | Seção 16.1 |
+| **1b · Liberação por promotora, ficha e navegação** (nova, 08/12) | ⏳ em andamento: itens a e b entregues (com a credencial Amigoz da ApoiarCred) | Credencial Amigoz própria da promotora; itens c e d da seção 16.1 |
 | **2 · Página de módulo** (modelo único, visão `resultados`, `painel_resumo` v2) | ⏳ parcial: saldo com "Solicitar saldo" e lista única Digi+/Master | Modelo único da seção 7, números e lotes por módulo |
 | **3 · Master no saldo (manual)** | ✅ entregue | Pergunta 1: quem atende e em quanto tempo |
 | **4 · Início novo** | ⏳ quase: seções 01–04 no ar | 01 e 03 somarem todos os módulos e os pedidos Master |
@@ -426,3 +426,9 @@ Ordem combinada: primeiro a **ficha do cliente e a liberação por promotora**, 
 - Saque complementar com escolha de banco; tabelas por banco e convênio (adicionar, editar, excluir, importar, copiar); comissão removida.
 - Simular só aparece com convênio do cliente conhecido.
 - Login novo (manter conectado, recuperar senha).
+- Fase 1b, itens a e b:
+  - Saque complementar e cada simulador liberados por promotora, na tela de Parceiros (permissões `modulo.saque` e `simulador.<codigo>`, que seguem papéis e exceções);
+  - API Amigoz por promotora: o Amigoz só aparece (consulta e Simular) quando a promotora usa a credencial da ApoiarCred; a credencial própria da promotora vem a seguir;
+  - ficha, coluna Ação e página do Saque mostram só os bancos prontos, e o módulo sem banco pronto diz o que falta;
+  - o servidor recusa simulação e consulta não liberadas;
+  - promotora nova não recebe o Saque sozinha. As que já tinham Amigoz mantiveram o Saque, os dois simuladores e a credencial ApoiarCred.

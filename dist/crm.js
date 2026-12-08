@@ -1092,6 +1092,9 @@ async function crmOpenClientProfile(row,selectedId) {
     for(const agreement of agreements[0]?.convenios||[]) registration.append(crmElement('p','','Convênio: '+[agreement.nome,agreement.uf].filter(Boolean).join(' · ')));
     for (const link of links) registration.append(crmElement('p','','Matrícula '+link.matricula+' · '+link.uf+' · '+link.convenio));
     // Um botão por simulador liberado para os convênios do cliente (simuladores.js).
+    // A lista dos simuladores da promotora precisa ter chegado; sem ela, nenhum botão.
+    if(typeof loadSimuladores==='function')await loadSimuladores();
+    if(!dialog.open || epoch!==authEpoch) return;
     if(typeof crmSimuladorButtons==='function') {
       const agreementsOfClient=[row.convenio,...links.map(link=>link.convenio)].filter(Boolean);
       for(const simulate of crmSimuladorButtons(client,[...new Set(agreementsOfClient)])){

@@ -138,5 +138,33 @@ const visibleProviders=doc=>[...doc.querySelectorAll('#individualChoice input[na
   assert.equal(doc.querySelectorAll('aside nav [data-module]').length,0);
   assert.equal(doc.querySelector('aside nav button[data-page="home"]').hidden,false);
  }
+ {
+  // Fase 1b: Saque liberado sem API Amigoz na promotora. Só a AKI (simulador por tabela) está pronta:
+  // ela é o banco, sem escolha e sem o formulário do Amigoz.
+  const {w,doc,run}=load();
+  let sims=[{codigo:'amigoz',nome:'Amigoz',banco:'Amigoz',tipo:'amigoz',ativo:true,pronto:false,pendencia:'A API Amigoz não está configurada nesta promotora.',convenios:['amigoz_13'],tabelas:[]},
+   {codigo:'aki_siape',nome:'AKI Capital · SIAPE',banco:'AKI Capital',tipo:'coeficiente',ativo:true,pronto:true,pendencia:null,convenios:['amigoz_13'],tabelas:[]}];
+  w.fetch=async u=>{u=String(u);if(u.endsWith('/rpc/simuladores_config'))return json(sims);if(u.endsWith('/rpc/painel_resumo'))return json({contagens:[],atencao:[],concluidas_hoje:{},campanhas_ativas:[]});
+   if(u.includes('crm_catalogo_importacao'))return json([{uf:'BR',codigo:'amigoz_13',nome:'SIAPE'}]);return json([]);};
+  const saque={id:'saque',nome:'Saque complementar',descricao:'',icone:'coin',ordem:4,provedores:[],resultados:[]};
+  login(run,{role:'partner',active:true,allow_amigoz:false,services,modulos:[saque]});await tick(20);
+  assert.deepEqual([...doc.querySelectorAll('aside nav [data-module]')].map(b=>b.dataset.module),['saque'],'Saque no menu mesmo sem banco com API');
+  await run(`openModule('saque')`);await tick(20);
+  assert.equal(run('currentPage'),'home','Abre a consulta, não as campanhas');
+  assert.equal(doc.querySelector('.coef-request').hidden,false,'Formulário da AKI');
+  assert.match(doc.querySelector('#coefRequestTitle').textContent,/AKI Capital/);
+  assert.ok(doc.querySelector('.module-banks').hidden,'Um banco só: sem escolha');
+  assert.ok(doc.querySelector('.module-empty-notice').hidden);
+  assert.ok(!doc.querySelector('#home').classList.contains('module-empty'));
+
+  // Nenhum banco pronto: o aviso diz o que falta.
+  sims=sims.map(s=>({...s,pronto:false,pendencia:s.pendencia||'A ApoiarCred ainda não cadastrou as tabelas deste banco.'}));
+  await run('loadSimuladores(true)');await run(`openModule('saque')`);await tick(20);
+  const notice=doc.querySelector('.module-empty-notice');
+  assert.equal(notice.hidden,false);assert.ok(doc.querySelector('#home').classList.contains('module-empty'));
+  assert.match(notice.textContent,/Amigoz: A API Amigoz não está configurada/);
+  assert.match(notice.textContent,/AKI Capital: A ApoiarCred ainda não cadastrou/);
+  assert.equal(doc.querySelector('.coef-request').hidden,true);
+ }
  console.log('modules ok');
 })().catch(e=>{console.error(e);process.exit(1);});

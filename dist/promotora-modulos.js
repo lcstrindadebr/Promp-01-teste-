@@ -1,0 +1,85 @@
+// Tela de Parceiros (equipe ApoiarCred): Saque complementar, simuladores e API Amigoz de cada promotora.
+// Fase 1b do plano diretor (seção 16.1). Lê e grava em public.admin_promotora_modulos, que confere
+// no banco que quem chama é da equipe. Carrega depois de partners.js.
+(()=>{
+ const box=document.createElement('fieldset');box.id='partnerModules';box.className='partner-modules';
+ box.innerHTML=`<legend>Saque complementar</legend>
+ <p id="pmHint" class="muted">Salve o parceiro para liberar o Saque complementar.</p>
+ <div id="pmBody" hidden>
+  <label class="portal-enable"><input type="checkbox" id="pmSaque"> Liberar o módulo Saque complementar</label>
+  <div id="pmSims" class="partner-modules-banks" role="group" aria-label="Bancos do Saque complementar"></div>
+  <label class="field" for="pmAmigozCred">API Amigoz da promotora</label>
+  <select id="pmAmigozCred"><option value="">Não configurada</option><option value="apoiarcred">Usar a credencial da ApoiarCred</option></select>
+  <small class="muted">Sem API configurada, o Amigoz não aparece para a promotora: nem consulta, nem botão Simular.</small>
+ </div>
+ <p id="pmStatus" role="status" class="muted"></p>`;
+ const save=$('#savePartner');(save?.closest('.actions')||save)?.before(box);
+ let state=null,tenant=null,generation=0;
+ const esc=v=>escapeHTML(v);
+ const tenantOf=id=>partnersList.find(p=>p.user_id===id)?.tenant_id||null;
+
+ function reset(){
+  generation++;state=null;tenant=null;
+  $('#pmBody').hidden=true;$('#pmHint').hidden=false;$('#pmStatus').textContent='';
+  $('#pmHint').textContent='Salve o parceiro para liberar o Saque complementar.';
+ }
+ // A pendência do Amigoz depende da API escolhida aqui, antes de salvar.
+ function pendencia(s){
+  if(s.tipo==='amigoz')return $('#pmAmigozCred').value?null:'A API Amigoz não está configurada nesta promotora.';
+  return s.pendencia;
+ }
+ function render(){
+  const on=$('#pmSaque').checked;
+  $('#pmSims').innerHTML=state.simuladores.map(s=>{
+   const p=pendencia(s),kind=s.tipo==='amigoz'?'API':'Simulador por tabela, sem API';
+   return `<label class="partner-module-bank"><input type="checkbox" data-pm-sim value="${esc(s.codigo)}"${s.liberado?' checked':''}${on?'':' disabled'}>
+   <span><strong>${esc(s.nome)}</strong><small>${esc(kind)}${p?'':' · pronto'}</small>${p?'<small class="partner-module-warn">'+esc(p)+'</small>':''}</span></label>`;
+  }).join('')||'<p class="muted">Nenhum simulador cadastrado.</p>';
+ }
+ async function load(id){
+  reset();tenant=tenantOf(id);
+  if(!tenant){$('#pmHint').textContent='A lista de parceiros não trouxe a promotora. Atualize a VPS pelo instalador.';return;}
+  const mine=++generation,epoch=authEpoch;
+  $('#pmHint').textContent='Carregando a liberação…';
+  try{
+   const data=await sbRequest('/rest/v1/rpc/admin_promotora_modulos',{method:'POST',body:JSON.stringify({p_tenant:tenant})});
+   if(mine!==generation||epoch!==authEpoch)return;
+   state=data;$('#pmSaque').checked=!!data.saque;
+   $('#pmAmigozCred').value=data.amigoz?.credencial==='apoiarcred'?'apoiarcred':'';
+   render();$('#pmHint').hidden=true;$('#pmBody').hidden=false;
+  }catch(error){
+   if(mine!==generation)return;
+   $('#pmHint').textContent=error?.code==='PGRST202'?'O banco ainda não tem a liberação por promotora. Aplique a atualização do banco.':'Não foi possível carregar a liberação: '+(error.message||'erro');
+  }
+ }
+ async function persist(){
+  if(!state||!tenant)return true;
+  const input={saque:$('#pmSaque').checked,
+   simuladores:[...$('#pmSims').querySelectorAll('[data-pm-sim]:checked')].map(b=>b.value),
+   amigoz_credencial:$('#pmAmigozCred').value||null};
+  if(input.saque&&!input.simuladores.length){$('#pmStatus').textContent='Marque ao menos um banco ou desligue o Saque complementar.';return false;}
+  $('#pmStatus').textContent='Salvando a liberação…';
+  try{
+   state=await sbRequest('/rest/v1/rpc/admin_promotora_modulos',{method:'POST',body:JSON.stringify({p_tenant:tenant,p_input:input})});
+   $('#pmStatus').textContent='';return true;
+  }catch(error){$('#pmStatus').textContent='Não foi possível salvar a liberação: '+(error.message||'erro');return false;}
+ }
+ $('#pmSaque').onchange=render;$('#pmAmigozCred').onchange=render;
+
+ // Editar abre a liberação; limpar ou criar volta ao aviso.
+ const baseClick=$('#partnerList').onclick;
+ $('#partnerList').onclick=e=>{const id=e.target.dataset?.editPartner;const result=baseClick?.(e);if(id)load(id);return result;};
+ const baseClear=clearPartnerForm;
+ clearPartnerForm=function(...args){const result=baseClear(...args);reset();return result;};
+ $('#newPartner').onclick=()=>clearPartnerForm();$('#cancelPartnerEdit').onclick=()=>clearPartnerForm();
+ // Salvar: primeiro a liberação (o formulário original limpa tudo ao terminar).
+ const baseSubmit=$('#partnerForm').onsubmit;
+ $('#partnerForm').onsubmit=async e=>{
+  e.preventDefault();
+  if(partnerSaving)return;
+  if(!await persist())return;
+  return baseSubmit?.call($('#partnerForm'),e);
+ };
+ const baseReset=resetPartnerSettings;
+ resetPartnerSettings=function(...args){reset();return baseReset(...args);};
+})();
