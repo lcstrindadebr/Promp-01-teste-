@@ -15,6 +15,7 @@ function load(state){
  w.matchMedia=w.matchMedia||(()=>({matches:false,addEventListener(){},removeEventListener(){}}));
  w.fetch=async(u,o={})=>{
   u=String(u);const body=o.body?JSON.parse(o.body):null;
+  if(u.endsWith('/rpc/margem_convenios'))return json(null);
   if(u.includes('/rest/v1/amigoz_model_versions'))return json([{id:state.version,config:structuredClone(state.config)}]);
   if(u.includes('/rest/v1/crm_catalogo_importacao'))return json([{uf:'BR',codigo:'amigoz_13',nome:'SIAPE'},{uf:'BA',codigo:'amigoz_5',nome:'Governo BA'},{uf:'SP',codigo:'amigoz_33',nome:'Prefeitura SP'}]);
   const rpc=u.match(/\/rpc\/([a-z_]+)/)?.[1];

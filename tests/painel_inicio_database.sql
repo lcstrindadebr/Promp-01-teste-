@@ -1,5 +1,10 @@
 -- Início: carteira do CRM, funil por etapa e consultas por dia por estado comum, no escopo de quem pergunta.
 begin;
+-- Este teste não trata da liberação de margem por convênio: toda promotora criada aqui recebe todos.
+create function apoiarcred_private.teste_margem_tudo() returns trigger language plpgsql as $t$begin
+ insert into apoiarcred_private.tenant_margem_convenios(tenant_id,convenio) select new.id,c.codigo from apoiarcred_private.margem_catalogo() c on conflict do nothing;return new;end$t$;
+create trigger zz_teste_margem_tudo after insert on apoiarcred_private.tenants for each row execute function apoiarcred_private.teste_margem_tudo();
+insert into apoiarcred_private.tenant_margem_convenios(tenant_id,convenio) select t.id,c.codigo from apoiarcred_private.tenants t cross join apoiarcred_private.margem_catalogo() c on conflict do nothing;
 create temporary table pi as select gen_random_uuid() owner,gen_random_uuid() other,
  gen_random_uuid() lot_a,gen_random_uuid() lot_b,gen_random_uuid() lot_t;
 grant select on pi to authenticated;

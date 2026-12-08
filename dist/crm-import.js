@@ -493,10 +493,20 @@ async function crmOpenClientImport(amigozCampaign=false, onlyService=null) {
   uf.focus();
 }
 
-let crmImportCatalog;
+let crmImportCatalog, crmImportCatalogEpoch;
 async function crmGetImportCatalog() {
-  if (!crmImportCatalog) {
-    crmImportCatalog = await sbRequest(crmPath('crm_catalogo_importacao', {order:'nome.asc'}));
+  // A liberação de margem é da promotora de quem entrou: outro login lê de novo.
+  if (!crmImportCatalog || crmImportCatalogEpoch !== authEpoch) {
+    crmImportCatalogEpoch = authEpoch;
+    const [rows, liberados] = await Promise.all([
+      sbRequest(crmPath('crm_catalogo_importacao', {order:'nome.asc'})),
+      sbRequest('/rest/v1/rpc/margem_convenios', {method:'POST', body:'{}'}).catch(error => error?.code === 'PGRST202' ? null : [])
+    ]);
+    // Margem só nos convênios liberados para a promotora (null: todos, equipe ApoiarCred); o banco também recusa os outros.
+    const margem = ['consigx_margem','amigoz_margem'];
+    crmImportCatalog = !Array.isArray(liberados) ? rows : rows
+      .map(row => liberados.includes(row.codigo) ? row : {...row, servicos:(row.servicos || []).filter(s => !margem.includes(s))})
+      .filter(row => row.servicos.length);
   }
   return crmImportCatalog;
 }

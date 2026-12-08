@@ -15,7 +15,7 @@ function load(){
  if(!w.crypto?.randomUUID)Object.defineProperty(w,'crypto',{value:require('crypto').webcrypto});
  const proto=w.HTMLDialogElement?.prototype;if(proto&&!proto.showModal){proto.showModal=function(){this.open=true;};proto.close=function(){this.open=false;};}
  w.matchMedia=w.matchMedia||(()=>({matches:false,addEventListener(){},removeEventListener(){}}));
- w.fetch=async u=>{u=String(u);if(u.endsWith('/rpc/painel_resumo'))return json({contagens:[],atencao:[],concluidas_hoje:{},campanhas_ativas:[]});return json([]);};
+ w.fetch=async u=>{u=String(u);if(u.endsWith('/rpc/margem_convenios'))return json(null);if(u.endsWith('/rpc/painel_resumo'))return json({contagens:[],atencao:[],concluidas_hoje:{},campanhas_ativas:[]});return json([]);};
  const ctx=dom.getInternalVMContext();
  for(const s of scripts)vm.runInContext(fs.readFileSync('dist/'+s,'utf8'),ctx,{filename:s});
  return {w,doc:w.document,run:c=>vm.runInContext(c,ctx)};

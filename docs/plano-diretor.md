@@ -1,6 +1,6 @@
 # ApoiarCred — Plano diretor v2: plataforma modular
 
-Versão 2.3 · 08/12/2026 (consulta em lote por módulo, lote do Master com 100 por lote e por dia, AKI Capital como API ainda indisponível, endereço por página; seções 16.1 e 16.7).
+Versão 2.4 · 08/12/2026 (margem liberada por estado e convênio, por promotora; consulta em lote por módulo, lote do Master com 100 por lote e por dia, AKI Capital como API ainda indisponível, endereço por página; seções 16.1 e 16.7).
 Versão 2.2 · 08/12/2026 (campos do pedido de boleto Digi+ e Master, seção 3.2; estudo do boleto automático, seção 16.5).
 Versão 2.1 · 08/12/2026 (revisão: liberação por promotora, navegação e o que falta — seção 16).
 Versão 2.0 · 08/12/2026. Substitui o plano de CRM de novembro, que foi guardado em
@@ -312,7 +312,7 @@ A lista detalhada do que falta, em ordem, está na seção 16.
 | Fase | Situação | O que falta |
 |---|---|---|
 | **1 · Fundação** | ✅ entregue | — |
-| **1b · Liberação por promotora, ficha e navegação** (nova, 08/12) | ⏳ em andamento: itens a e b entregues (com a credencial Amigoz da ApoiarCred) | Credencial Amigoz própria da promotora; itens c e d da seção 16.1 |
+| **1b · Liberação por promotora, ficha e navegação** (nova, 08/12) | ⏳ em andamento: itens a, b e c entregues e d na primeira etapa (com a credencial Amigoz da ApoiarCred) | Credencial Amigoz própria da promotora; segunda etapa do item d da seção 16.1 |
 | **2 · Página de módulo** (modelo único, visão `resultados`, `painel_resumo` v2) | ⏳ parcial: saldo com "Solicitar saldo" e lista única Digi+/Master | Modelo único da seção 7, números e lotes por módulo |
 | **3 · Master no saldo (manual)** | ✅ entregue | Pergunta 1: quem atende e em quanto tempo |
 | **4 · Início novo** | ⏳ quase: seções 01–04 no ar | 01 e 03 somarem todos os módulos e os pedidos Master |
@@ -377,6 +377,7 @@ Ordem combinada: primeiro a **ficha do cliente e a liberação por promotora**, 
 - Lotes, consulta individual e API externa recusam convênio não liberado, com mensagem clara.
 - A mesma liberação por convênio vale para os simuladores do Saque complementar (já existe por banco; passa a ser também por promotora).
 - Tela: **Administração › Promotoras › [promotora] › Módulos**, com bancos, estados e convênios marcados.
+- **Entregue (08/12):** tabela `tenant_margem_convenios` e bloco **Consulta de margem** em Administração › Parceiros, com os convênios agrupados por estado (marcar o estado marca todos). O seletor da margem, a importação de lote e a ficha mostram só os liberados; sem nenhum, a promotora vê o aviso no lugar do formulário. O banco recusa, em qualquer caminho (individual, lote ou API externa), a criação de consulta de margem em convênio não liberado. As promotoras atuais ficaram com todos os convênios dos bancos que já consultavam; as novas começam sem nenhum. A liberação por convênio dos simuladores do Saque continua pendente.
 
 **d) Navegação entre páginas**
 - Pedido da operação (08/12): cada página com o seu endereço na barra do navegador, em vez de um endereço único para o sistema inteiro; recarregar continua na mesma página, sem pedir login de novo (com "Manter conectado").

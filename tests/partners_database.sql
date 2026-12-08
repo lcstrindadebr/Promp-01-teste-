@@ -1,4 +1,9 @@
 begin;
+-- Este teste não trata da liberação de margem por convênio: toda promotora criada aqui recebe todos.
+create function apoiarcred_private.teste_margem_tudo() returns trigger language plpgsql as $t$begin
+ insert into apoiarcred_private.tenant_margem_convenios(tenant_id,convenio) select new.id,c.codigo from apoiarcred_private.margem_catalogo() c on conflict do nothing;return new;end$t$;
+create trigger zz_teste_margem_tudo after insert on apoiarcred_private.tenants for each row execute function apoiarcred_private.teste_margem_tudo();
+insert into apoiarcred_private.tenant_margem_convenios(tenant_id,convenio) select t.id,c.codigo from apoiarcred_private.tenants t cross join apoiarcred_private.margem_catalogo() c on conflict do nothing;
 create temporary table partner_fixture as select gen_random_uuid() admin_uid,gen_random_uuid() partner_uid,gen_random_uuid() unknown_uid,null::uuid job_id,null::uuid campaign_id,null::text token;
 insert into auth.users(id,aud,role,email) select admin_uid,'authenticated','authenticated',admin_uid||'@partner-admin.invalid' from partner_fixture union all select partner_uid,'authenticated','authenticated',partner_uid||'@partner-test.invalid' from partner_fixture union all select unknown_uid,'authenticated','authenticated',unknown_uid||'@partner-unknown.invalid' from partner_fixture;
 insert into apoiarcred_private.user_profiles(user_id,role,name,email) select admin_uid,'admin','Admin test',admin_uid||'@partner-admin.invalid' from partner_fixture;

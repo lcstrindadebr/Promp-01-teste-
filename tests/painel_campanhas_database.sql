@@ -1,6 +1,11 @@
 -- Campanhas paginadas: lista com totais, página de 50 na ordem da campanha, busca e filtro no banco,
 -- números do detalhe, empresa e visibilidade.
 begin;
+-- Este teste não trata da liberação de margem por convênio: toda promotora criada aqui recebe todos.
+create function apoiarcred_private.teste_margem_tudo() returns trigger language plpgsql as $t$begin
+ insert into apoiarcred_private.tenant_margem_convenios(tenant_id,convenio) select new.id,c.codigo from apoiarcred_private.margem_catalogo() c on conflict do nothing;return new;end$t$;
+create trigger zz_teste_margem_tudo after insert on apoiarcred_private.tenants for each row execute function apoiarcred_private.teste_margem_tudo();
+insert into apoiarcred_private.tenant_margem_convenios(tenant_id,convenio) select t.id,c.codigo from apoiarcred_private.tenants t cross join apoiarcred_private.margem_catalogo() c on conflict do nothing;
 create temporary table pk as select gen_random_uuid() owner,gen_random_uuid() op,gen_random_uuid() other,
  gen_random_uuid() camp,gen_random_uuid() tj,gen_random_uuid() op_camp,gen_random_uuid() other_camp;
 grant select on pk to authenticated;
