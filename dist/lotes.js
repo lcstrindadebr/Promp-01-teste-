@@ -21,6 +21,8 @@
  const inModule=()=>currentPage==='campaigns'&&chosen&&LOTE[chosen]&&typeof currentModule!=='undefined'&&currentModule===chosen?chosen:null;
  // Serviços cujos lotes aparecem na lista (todos os do módulo, mesmo sem permissão para criar).
  window.moduleLoteServices=()=>{const m=inModule();return m?LOTE[m].map(([,s])=>s):null;};
+ // Módulo aberto pelo menu (para o endereço da página).
+ window.chosenModule=()=>chosen&&typeof currentModule!=='undefined'&&currentModule===chosen?chosen:null;
  // Bancos em que a pessoa pode criar um lote neste módulo.
  window.moduleLoteChoices=()=>{
   const id=inModule();if(!id)return null;
