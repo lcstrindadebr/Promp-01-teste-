@@ -20,21 +20,47 @@ function loadSimuladores(force=false){
  return simConfigLoading;
 }
 function simReady(){return simConfigEpoch===authEpoch&&!!simConfig;}
-// Simuladores para uma origem: consulta Digi+ e/ou convênios do catálogo.
-function simuladoresPara({digimais=false,convenios=[]}){
+// Simuladores para os convênios dados (só os liberados no convênio).
+function simuladoresPara({convenios=[]}){
  const wanted=convenios.filter(Boolean);
- return (simConfig||[]).filter(s=>s.ativo&&((digimais&&s.consultas_digimais)||wanted.some(c=>s.convenios.includes(c))));
+ return (simConfig||[]).filter(s=>s.ativo&&wanted.some(c=>s.convenios.includes(c)));
 }
-function simuladoresDaConsulta(row){
- const margin=row.servico==='tjba_margem';
- return simuladoresPara({digimais:!margin,convenios:margin?[row.convenio||'tjba']:[]});
+// Convênios já conhecidos de cada CPF (CRM). Sem convênio, a linha não oferece simulação.
+const clientConvenios=new Map();let clientConveniosQueue=new Set(),clientConveniosTimer=null,clientConveniosEpoch=-1;
+const simCpf=v=>String(v||'').replace(/\D/g,'');
+function requestClientConvenios(cpf){
+ if(clientConveniosEpoch!==authEpoch){clientConvenios.clear();clientConveniosQueue=new Set();clientConveniosEpoch=authEpoch;}
+ if(clientConvenios.has(cpf)||cpf.length!==11)return;
+ clientConvenios.set(cpf,null);clientConveniosQueue.add(cpf);
+ if(clientConveniosTimer)return;
+ clientConveniosTimer=setTimeout(async()=>{
+  clientConveniosTimer=null;const cpfs=[...clientConveniosQueue].slice(0,500);clientConveniosQueue=new Set([...clientConveniosQueue].slice(500));
+  const epoch=authEpoch;
+  try{
+   const found=await sbRequest('/rest/v1/rpc/convenios_clientes',{method:'POST',body:JSON.stringify({p_cpfs:cpfs})})||{};
+   if(epoch!==authEpoch)return;
+   for(const cpf of cpfs)clientConvenios.set(cpf,Array.isArray(found[cpf])?found[cpf]:[]);
+   if(cpfs.some(c=>clientConvenios.get(c).length))render();
+  }catch{if(epoch===authEpoch)for(const cpf of cpfs)clientConvenios.set(cpf,[]);}
+ },0);
+}
+function conveniosDaConsulta(row){
+ if(row.servico==='tjba_margem')return [row.convenio||'tjba'];
+ if(row.convenio)return [row.convenio];
+ const cpf=simCpf(row.cpf);requestClientConvenios(cpf);
+ return clientConvenios.get(cpf)||[];
+}
+function simuladoresDaConsulta(row){return simuladoresPara({convenios:conveniosDaConsulta(row)});}
+// Convênio usado para simular a linha num simulador (o primeiro do cliente liberado nele).
+function simConvenioFor(row,codigo){
+ const sim=(simConfig||[]).find(s=>s.codigo===codigo);
+ return conveniosDaConsulta(row).find(c=>sim?.convenios.includes(c))||'';
 }
 
-// Botões nas linhas das consultas e campanhas (dentro do menu Ações).
-const simLegacyAction=amigozAction;
+// Botões nas linhas das consultas e campanhas: só para cliente com convênio.
 amigozAction=function(row){
  if(['Aguardando','Processando'].includes(row.status))return '';
- if(!simReady()){loadSimuladores();return simLegacy?simLegacyAction(row):'';}
+ if(!simReady()){loadSimuladores();return '';}
  return simuladoresDaConsulta(row).map(s=>s.tipo==='amigoz'
   ?`<button data-simulate="${escapeHTML(row.id)}">Simular ${escapeHTML(s.banco)}</button>`
   :`<button data-simulate-coef="${escapeHTML(s.codigo)}" data-job="${escapeHTML(row.id)}">Simular ${escapeHTML(s.banco)}</button>`).join('');
@@ -45,8 +71,9 @@ for(const selector of ['#rows','#campaignRows']){
   const button=e.target.closest?.('[data-simulate-coef]');
   if(!button)return previous?.(e);
   const row=findRecord(button.dataset.job);if(!row)return;
-  openCoefSimulator({simulador:button.dataset.simulateCoef,jobId:row.servico==='tjba_margem'?null:row.id,
-   convenio:row.servico==='tjba_margem'?(row.convenio||'tjba'):'',cpf:row.cpf,nome:row.nome,
+  const margin=row.servico==='tjba_margem';
+  openCoefSimulator({simulador:button.dataset.simulateCoef,jobId:margin?null:row.id,
+   convenio:simConvenioFor(row,button.dataset.simulateCoef),cpf:row.cpf,nome:row.nome,
    parcela:row.valorParcela,saldo:row.saldo});
  };
 }
@@ -158,11 +185,14 @@ function coefSyncStale(){
 async function openCoefSimulator({simulador,jobId=null,convenio='',cpf='',nome='',parcela=null,saldo=null}){
  await loadSimuladores();
  const sim=(simConfig||[]).find(s=>s.codigo===simulador);if(!sim)return toast('Simulador indisponível.');
- const products=Object.keys(simProducts).filter(p=>sim.tabelas.some(t=>t.ativa&&t.produto===p));
+ // Tabelas do convênio, se ele tiver as próprias; senão as gerais do banco.
+ const scope=convenio&&sim.tabelas.some(t=>t.convenio===convenio)?convenio:'';
+ const tabelas=sim.tabelas.filter(t=>(t.convenio||'')===scope);
+ const products=Object.keys(simProducts).filter(p=>tabelas.some(t=>t.ativa&&t.produto===p));
  coefSource={sim,jobId,convenio};coefLast=null;coefQueued=false;coefGeneration++;
  $('#coefBank').textContent='SIMULADOR DE VALOR LIBERADO';$('#coefTitle').textContent=sim.nome;
  $('#coefClient').textContent=[nome,cpf&&formatCpf(String(cpf).replace(/\D/g,''))].filter(Boolean).join(' · ');
- $('#coefProduto').replaceChildren(...products.map(p=>new Option(`${simProducts[p]} (${sim.tabelas.filter(t=>t.ativa&&t.produto===p).length})`,p)));
+ $('#coefProduto').replaceChildren(...products.map(p=>new Option(`${simProducts[p]} (${tabelas.filter(t=>t.ativa&&t.produto===p).length})`,p)));
  $('#coefProdutoHint').textContent=products.length?'Cada produto tem as próprias tabelas.':'Nenhuma tabela ativa neste simulador.';
  $('#coefParcela').value=simFormatMoney(parcela);$('#coefSaldo').value=simFormatMoney(saldo);
  $('#coefModo').value=parcela>0?'original':'margin';$('#coefMargem').value='';$('#coefTotal').value='';coefFields();
@@ -230,7 +260,7 @@ coefPanel.onkeydown=e=>{
 // Configurações › Simuladores (equipe ApoiarCred).
 let simCatalog=null,simCatalogEpoch=-1,simSaving=false;
 const simSettings=$('#settings-simuladores');
-simSettings.innerHTML=`<section class="card"><div class="heading"><div><span class="section-kicker">EQUIPE APOIARCRED</span><h2>Simuladores</h2><p>Escolha em quais convênios cada simulador aparece e mantenha as tabelas de coeficiente.</p></div><button type="button" id="simReload">Atualizar</button></div><p id="simSettingsStatus" class="muted" role="status"></p><div id="simSettingsList"></div></section>`;
+simSettings.innerHTML=`<section class="card"><div class="heading"><div><span class="section-kicker">EQUIPE APOIARCRED</span><h2>Simuladores</h2><p>Escolha em quais convênios cada banco aparece. As tabelas ficam em Configurações › Tabelas.</p></div><button type="button" id="simReload">Atualizar</button></div><p id="simSettingsStatus" class="muted" role="status"></p><div id="simSettingsList"></div></section>`;
 async function loadSimCatalog(){
  if(simCatalogEpoch===authEpoch&&simCatalog)return simCatalog;
  const epoch=authEpoch,rows=await sbRequest('/rest/v1/crm_catalogo_importacao?select=uf,codigo,nome&order=uf.asc,nome.asc');
@@ -247,21 +277,13 @@ async function renderSimuladoresSettings(){
   status.textContent='';
   const byUf=new Map();for(const c of catalog){if(!byUf.has(c.uf))byUf.set(c.uf,[]);byUf.get(c.uf).push(c);}
   $('#simSettingsList').innerHTML=config.map(s=>`<article class="sim-config" data-sim="${escapeHTML(s.codigo)}">
-<header class="sim-config-head"><div><h3>${escapeHTML(s.nome)}</h3><p class="muted"><span data-sim-count>${s.convenios.length}</span> convênio(s) liberado(s)${s.consultas_digimais?' · consultas Digi+':''}</p></div>
-<div class="sim-config-toggles"><label class="portal-enable"><input type="checkbox" data-sim-ativo ${s.ativo?'checked':''}> Ativo</label>
-<label class="portal-enable"><input type="checkbox" data-sim-digimais ${s.consultas_digimais?'checked':''}> Disponível nas consultas Digi+</label></div></header>
+<header class="sim-config-head"><div><h3>${escapeHTML(s.nome)}</h3><p class="muted"><span data-sim-count>${s.convenios.length}</span> convênio(s) liberado(s)</p></div>
+<div class="sim-config-toggles"><label class="portal-enable"><input type="checkbox" data-sim-ativo ${s.ativo?'checked':''}> Ativo</label></div></header>
 <details class="sim-agreements"><summary>Convênios liberados</summary><input type="search" data-sim-search placeholder="Buscar convênio ou UF" aria-label="Buscar convênio">
 <div class="sim-uf-list">${[...byUf].map(([uf,items])=>`<fieldset class="sim-uf" data-uf="${escapeHTML(uf)}"><legend><label><input type="checkbox" data-sim-uf> ${escapeHTML(uf)}</label></legend>${items.map(c=>`<label class="sim-agreement" data-text="${escapeHTML((uf+' '+c.nome).toLowerCase())}"><input type="checkbox" data-sim-convenio value="${escapeHTML(c.codigo)}" ${s.convenios.includes(c.codigo)?'checked':''}> ${escapeHTML(c.nome)}</label>`).join('')}</fieldset>`).join('')}</div></details>
-${s.tipo==='coeficiente'?`<details class="sim-tables" open><summary>Tabelas de coeficiente (${s.tabelas.length})</summary><div class="scroll"><table><thead><tr><th>Código</th><th>Tabela</th><th>Produto</th><th>Coeficiente</th><th>Ativa</th><th></th></tr></thead><tbody data-sim-tables>${s.tabelas.map((t,i)=>simTableRow(t,i)).join('')}</tbody></table></div><button type="button" data-sim-add-table>Adicionar tabela</button></details>`:''}
 <div class="actions"><button type="button" class="primary" data-sim-save>Salvar ${escapeHTML(s.nome)}</button><span class="muted" data-sim-status role="status"></span></div></article>`).join('');
   for(const card of $('#simSettingsList').querySelectorAll('.sim-config'))simSyncUfBoxes(card);
  }catch(error){status.textContent='Não foi possível carregar os simuladores: '+error.message;}
-}
-function simTableRow(t={codigo:'',nome:'',produto:'cartao_credito',coeficiente:'',ativa:true},i=0){
- return `<tr data-original="${escapeHTML(t.codigo)}"><td><input data-t="codigo" value="${escapeHTML(t.codigo)}" aria-label="Código da tabela"></td><td><input data-t="nome" value="${escapeHTML(t.nome)}" aria-label="Nome da tabela"></td>
-<td><select data-t="produto" aria-label="Produto">${Object.entries(simProducts).map(([v,l])=>`<option value="${v}" ${t.produto===v?'selected':''}>${l}</option>`).join('')}</select></td>
-<td><input data-t="coeficiente" inputmode="decimal" value="${t.coeficiente===''?'':escapeHTML(String(t.coeficiente).replace('.',','))}" aria-label="Coeficiente"></td>
-<td><input type="checkbox" data-t="ativa" ${t.ativa?'checked':''} aria-label="Tabela ativa"></td><td><button type="button" class="danger" data-sim-remove-table>Remover</button></td></tr>`;
 }
 function simSyncUfBoxes(card){
  for(const set of card.querySelectorAll('.sim-uf')){
@@ -284,32 +306,17 @@ simSettings.addEventListener('input',e=>{
 simSettings.addEventListener('click',async e=>{
  if(e.target.id==='simReload'){simCatalogEpoch=-1;await loadSimuladores(true);return renderSimuladoresSettings();}
  const card=e.target.closest('.sim-config');if(!card)return;
- if(e.target.matches('[data-sim-add-table]')){card.querySelector('[data-sim-tables]').insertAdjacentHTML('beforeend',simTableRow());return;}
- if(e.target.matches('[data-sim-remove-table]')){e.target.closest('tr').remove();return;}
  if(e.target.matches('[data-sim-save]'))return saveSimulador(card);
 });
 async function saveSimulador(card){
  if(simSaving)return;
  const codigo=card.dataset.sim,status=card.querySelector('[data-sim-status]'),epoch=authEpoch;
  const sim=(simConfig||[]).find(s=>s.codigo===codigo);
- const rows=[...card.querySelectorAll('[data-sim-tables] tr')].map((tr,i)=>({original:tr.dataset.original,
-  codigo:tr.querySelector('[data-t="codigo"]').value.trim(),nome:tr.querySelector('[data-t="nome"]').value.trim(),
-  produto:tr.querySelector('[data-t="produto"]').value,coeficiente:Number(tr.querySelector('[data-t="coeficiente"]').value.trim().replace(',','.')),
-  ativa:tr.querySelector('[data-t="ativa"]').checked,ordem:i+1}));
- const invalid=rows.find(r=>!r.codigo||!r.nome||!(r.coeficiente>0)||r.coeficiente>=1);
- if(invalid){status.textContent='Confira as tabelas: código, nome e coeficiente entre 0 e 1 (ex.: 0,043297241) são obrigatórios.';return;}
- if(new Set(rows.map(r=>r.codigo)).size!==rows.length){status.textContent='Há códigos de tabela repetidos.';return;}
  simSaving=true;status.textContent='Salvando…';
  try{
   await sbRequest('/rest/v1/rpc/admin_simulador_salvar',{method:'POST',body:JSON.stringify({p_codigo:codigo,
-   p_ativo:card.querySelector('[data-sim-ativo]').checked,p_consultas_digimais:card.querySelector('[data-sim-digimais]').checked,
+   p_ativo:card.querySelector('[data-sim-ativo]').checked,p_consultas_digimais:!!sim?.consultas_digimais,
    p_convenios:[...card.querySelectorAll('[data-sim-convenio]:checked')].map(b=>b.value)})});
-  if(sim?.tipo==='coeficiente'){
-   const kept=new Set(rows.map(r=>r.codigo));
-   for(const t of sim.tabelas)if(!kept.has(t.codigo))await sbRequest('/rest/v1/rpc/admin_simulador_tabela_excluir',{method:'POST',body:JSON.stringify({p_simulador:codigo,p_codigo:t.codigo})});
-   for(const r of rows)await sbRequest('/rest/v1/rpc/admin_simulador_tabela_salvar',{method:'POST',body:JSON.stringify({p_simulador:codigo,
-    p_codigo:r.codigo,p_nome:r.nome,p_produto:r.produto,p_coeficiente:r.coeficiente,p_ativa:r.ativa,p_ordem:r.ordem})});
-  }
   if(epoch!==authEpoch)return;
   await loadSimuladores(true);await renderSimuladoresSettings();
   $('#simSettingsList').querySelector(`[data-sim="${codigo}"] [data-sim-status]`).textContent='Salvo.';

@@ -31,6 +31,16 @@ module.exports=(pathname)=>{
    {id:'saque',nome:'Saque complementar',descricao:'',icone:'coin',ordem:4,resultados:[],provedores:[
     {id:'amigoz',nome:'Amigoz',tipo:'api',servico:'amigoz',individual:true,lote:true}]}]};
  if(pathname.endsWith('/rest/v1/pedidos'))return pedidos;
+ // Simuladores e convênios dos clientes (só alguns têm convênio no CRM: só eles têm "Simular").
+ if(pathname.endsWith('/rpc/simuladores_config'))return [
+  {codigo:'amigoz',nome:'Amigoz',banco:'Amigoz',tipo:'amigoz',ativo:true,consultas_digimais:true,convenios:['amigoz_13','amigoz_5'],tabelas:[]},
+  {codigo:'aki_siape',nome:'AKI Capital · SIAPE',banco:'AKI Capital',tipo:'coeficiente',ativo:true,consultas_digimais:true,convenios:['amigoz_13'],
+   tabelas:[['30077','CC_CP_SIAPE_PQ_F11_CO_CCC',0.043297241],['30078','CC_CP_SIAPE_PQ_F12_CO_CCC',0.042292776],['30079','CC_CP_SIAPE_PQ_F13_CO_CCC',0.041187994],['35445','CB_CP_SIAPE_PQ_F16_CO_CCC',0.038850608]]
+    .map(([codigo,nome,coeficiente])=>({codigo,nome,coeficiente,produto:nome.startsWith('CB')?'cartao_beneficio':'cartao_credito',ativa:true,convenio:''}))}];
+ if(pathname.endsWith('/rpc/convenios_clientes'))return {[cpf(9)]:['amigoz_13'],[cpf(7)]:['amigoz_13']};
+ if(pathname.endsWith('/rest/v1/crm_catalogo_importacao'))return [{uf:'BR',codigo:'amigoz_13',nome:'SIAPE'},{uf:'BA',codigo:'amigoz_5',nome:'Governo da Bahia'},{uf:'SP',codigo:'amigoz_33',nome:'Prefeitura de São Paulo'}];
+ if(pathname.endsWith('/rest/v1/amigoz_model_versions'))return [{id:12,config:{prazo:96,default_convenio:'amigoz_13',tabelas:[],eligibilidade:[
+  {convenio:'amigoz_13',nome:'SIAPE',produtos:['cartao','beneficio'],instituicoes:['amigoz'],taxas:[3,3.25,3.5],tabelas:[3,3.25,3.5].map(t=>({id:'legacy-'+t,nome:'Tabela '+String(t).replace('.',',')+'%',taxa:t,cet:t+0.21,multiplicador:24.5,iof_referencia:1180,parcela_quitacao:0,parcela_saque:0}))}]}}];
  if(pathname.endsWith('/rpc/atendimento_listar'))return pedidos.filter(p=>['aguardando','processando','solicitado'].includes(p.status))
   .map((p,i)=>({...p,empresa:['Promotora Bahia Crédito','Consig Fácil'][i%2],solicitante:['Carla Mendes','Rui Andrade'][i%2],observacao:i===0?'Cliente pediu retorno ainda hoje.':null,
    status:i===0?'processando':p.status,atendente:i===0?'Equipe ApoiarCred':null}));

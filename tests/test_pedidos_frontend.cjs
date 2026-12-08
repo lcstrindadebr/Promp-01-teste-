@@ -39,6 +39,7 @@ function load(state){
  };
  const ctx=dom.getInternalVMContext();
  for(const s of scripts)vm.runInContext(fs.readFileSync('dist/'+s,'utf8'),ctx,{filename:s});
+ vm.runInContext('askConfirm=async()=>true',ctx);
  return {w,doc:w.document,run:c=>vm.runInContext(c,ctx)};
 }
 const login=(run,access)=>run(`authenticated=true;session={access_token:'t',expires_at:Date.now()/1000+3600,user:{id:'u1',email:'operador@exemplo.com'}};currentAccess=${JSON.stringify(access)};applyAccessUi();navigate('dashboard');`);
@@ -56,8 +57,10 @@ const now=new Date().toISOString();
   await tick(20);
   assert.equal(doc.querySelector('aside nav button[data-page="atendimento"]').hidden,true,'Atendimento só para a equipe ApoiarCred');
 
-  // Saldo no Master: convênio e valor da parcela são obrigatórios.
+  // Saldo: só a lista e "Solicitar saldo"; o tipo de solicitação aparece depois do clique.
   doc.querySelector('aside nav [data-module="saldo"]').click();await tick(30);
+  assert.equal(doc.querySelector('#masterRequest').closest('.master-panel').hidden,true,'Formulário escondido');
+  doc.querySelector('[data-request-toggle]').click();await tick(10);
   doc.querySelector('.module-banks input[value="master"]').click();await tick(10);
   const form=doc.querySelector('#masterRequest'),status=doc.querySelector('#masterStatus');
   assert.ok(!form.querySelector('input:disabled,button:disabled'),'Formulário do Master liberado');
@@ -74,22 +77,33 @@ const now=new Date().toISOString();
   assert.deepEqual(state.calls.pedido_saldo_master[0],{p_nome:'Carlos Lima',p_cpf:'12345678909',p_convenio:'Prefeitura de Salvador',p_valor_parcela:1234.56,p_telefone:'71988887777',p_observacao:null});
   assert.match(status.textContent,/Pedido enviado/);
   assert.equal(doc.querySelector('#masterNome').value,'','Formulário limpo depois do envio');
+  assert.equal(doc.querySelector('.pedidos-card'),null,'Sem lista separada de pedidos');
 
-  // Pedidos ao atendimento: situação, saldo do Master e boleto emitido.
-  const card=doc.querySelector('.pedidos-card');
-  assert.equal(card.hidden,false,'Lista de pedidos no módulo de saldo');
-  const rows=[...card.querySelectorAll('#pedidosRows tr')];
-  assert.equal(rows.length,3);
-  assert.match(rows[0].textContent,/Carlos Lima.*Saldo · Master.*Na fila.*Prefeitura de Salvador/s);
-  assert.ok(rows[0].querySelector('[data-pedido-cancel]'),'Pedido na fila pode ser cancelado');
-  assert.match(rows[1].textContent,/R\$\s?8\.000,40.*72 parcelas.*Saldo confirmado/s);
-  assert.match(rows[2].textContent,/23793\.38128 60000\.000003 00000\.000400 1 84340000012345/);
-  assert.equal(rows[2].querySelector('a.button').getAttribute('href'),'https://banco.test/b.pdf');
-  rows[2].querySelector('[data-boleto-copy]').click();await tick(5);
+  // Uma lista só: consultas Digi+ e pedidos do Master, do mais recente para o mais antigo.
+  const older=new Date(Date.now()-3600e3).toISOString(),oldest=new Date(Date.now()-7200e3).toISOString();
+  run(`records=[{id:'job-1',servico:'digimais_saldo_parcela',nome:'Maria',cpf:'000.000.001-91',status:'Concluída',saldo:12345.67,valorParcela:456.78,parcelas:10,created_at:'${older}',date:'${older}'},
+   {id:'job-2',servico:'digimais_saldo_parcela',nome:'Pedro',cpf:'000.000.002-72',status:'Concluída',saldo:5000,valorParcela:200,parcelas:24,created_at:'${oldest}',date:'${oldest}'},
+   {id:'job-3',servico:'digimais_saldo_parcela',nome:'João',cpf:'000.000.003-53',status:'Cliente · saldo indisponível',saldo:0,created_at:'${oldest}',date:'${oldest}'}];render();`);
+  await tick(5);
+  const rows=[...doc.querySelectorAll('#rows tr')];
+  assert.deepEqual(rows.map(r=>r.querySelector('strong').textContent),['Carlos Lima','Ana Souza','Maria','Pedro','João'],'Ordem de solicitação');
+  assert.match(rows[0].textContent,/Master · Prefeitura de Salvador.*Aguardando|Master · Prefeitura de Salvador.*fila/s);
+  assert.ok(rows[0].querySelector('.row-action > [data-pedido-cancel="p-new"]'),'Pedido na fila: Cancelar é a ação');
+  assert.match(rows[1].textContent,/Saldo confirmado.*R\$\s?8\.000,40.*72 parcelas/s);
+  const row=id=>doc.querySelector(`#rows [data-actions="${id}"]`)?.closest('tr')||[...doc.querySelectorAll('#rows tr')].find(r=>r.innerHTML.includes(id));
+  // Boleto emitido: a ação da linha é copiar a linha digitável; o PDF fica em "Mais".
+  const emitted=row('job-1');
+  assert.equal(emitted.querySelector('[data-boleto-consulta]'),null,'Boleto já emitido: sem novo pedido');
+  emitted.querySelector('.row-action > [data-boleto-copy]').click();await tick(5);
   assert.equal(state.copied,'23793381286000000000300000000400184340000012345');
+  assert.equal(emitted.querySelector('.row-actions a.button').getAttribute('href'),'https://banco.test/b.pdf');
+  // Saldo encontrado: "Solicitar boleto" é a ação principal, no lugar do menu.
+  assert.ok(row('job-2').querySelector('.row-action > [data-boleto-consulta="job-2"]'),'Saldo encontrado: pode pedir boleto');
+  assert.equal(row('job-3').querySelector('[data-boleto-consulta]'),null,'Sem saldo: sem boleto');
+  assert.equal(row('job-3').querySelector('[data-simulate],[data-simulate-coef]'),null,'Sem convênio: sem simulação');
 
   // Boleto depois do saldo do Master.
-  rows[1].querySelector('[data-boleto-pedido]').click();await tick(5);
+  rows[1].querySelector('.row-action > [data-boleto-pedido="m1"]').click();await tick(5);
   let dialog=doc.querySelector('.boleto-dialog');
   assert.ok(dialog?.open,'Diálogo do boleto aberto');
   assert.match(dialog.textContent,/Ana Souza.*Master.*R\$\s?8\.000,40/s);
@@ -98,17 +112,6 @@ const now=new Date().toISOString();
   assert.deepEqual(state.calls.pedido_boleto[0],{p_pedido:'m1',p_observacao:'Enviar por WhatsApp'});
   assert.equal(doc.querySelector('.boleto-dialog'),null,'Diálogo fechado depois do pedido');
 
-  // Digi+: a linha do resultado ganha "Solicitar boleto" (e a situação, quando já pedido).
-  doc.querySelector('.module-banks input[value="digimais"]').click();await tick(10);
-  run(`records=[{id:'job-1',servico:'digimais_saldo_parcela',nome:'Maria',cpf:'000.000.001-91',status:'Concluída',saldo:12345.67,valorParcela:456.78,parcelas:10,date:new Date().toISOString()},
-   {id:'job-2',servico:'digimais_saldo_parcela',nome:'Pedro',cpf:'000.000.002-72',status:'Concluída',saldo:5000,valorParcela:200,parcelas:24,date:new Date().toISOString()},
-   {id:'job-3',servico:'digimais_saldo_parcela',nome:'João',cpf:'000.000.003-53',status:'Cliente · saldo indisponível',saldo:0,date:new Date().toISOString()}];render();`);
-  await tick(5);
-  const row=id=>doc.querySelector(`#rows [data-actions="${id}"]`).closest('tr');
-  assert.equal(row('job-1').querySelector('[data-boleto-consulta]'),null,'Boleto já emitido: sem novo pedido');
-  assert.match(row('job-1').querySelector('.boleto-badge').textContent,/Boleto: Boleto emitido/);
-  assert.ok(row('job-2').querySelector('[data-boleto-consulta="job-2"]'),'Saldo encontrado: pode pedir boleto');
-  assert.equal(row('job-3').querySelector('[data-boleto-consulta]'),null,'Sem saldo: sem boleto');
   row('job-2').querySelector('[data-boleto-consulta]').click();await tick(5);
   dialog=doc.querySelector('.boleto-dialog');
   assert.match(dialog.textContent,/Pedro.*Digi\+.*R\$\s?5\.000,00/s);
@@ -116,8 +119,7 @@ const now=new Date().toISOString();
   assert.deepEqual(state.calls.pedido_boleto[1],{p_consulta:'job-2',p_observacao:null});
 
   // Cancelar pedido na fila.
-  doc.querySelector('.module-banks input[value="master"]').click();await tick(10);
-  doc.querySelector('#pedidosRows [data-pedido-cancel="p-new"]').click();await tick(10);
+  doc.querySelector('#rows [data-pedido-cancel="p-new"]').click();await tick(10);
   assert.deepEqual(state.calls.pedido_cancelar[0],{p_id:'p-new'});
 
   // Sem a permissão de boleto, nenhum botão.

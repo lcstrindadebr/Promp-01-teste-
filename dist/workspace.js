@@ -148,9 +148,28 @@ document.addEventListener('click',async event=>{
   if(current())output.textContent=consultationLogText(detail);
  }catch{if(current())output.textContent='Não foi possível carregar o log. Tente abrir novamente.';}
 });
-function resultActions(r){return `${['Erro','Revisão','Consulta interrompida'].includes(r.status)?`<button data-retry="${escapeHTML(r.id)}">Tentar novamente</button>`:''}${r.servico==='tjba_margem'?`<button data-tjba-history="${escapeHTML(r.id)}">Histórico</button>${typeof amigozAction==='function'?amigozAction(r):''}`:typeof amigozAction==='function'?amigozAction(r):''}${typeof boletoAction==='function'?boletoAction(r):''}${consultationLogActions(r)}<button class="danger" data-delete-job="${escapeHTML(r.id)}">Excluir</button>`;}
-setTableHead=function(service,id){const columns=['Cliente','Resultado',...(service==='tjba_margem'?['Empréstimo','Cartão','Vínculo']:['Saldo devedor','Parcela','Consultado em']),'Ações'];$('#'+id).innerHTML='<tr>'+columns.map(x=>`<th>${x}</th>`).join('')+'</tr>';};
-rowsHTML=function(rows){return rows.map(r=>{const margin=r.servico==='tjba_margem';return `<tr><td><strong>${escapeHTML(r.nome)}</strong><span class="cell-sub">${escapeHTML(formatCpf(r.cpf))}</span><span class="cell-sub">${escapeHTML(margin?convenioLabel(r.convenio):'Digi+')}</span></td><td><span class="pill ${statusTone(r.status)}">${escapeHTML(margin&&r.status==='Aguardando'&&consigxHorario(r.convenio)?.aberto===false?'Agendada · começa às '+consigxHorarios[r.convenio].abre:statusLabel(r.status,r))}</span>${resultProgress(r)}${resultMessage(r)?`<small class="cell-sub">${escapeHTML(resultMessage(r))}</small>`:''}${typeof boletoBadge==='function'?boletoBadge(r):''}</td>${margin?`<td class="amount">${moneyTjba(r.emprestimo_disponivel)}</td><td class="amount">${cardTjba(r,r.cartao_disponivel)}</td><td><strong>${escapeHTML(r.matricula||'—')}</strong><span class="cell-sub">${escapeHTML(r.situacao_atual||'—')}</span><span class="cell-sub">${escapeHTML(r.tipo_servidor||'')}</span></td>`:`<td class="amount">${moneyTjba(r.saldo)}</td><td class="amount">${moneyTjba(r.valorParcela)}<span class="cell-sub">${r.parcelas==null?'':escapeHTML(r.parcelas)+' parcelas'}</span></td><td>${r.consultado_em?new Date(r.consultado_em).toLocaleString('pt-BR'):'—'}</td>`}<td><details class="row-actions" data-actions="${escapeHTML(r.id)}" ${document.querySelector('[data-actions="'+r.id+'"]')?.open?'open':''}><summary>Ações</summary><div>${resultActions(r)}</div></details></td></tr>`;}).join('')||'<tr><td colspan="7" class="empty">Nenhum resultado com esses filtros.</td></tr>';};
+// Coluna "Ação" igual em todos os módulos: uma ação principal visível e as demais em "Mais".
+// Ordem da ação principal: tentar de novo (falha) › boleto (saldo encontrado) › simular (cliente com convênio).
+function actionParts(r){
+ const primary=[],more=[],id=escapeHTML(r.id);
+ if(r._pedido){if(typeof pedidoRowActions==='function')pedidoRowActions(r,primary,more);return {primary,more};}
+ if(['Erro','Revisão','Consulta interrompida'].includes(r.status))primary.push(`<button data-retry="${id}">Tentar novamente</button>`);
+ if(typeof boletoRowActions==='function')boletoRowActions(r,primary,more);
+ const sims=(typeof amigozAction==='function'?amigozAction(r):'').match(/<button[\s\S]*?<\/button>/g)||[];
+ for(const b of sims)(primary.length?more:primary).push(b);
+ if(r.servico==='tjba_margem')more.push(`<button data-tjba-history="${id}">Histórico</button>`);
+ const log=consultationLogActions(r);if(log)more.push(log);
+ more.push(`<button class="danger" data-delete-job="${id}">Excluir</button>`);
+ return {primary,more};
+}
+function resultActions(r){const {primary,more}=actionParts(r);return primary.concat(more).join('');}
+function actionCell(r){
+ const {primary,more}=actionParts(r),id=escapeHTML(r.id);
+ const open=document.querySelector('[data-actions="'+String(r.id).replace(/["\\]/g,'\\$&')+'"]')?.open?' open':'';
+ return `<div class="row-action">${primary[0]||'<span class="row-action-none" aria-hidden="true">—</span>'}${primary.length>1||more.length?`<details class="row-actions" data-actions="${id}"${open}><summary aria-label="Mais ações" title="Mais ações">⋯</summary><div>${primary.slice(1).concat(more).join('')}</div></details>`:''}</div>`;
+}
+setTableHead=function(service,id){const columns=['Cliente','Resultado',...(service==='tjba_margem'?['Empréstimo','Cartão','Vínculo']:['Saldo devedor','Parcela','Consultado em']),'Ação'];$('#'+id).innerHTML='<tr>'+columns.map(x=>`<th>${x}</th>`).join('')+'</tr>';};
+rowsHTML=function(rows){return rows.map(r=>{const margin=r.servico==='tjba_margem';return `<tr><td><strong>${escapeHTML(r.nome)}</strong><span class="cell-sub">${escapeHTML(formatCpf(r.cpf))}</span><span class="cell-sub">${escapeHTML(margin?convenioLabel(r.convenio):r._pedido?'Master'+(r.convenio_nome?' · '+r.convenio_nome:''):'Digi+')}</span></td><td><span class="pill ${statusTone(r.status)}">${escapeHTML(margin&&r.status==='Aguardando'&&consigxHorario(r.convenio)?.aberto===false?'Agendada · começa às '+consigxHorarios[r.convenio].abre:statusLabel(r.status,r))}</span>${r._pedido?'':resultProgress(r)}${(r._pedido?r.message:resultMessage(r))?`<small class="cell-sub">${escapeHTML(r._pedido?r.message:resultMessage(r))}</small>`:''}</td>${margin?`<td class="amount">${moneyTjba(r.emprestimo_disponivel)}</td><td class="amount">${cardTjba(r,r.cartao_disponivel)}</td><td><strong>${escapeHTML(r.matricula||'—')}</strong><span class="cell-sub">${escapeHTML(r.situacao_atual||'—')}</span><span class="cell-sub">${escapeHTML(r.tipo_servidor||'')}</span></td>`:`<td class="amount">${moneyTjba(r.saldo)}</td><td class="amount">${moneyTjba(r.valorParcela)}<span class="cell-sub">${r.parcelas==null?'':escapeHTML(r.parcelas)+' parcelas'}</span></td><td>${r.consultado_em?new Date(r.consultado_em).toLocaleString('pt-BR'):'—'}</td>`}<td>${actionCell(r)}</td></tr>`;}).join('')||'<tr><td colspan="7" class="empty">Nenhum resultado com esses filtros.</td></tr>';};
 const campaignGroups=[
  ['digimais_saldo_parcela','Digi+ · Saldo e parcela'],
  ['tjba_margem','ConsigX · Margem'],['amigoz','Amigoz']
@@ -253,7 +272,7 @@ $('#convenioSelect').onchange=()=>{if(selectedService()==='tjba_margem'){$('#sin
   }
  }};
 // The selector affects new requests. Existing campaigns retain their saved service.
-updateServiceCopy=function(){const margin=selectedService()==='tjba_margem';$('#serviceAvailability').textContent=margin&&selectedConvenio()!=='tjba'?'Em homologação':'Pronto para consultar';$('#singleDescription').textContent=margin?'Informe o CPF. Nome e telefone são opcionais.':'Informe nome, CPF e telefone com DDD.';$('#resultsDescription').textContent='Resultados das consultas individuais do tipo selecionado.';$('#resultsFootnote').textContent='— significa informação não retornada. Erros e revisões podem ser tratados em Ações.';};
+updateServiceCopy=function(){const margin=selectedService()==='tjba_margem';$('#serviceAvailability').textContent=margin&&selectedConvenio()!=='tjba'?'Em homologação':'Pronto para consultar';$('#singleDescription').textContent=margin?'Informe o CPF. Nome e telefone são opcionais.':'Informe nome, CPF e telefone com DDD.';$('#resultsDescription').textContent='Resultados das consultas individuais do tipo selecionado.';$('#resultsFootnote').textContent='— significa informação não retornada. Erros e revisões podem ser tratados na coluna Ação.';};
 updateServiceCopy();syncQueryContext();render();
 
 // Reuse the existing inputs and handlers inside a three-step campaign flow.

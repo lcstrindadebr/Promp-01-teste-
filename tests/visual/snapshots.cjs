@@ -32,18 +32,28 @@ const seen=new Set();
   await page.evaluate(p=>navigate(p),p);await page.waitForTimeout(700);
   await page.screenshot({path:path.join(out,p+'.png'),fullPage:true});
  }
- // Módulos (pelo menu): saldo com Digi+ e Master, margem com estado e convênio, saque direto no Amigoz.
- for(const [id,file,after] of [['saldo','module-saldo',null],['saldo','module-saldo-master','master'],['margem','module-margem',null],['saque','module-saque',null]]){
+ // Módulos (pelo menu): saldo (lista; "Solicitar saldo" abre Digi+ ou Master), margem, saque com escolha do banco.
+ for(const [id,file,steps] of [['saldo','module-saldo',[]],['saldo','module-saldo-pick',['[data-request-toggle]']],
+  ['saldo','module-saldo-master',['[data-request-toggle]','.module-banks input[value="master"]']],['margem','module-margem',[]],
+  ['saque','module-saque',[]],['saque','module-saque-aki',['.module-banks input[value="aki_siape"]']]]){
   if(!await page.$(`aside nav [data-module="${id}"]`))continue;
   await page.click(`aside nav [data-module="${id}"]`);await page.waitForTimeout(900);
-  if(after){await page.click(`.module-banks input[value="${after}"]`);await page.waitForTimeout(300);}
+  for(const step of steps){await page.click(step);await page.waitForTimeout(400);}
   await page.screenshot({path:path.join(out,file+'.png'),fullPage:false});
  }
- // Pedidos: lista no saldo (Digi+), diálogo do boleto e a tela de Atendimento.
+ // Saldo: a lista única (Digi+ e Master), com a coluna Ação.
  if(await page.$('aside nav [data-module="saldo"]')){
   await page.click('aside nav [data-module="saldo"]');await page.waitForTimeout(900);
-  const list=await page.$('.pedidos-card');
-  if(list){await list.scrollIntoViewIfNeeded();await page.screenshot({path:path.join(out,'pedidos.png'),fullPage:false});}
+  await page.screenshot({path:path.join(out,'saldo-lista.png'),fullPage:true});
+ }
+ // Configurações › Tabelas.
+ await page.evaluate(()=>{navigate('settings');switchSettings('tables');});await page.waitForTimeout(900);
+ await page.screenshot({path:path.join(out,'tabelas.png'),fullPage:true});
+ await page.evaluate(()=>{const b=$('#bankTableBank');b.value='aki_siape';b.onchange();});await page.waitForTimeout(600);
+ await page.screenshot({path:path.join(out,'tabelas-aki.png'),fullPage:true});
+ // Diálogo do boleto e a tela de Atendimento.
+ if(await page.$('aside nav [data-module="saldo"]')){
+  await page.click('aside nav [data-module="saldo"]');await page.waitForTimeout(900);
   const boleto=await page.$('[data-boleto-pedido]');
   if(boleto){await boleto.click();await page.waitForTimeout(300);await page.screenshot({path:path.join(out,'boleto-dialog.png')});await page.keyboard.press('Escape');}
  }
