@@ -30,7 +30,8 @@ function page(access){
  await tick();
  const order=[...a.doc.querySelectorAll('aside nav button')].map(b=>b.dataset.page);
  assert.deepEqual(order,['dashboard','clients','opportunities','home','settings','admin'],'Menu na ordem do trabalho');
- assert.ok(a.doc.querySelector('aside nav .nav-divider'),'Divisão antes de Configurações');
+ assert.deepEqual([...a.doc.querySelectorAll('aside nav .nav-group')].map(g=>g.textContent),['Comercial','Operação','Sistema'],'Grupos do menu');
+ assert.equal(a.doc.querySelector('aside nav .nav-group:last-of-type').nextElementSibling.dataset.page,'settings','Sistema antes de Configurações');
  assert.equal(a.doc.querySelector('[data-page="admin"]').hidden,false,'Administrador vê Administração');
  // Configurações: só as abas da própria operação.
  a.doc.querySelector('[data-page="settings"]').click();
