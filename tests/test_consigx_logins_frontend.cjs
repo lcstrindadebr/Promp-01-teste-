@@ -68,7 +68,7 @@ const convenios=[{codigo:'saeb',nome:'Governo do Estado da Bahia (SAEB)',uf:'BA'
   doc.querySelector('#cxlUf').value='BA';doc.querySelector('#cxlUf').dispatchEvent(new w.Event('change'));
   doc.querySelector('#cxlConvs input[value="suprev"]').checked=true;
   doc.querySelector('#cxlForm').dispatchEvent(new w.Event('submit',{cancelable:true}));await tick(12);
-  assert.deepEqual(calls[1],{p_input:{acao:'salvar',apelido:'Previdência',usuario:'prev',senha:'s2',ativo:true,convenios:['suprev']}});
+  assert.deepEqual(calls[1],{p_input:{acao:'salvar',apelido:'Previdência',usuario:'prev',senha:'s2',ativo:true,convenios:['suprev'],convenios_outros:[]}});
   assert.equal(doc.querySelector('#cxlSenha').value,'','Senha some do formulário');
   assert.equal(doc.querySelector('#cxlForm').hidden,true);
   assert.equal(doc.querySelectorAll('.cxl-item').length,2);
@@ -80,8 +80,12 @@ const convenios=[{codigo:'saeb',nome:'Governo do Estado da Bahia (SAEB)',uf:'BA'
   assert.equal(doc.querySelector('#cxlUsuario').value,'prev');
   assert.equal(doc.querySelector('#cxlFormTitle').textContent,'Editar o Robô 2');
   doc.querySelector('#cxlApelido').value='';
+  // Convênio fora da lista: digitado no estado escolhido.
+  assert.equal(doc.querySelectorAll('#cxlUf option').length>=27,true,'Todos os estados');
+  doc.querySelector('#cxlOutro').value='  Prefeitura de   Salvador ';doc.querySelector('#cxlOutroAdd').click();
+  assert.match(doc.querySelector('#cxlConvs').textContent,/Prefeitura de Salvador.*Digitado/s);
   doc.querySelector('#cxlForm').dispatchEvent(new w.Event('submit',{cancelable:true}));await tick(12);
-  assert.deepEqual(calls[2].p_input,{acao:'salvar',apelido:'ConsigX · prev',usuario:'prev',senha:'',ativo:true,convenios:['suprev'],id:'l2'});
+  assert.deepEqual(calls[2].p_input,{acao:'salvar',apelido:'ConsigX · prev',usuario:'prev',senha:'',ativo:true,convenios:['suprev'],convenios_outros:[{uf:'BA',nome:'Prefeitura de Salvador'}],id:'l2'});
   doc.querySelector('[data-cxl-remove="l2"]').click();await tick(12);
   assert.deepEqual(calls[3],{p_input:{acao:'remover',id:'l2'}});
   assert.equal(doc.querySelectorAll('.cxl-item:not(.cxl-slot)').length,1);
