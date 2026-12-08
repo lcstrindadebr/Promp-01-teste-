@@ -1,5 +1,6 @@
 # ApoiarCred — Plano diretor v2: plataforma modular
 
+Versão 2.2 · 08/12/2026 (campos do pedido de boleto Digi+ e Master, seção 3.2; estudo do boleto automático, seção 16.5).
 Versão 2.1 · 08/12/2026 (revisão: liberação por promotora, navegação e o que falta — seção 16).
 Versão 2.0 · 08/12/2026. Substitui o plano de CRM de novembro, que foi guardado em
 [`plano-diretor-v1-crm.md`](plano-diretor-v1-crm.md). Continuam valendo dele:
@@ -58,6 +59,16 @@ Isso muda três coisas:
 
 ### 3.2 Solicitação de boleto
 - **Entrada:** um cliente com saldo encontrado no mesmo banco. Também aceita CPF e contrato, se o provedor permitir.
+- **Primeira pergunta, nos dois bancos:** o produto é **Cartão consignado** ou **Cartão benefício**? Os campos abrem depois dessa escolha.
+- **Campos do pedido Digi+** (todos obrigatórios):
+  - Dados do cliente: nome completo · CPF · convênio · data de nascimento · telefone.
+  - Bloco **"Dados do contrato Digi+"**, com o aviso *"Devem ser iguais aos do contrato no Digi+. Confira no extrato de consignação ou no contracheque do cliente."*:
+    - e-mail usado no contrato;
+    - endereço completo com CEP;
+    - valor da parcela do cartão.
+- **Campos do pedido Master** (todos obrigatórios): nome · CPF · convênio. Além deles:
+  - **Número do protocolo do 0800 Master (0800 88 10011)**, obrigatório quando a fatura do cliente está **enquadrada**. O campo só aparece nesse caso.
+- **Antes do boleto Master, no resultado do saldo:** quem informa o saldo Master no Atendimento marca duas caixas: **Fatura enquadrada** (sim/não) e **Saldo credor** (sim/não). As duas aparecem no resultado do saldo e no pedido de boleto.
 - **Resultados:** Solicitado · Emitido · Recusado · Vencido · Erro.
 - **Números do módulo:** boletos emitidos · aguardando emissão · recusados · valor total emitido.
 - **Ações:** baixar o PDF · copiar a linha digitável · reenviar · mover a oportunidade para "Boleto emitido".
@@ -307,7 +318,7 @@ A lista detalhada do que falta, em ordem, está na seção 16.
 | **5 · Margem e Saque complementar** | ⏳ parcial: banco no Saque, tabelas por convênio | Simulador, Histórico e Horários dentro dos módulos; Campanhas antiga vira atalho |
 | **6 · CRM** | ⏳ | Seção 16.3 |
 | **7 · Configurações e Administração** | ⏳ | Seção 16.4 (a liberação por promotora sai antes, na 1b) |
-| **8 · Solicitação de boleto** | ⏳ parte 1 entregue (pedido manual Digi+ e Master) | Emissão pela API Digi+; página do módulo; perguntas 2 e 3 |
+| **8 · Solicitação de boleto** | ⏳ parte 1 entregue (pedido manual Digi+ e Master) | Formulários da seção 3.2; caixas do saldo Master; emissão pelo menu do Digi+ (seção 16.5); página do módulo; perguntas 2 e 3 |
 | **9 · Comercialização** | ⏳ | Perguntas 4, 5 e 7 |
 
 ## 13. Riscos e cuidados
@@ -397,7 +408,15 @@ Ordem combinada: primeiro a **ficha do cliente e a liberação por promotora**, 
 ### 16.5 Fases 4, 5, 8 e 9
 - Início: 01 e 03 somando todos os módulos e pedidos Master.
 - Margem: Histórico e Horários ConsigX dentro do módulo. Saque: Simulador dentro do módulo.
-- Boleto: emissão pela API Digi+ (PDF, linha digitável, validade) e página do módulo.
+- Boleto:
+  - formulários novos da seção 3.2: cartão consignado ou benefício, os campos de cada banco e o bloco de dados do contrato Digi+;
+  - no saldo Master, as caixas "Fatura enquadrada" e "Saldo credor"; com fatura enquadrada, o protocolo do 0800 é obrigatório;
+  - página do módulo.
+- Boleto Digi+ automático (estudo de 08/12/2026):
+  - O chat do Digi+ tem duas camadas: um **menu automático**, que funciona 24h (Empréstimo Consignado → Boleto → CPF → opções), e um **especialista humano**, das 8h às 18h.
+  - **Caminho escolhido:** emitir pelo menu automático, com a mesma API HTTP que já consulta o saldo (`vps/digimais_api.py`). Antes de construir, falta fazer uma conversa de teste com um CPF autorizado para ver se o menu emite o boleto e o que volta (PDF, linha digitável ou link).
+  - **Quando cair no especialista:** o pedido vai para um atendente da promotora, com os dados já preenchidos.
+  - **Fora do plano:** uma IA se apresentar como o próprio cliente. Só seria possível uma IA que se declare **representante** autorizada da promotora, e apenas se o Digi+ aceitar esse formato.
 - Comercialização: marca, contratação e cobrança.
 
 ### 16.6 Já entregue desde a v2.0
