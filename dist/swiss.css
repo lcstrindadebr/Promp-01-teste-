@@ -340,3 +340,30 @@ aside nav button[data-page="atendimento"][hidden]{display:none}
 .atendimento-resposta select{max-width:340px}
 .atendimento-final{margin-top:16px;padding-top:14px;border-top:1px solid var(--c-line-soft)}
 @media (max-width:760px){.atendimento-resposta .three,.boleto-resumo{grid-template-columns:1fr}.atendimento-item header{flex-direction:column}}
+/* Saldo: lista primeiro; o formulário aparece em "Solicitar saldo". Saque por coeficiente. Coluna Ação. */
+.request-bar{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin:0 0 20px;padding:16px 20px;border:1px solid var(--c-line);border-radius:var(--radius-md);background:var(--c-surface,#fff)}
+.request-bar h2{margin:0;font-size:1.05rem}
+.request-bar p{margin:4px 0 0;color:var(--c-text-3);font-size:.875rem}
+#home.request-closed .consultation-workspace,#home.request-pick .consultation-workspace{display:none}
+#home.request-closed .modeNotice,#home.request-pick .modeNotice{display:none}
+#home.module-coef .standard-consult-card,#home.module-coef .consultation-summary{display:none}
+#home.module-coef .consultation-workspace{grid-template-columns:minmax(0,1fr)}
+.coef-request select{width:100%}
+.row-action{display:flex;align-items:flex-start;gap:8px;flex-wrap:nowrap}
+.row-action>button,.row-action>.button{white-space:nowrap}
+.row-action .action-state{white-space:normal;max-width:160px;line-height:1.3}
+.row-action-none{color:var(--c-text-3)}
+.row-action .row-actions summary{min-width:0;padding-inline:12px}
+.bank-table-toolbar{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin:16px 0}
+.bank-table-toolbar label{display:flex;flex-direction:column;gap:6px;font-weight:600;min-width:220px}
+.bank-table-edit{width:100%;border-collapse:collapse}
+.bank-table-edit th{text-align:left;font-size:.8rem;color:var(--c-text-3);font-weight:600;padding:8px 6px;border-bottom:1px solid var(--c-line)}
+.bank-table-edit td{padding:6px;border-bottom:1px solid var(--c-line);vertical-align:middle}
+.bank-table-edit input:not([type=checkbox]),.bank-table-edit select{width:100%;min-width:90px}
+.bank-table-edit input[data-f="nome"]{min-width:200px}
+.bank-table-empty{padding:24px;text-align:center;color:var(--c-text-3)}
+.bank-table-note{color:var(--c-text-3);font-size:.875rem;margin:8px 0 0}
+.row-action .row-actions{min-width:0}
+.row-action .row-actions summary{width:36px;height:36px;padding:0;display:flex;align-items:center;justify-content:center;font-size:1.1rem;line-height:1}
+.row-action .row-actions>div{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:8px 0 0}
+td:has(>.row-action){width:1%;white-space:nowrap}

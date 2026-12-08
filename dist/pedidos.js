@@ -53,7 +53,6 @@
    pedidos=rows;loaded=true;index();
    lastStatus=new Map(rows.map(p=>[p.id,p.status]));
    if(answered.length)toast(answered.length===1?`Pedido respondido: ${kind(answered[0])} de ${answered[0].nome}.`:`${answered.length} pedidos foram respondidos.`);
-   renderPedidos();
    if(typeof render==='function'&&['home','campaigns'].includes(currentPage))render();
   }catch(error){
    if(at===authEpoch&&error.status===404){loaded=true;pedidos=[];}
@@ -61,12 +60,6 @@
  }
  const visible=()=>authenticated&&document.visibilityState!=='hidden'&&['home','campaigns'].includes(currentPage);
 
- // Lista "Pedidos ao atendimento" no módulo de saldo.
- const card=document.createElement('section');card.className='card tablecard pedidos-card';card.hidden=true;
- card.setAttribute('aria-labelledby','pedidosTitle');
- card.innerHTML=`<div class="tablehead"><div><h2 id="pedidosTitle">Pedidos ao atendimento</h2><p class="muted">Saldos no Master e boletos. Um atendente responde aqui; a lista atualiza sozinha.</p></div><div class="filters"><button type="button" data-pedidos-refresh>Atualizar</button></div></div>
- <div class="scroll"><table><thead><tr><th>Cliente</th><th>Pedido</th><th>Situação</th><th>Resultado</th><th>Ações</th></tr></thead><tbody id="pedidosRows"></tbody></table></div>`;
- (home.querySelector('.consultation-workspace')||home).after(card);
  function resultCell(p){
   const r=p.resultado||{},parts=[];
   if(p.modulo==='saldo'&&p.status==='concluida')parts.push(`<strong>${money(r.saldo_liquidacao)}</strong><span class="cell-sub">Parcela ${money(r.valor_parcela)}${r.total_parcelas?' · '+esc(r.total_parcelas)+' parcelas':''}</span>`);
@@ -75,39 +68,54 @@
   if(p.resposta)parts.push(`<span class="cell-sub">Atendente: ${esc(p.resposta)}</span>`);
   return parts.join('')||'—';
  }
- function actions(p){
-  const out=[];
-  if(p.modulo==='boleto'&&p.status==='emitido'){
-   out.push(`<button type="button" data-boleto-copy="${esc(p.id)}">Copiar linha digitável</button>`);
-   if(p.resultado?.link)out.push(`<a class="button" href="${esc(p.resultado.link)}" target="_blank" rel="noopener noreferrer">Abrir boleto</a>`);
-  }
-  if(p.modulo==='saldo'&&p.status==='concluida'&&can('boleto.solicitar')){
-   const b=byPedido.get(p.id);
-   out.push(b?`<span class="cell-sub">Boleto: ${esc(results.boleto[b.status]?.[0]||b.status)}</span>`:`<button type="button" class="primary" data-boleto-pedido="${esc(p.id)}">Solicitar boleto</button>`);
-  }
-  if(p.status==='aguardando')out.push(`<button type="button" data-pedido-cancel="${esc(p.id)}">Cancelar</button>`);
-  return out.join('')||'—';
+ // Pedidos de saldo no Master entram na mesma lista das consultas do módulo de saldo, como linhas.
+ const saldoModule=()=>currentPage==='home'&&home.classList.contains('module-saldo');
+ function masterRow(p){
+  const r=p.resultado||{},done=p.status==='concluida';
+  return {id:'pedido:'+p.id,_pedido:p,servico:'master_saldo',lote_id:null,nome:p.nome,cpf:cpfText(p.cpf),telefone:p.telefone,
+   created_at:p.created_at,date:p.respondido_em||p.created_at,consultado_em:p.respondido_em,
+   status:statusNames[p.status]||p.status,progress:open(p)?(p.status==='processando'?50:0):100,convenio_nome:p.convenio,
+   saldo:done&&r.saldo_liquidacao!=null?Number(r.saldo_liquidacao):null,
+   valorParcela:done&&r.valor_parcela!=null?Number(r.valor_parcela):(p.valor_parcela==null?null:Number(p.valor_parcela)),
+   parcelas:done?r.total_parcelas??null:null,
+   message:[open(p)?'Atendimento manual':'',p.resposta?'Atendente: '+p.resposta:''].filter(Boolean).join(' · ')};
  }
- function renderPedidos(){
-  const saldo=currentPage==='home'&&home.classList.contains('module-saldo');
-  const master=home.classList.contains('module-master');
-  card.hidden=!authenticated||!saldo||(!pedidos.length&&!master);
-  if(card.hidden)return;
-  $('#pedidosRows').innerHTML=pedidos.map(p=>`<tr data-pedido="${esc(p.id)}"><td><strong>${esc(p.nome)}</strong><span class="cell-sub">${esc(cpfText(p.cpf))}</span></td><td>${esc(kind(p))}<span class="cell-sub">${esc(day(p.created_at))}</span></td><td>${pill(p)}${p.respondido_em?`<span class="cell-sub">${esc(day(p.respondido_em))}</span>`:''}</td><td>${resultCell(p)}</td><td><div class="pedido-actions">${actions(p)}</div></td></tr>`).join('')
-   ||'<tr><td colspan="5" class="empty">Nenhum pedido ainda. Envie o primeiro pelo formulário acima.</td></tr>';
- }
+ const baseIndividual=individualRecords;
+ individualRecords=function(...args){
+  const rows=baseIndividual(...args);
+  if(!saldoModule()||selectedService()!=='digimais_saldo_parcela')return rows;
+  const master=pedidos.filter(p=>p.modulo==='saldo'&&p.provedor==='master').map(masterRow);
+  if(!master.length)return rows;
+  // Ordem de solicitação: o pedido mais recente primeiro, consultas Digi+ e pedidos Master juntos.
+  return rows.concat(master).sort((a,b)=>String(b.created_at||b.date).localeCompare(String(a.created_at||a.date)));
+ };
 
  // Consultas Digi+: botão de boleto e situação do boleto na própria linha do resultado.
  const isDigiSaldo=r=>(r.servico||'digimais_saldo_parcela')==='digimais_saldo_parcela'&&r.status==='Concluída'&&Number(r.saldo)>0;
- window.boletoAction=function(r){
-  if(!isDigiSaldo(r)||!can('boleto.solicitar')||byConsulta.has(r.id))return '';
-  return `<button type="button" data-boleto-consulta="${esc(r.id)}">Solicitar boleto</button>`;
+ // Situação do boleto no lugar do botão: na fila/em atendimento, emitido (copiar linha) ou o botão de pedir.
+ function boletoParts(b,request,primary,more){
+  if(b){
+   const [label,tone]=results.boleto[b.status]||[b.status,'neu'];
+   if(b.status==='emitido'){
+    primary.push(`<button type="button" class="primary" data-boleto-copy="${esc(b.id)}" title="${esc(linhaText(b.resultado?.linha_digitavel))}">Copiar linha digitável</button>`);
+    if(b.resultado?.link)more.push(`<a class="button" href="${esc(b.resultado.link)}" target="_blank" rel="noopener noreferrer">Abrir boleto</a>`);
+   }else primary.push(`<span class="pill ${tone} action-state">Boleto: ${esc(label)}</span>`);
+   if(b.status==='aguardando')more.push(`<button type="button" data-pedido-cancel="${esc(b.id)}">Cancelar pedido de boleto</button>`);
+   return;
+  }
+  if(request&&can('boleto.solicitar'))primary.push(request);
+ }
+ window.boletoRowActions=function(r,primary,more){
+  if((r.servico||'digimais_saldo_parcela')!=='digimais_saldo_parcela')return;
+  boletoParts(byConsulta.get(r.id),isDigiSaldo(r)?`<button type="button" class="primary" data-boleto-consulta="${esc(r.id)}">Solicitar boleto</button>`:'',primary,more);
  };
- window.boletoBadge=function(r){
-  const b=byConsulta.get(r.id);if(!b)return '';
-  const [label,tone]=results.boleto[b.status]||[b.status,'neu'];
-  return `<span class="pill ${tone} boleto-badge">Boleto: ${esc(label)}</span>`;
+ window.pedidoRowActions=function(r,primary,more){
+  const p=r._pedido;
+  if(p.status==='concluida')boletoParts(byPedido.get(p.id),`<button type="button" class="primary" data-boleto-pedido="${esc(p.id)}">Solicitar boleto</button>`,primary,more);
+  if(p.status==='aguardando')primary.push(`<button type="button" data-pedido-cancel="${esc(p.id)}">Cancelar pedido</button>`);
  };
+ window.boletoAction=r=>{const primary=[],more=[];boletoRowActions(r,primary,more);return primary.concat(more).join('');};
+ window.boletoBadge=()=>'';
 
  // Diálogo de confirmação do boleto.
  function boletoDialog(origem){
@@ -126,7 +134,7 @@
    confirm.disabled=true;status.textContent='Enviando pedido…';
    try{
     await rpc('pedido_boleto',{...(origem.consulta?{p_consulta:origem.consulta}:{p_pedido:origem.pedido}),p_observacao:dialog.querySelector('textarea').value.trim()||null});
-    dialog.close();toast('Boleto solicitado. A linha digitável aparece em Pedidos ao atendimento quando for emitido.');
+    dialog.close();toast('Boleto solicitado. A linha digitável aparece na coluna Ação quando for emitido.');
     await loadPedidos(true);
    }catch(error){status.textContent=error.message||'Não foi possível solicitar o boleto.';confirm.disabled=false;}
   };
@@ -144,15 +152,16 @@
    const p=pedidos.find(x=>x.id===t.dataset.boletoPedido);if(!p)return;
    boletoDialog({pedido:p.id,banco:p.provedor,nome:p.nome,cpf:p.cpf,saldo:p.resultado?.saldo_liquidacao,parcela:p.resultado?.valor_parcela??p.valor_parcela});
   }else if(t.dataset.pedidoCancel){
-   if(!confirm('Cancelar este pedido? Ele ainda não foi pego por um atendente.'))return;
+   const ok=typeof askConfirm==='function'?await askConfirm('O pedido ainda não foi pego por um atendente.',{title:'Cancelar pedido?',confirmLabel:'Cancelar pedido',danger:true}):confirm('Cancelar este pedido?');
+   if(!ok)return;
    t.disabled=true;
    try{await rpc('pedido_cancelar',{p_id:t.dataset.pedidoCancel});toast('Pedido cancelado.');await loadPedidos(true);}
    catch(error){toast(error.message||'Não foi possível cancelar.');t.disabled=false;}
   }else if(t.dataset.boletoCopy){
-   const p=pedidos.find(x=>x.id===t.dataset.boletoCopy);if(!p)return;
+   const p=pedidos.find(x=>x.id===t.dataset.boletoCopy);if(!p?.resultado?.linha_digitavel)return;
    try{await navigator.clipboard.writeText(p.resultado.linha_digitavel);toast('Linha digitável copiada.');}
    catch{toast('Não foi possível copiar. Selecione a linha digitável e copie manualmente.');}
-  }else if(t.matches('[data-pedidos-refresh]'))loadPedidos(true);
+  }
  });
 
  // Formulário do Master.
@@ -178,7 +187,7 @@
    try{
     await rpc('pedido_saldo_master',{p_nome:data.nome.trim(),p_cpf:cpf,p_convenio:data.convenio.trim(),p_valor_parcela:Math.round(valor*100)/100,
      p_telefone:String(data.telefone||'').replace(/\D/g,'')||null,p_observacao:String(data.observacao||'').trim()||null});
-    form.reset();status.textContent='Pedido enviado. Acompanhe em Pedidos ao atendimento, logo abaixo.';
+    form.reset();status.textContent='Pedido enviado. Ele aparece no topo da lista de resultados.';
     toast('Pedido enviado ao atendimento do Master.');
     await loadPedidos(true);
    }catch(error){status.textContent=error.message||'Não foi possível enviar o pedido.';}
@@ -286,7 +295,6 @@
   const on=target==='atendimento';
   page.classList.toggle('hide',!on);navButton.classList.toggle('active',on);
   if(on){$('#pageBreadcrumb').textContent='Atendimento';renderFila();loadFila();}
-  renderPedidos();
   if(['home','campaigns'].includes(target))loadPedidos();
   return result;
  };
@@ -299,7 +307,6 @@
   if(isAdmin()&&!filaLoaded)loadFila();
   return result;
  };
- new MutationObserver(renderPedidos).observe(home,{attributes:true,attributeFilter:['class']});
  setInterval(()=>{
   if(document.visibilityState==='hidden'||!authenticated)return;
   if(visible())loadPedidos(true);

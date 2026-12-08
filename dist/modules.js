@@ -88,17 +88,36 @@ function commonStateOf(moduleId,codigo){return moduleResult(moduleId,codigo)?.es
   }
  }
  // Escolha do banco dentro do módulo (substitui a antiga escolha Digi+ / ConsigX / Amigoz):
- // - Consulta de saldo: Digi+ ou Master;
+ // - Consulta de saldo: botão "Solicitar saldo"; só depois aparecem Digi+ ou Master e o formulário.
+ //   A lista abaixo mostra todos os pedidos (Digi+ e Master), do mais recente para o mais antigo;
  // - Consulta de margem: só Estado e Convênio; o banco é o que atende aquele convênio;
- // - Saque complementar: direto no formulário Amigoz, sem escolha.
+ // - Saque complementar: o banco (Amigoz ou um banco por coeficiente, como a AKI Capital).
  const home=$('#home');
- const bankChoice={saldo:'digimais',margem:''};
- let margemUf='',amigozMargem=[],opening=false;
+ const bankChoice={saldo:'',margem:'',saque:'amigoz'};
+ let margemUf='',amigozMargem=[],opening=false,requestOpen=false;
  const box=document.createElement('section');box.className='module-banks';box.hidden=true;
  $('#individualChoice')?.prepend(box);
+ const requestBar=document.createElement('div');requestBar.className='request-bar';requestBar.hidden=true;
+ requestBar.innerHTML=`<div><h2>Nova consulta de saldo</h2><p>Digi+ responde na hora; no Master, um atendente consulta e devolve o saldo aqui.</p></div><button type="button" class="primary" data-request-toggle aria-expanded="false">Solicitar saldo</button>`;
+ $('#individualChoice')?.prepend(requestBar);
+ requestBar.querySelector('button').onclick=()=>{
+  requestOpen=!requestOpen;
+  if(requestOpen){const m=moduleById('saldo'),banks=m?['digimais','master'].filter(id=>hasProvider(m,id)):[];bankChoice.saldo=banks.length===1?banks[0]:'';}
+  box.dataset.key='';renderBanks();applyBank();
+  if(requestOpen)requestAnimationFrame(()=>box.querySelector('input')?.focus());
+ };
+ // Saque por coeficiente: convênio e dados do cliente, e o simulador abre com as tabelas do banco.
+ const coefPanel=document.createElement('section');coefPanel.className='card coef-request';coefPanel.hidden=true;
+ coefPanel.innerHTML=`<div class="form-title"><div><h2 id="coefRequestTitle">Saque complementar</h2><p>Escolha o convênio do cliente e informe a parcela atual. O valor liberado aparece em cada tabela do banco.</p></div></div>
+ <form id="coefRequest" novalidate><label class="field" for="coefRequestConvenio">Convênio</label><select id="coefRequestConvenio" required></select>
+ <div class="two"><div><label class="field" for="coefRequestNome">Nome <small>(opcional)</small></label><input id="coefRequestNome" maxlength="160" autocomplete="off"></div>
+ <div><label class="field" for="coefRequestCpf">CPF</label><input id="coefRequestCpf" inputmode="numeric" placeholder="000.000.000-00" autocomplete="off"></div></div>
+ <div class="two"><div><label class="field" for="coefRequestParcela">Parcela atual (R$)</label><input id="coefRequestParcela" inputmode="decimal" placeholder="0,00" autocomplete="off"></div>
+ <div><label class="field" for="coefRequestSaldo">Saldo devedor (R$) <small>(opcional)</small></label><input id="coefRequestSaldo" inputmode="decimal" placeholder="0,00" autocomplete="off"></div></div>
+ <div class="actions"><button type="submit" class="primary">Simular</button><p id="coefRequestStatus" class="muted" role="status"></p></div></form>`;
  const masterPanel=document.createElement('section');masterPanel.className='card master-panel';masterPanel.hidden=true;
  // Pedido ao Master: atendido por uma pessoa (pedidos.js envia o pedido e mostra a resposta).
- masterPanel.innerHTML=`<div class="form-title"><div><h2>Pedido ao Master</h2><p>A consulta no Master é feita por um atendente. Envie os dados do servidor; o saldo devedor volta aqui, em <b>Pedidos ao atendimento</b>.</p></div></div>
+ masterPanel.innerHTML=`<div class="form-title"><div><h2>Pedido ao Master</h2><p>A consulta no Master é feita por um atendente. Envie os dados do servidor; o saldo devedor aparece na lista de resultados abaixo.</p></div></div>
  <form id="masterRequest"><label class="field" for="masterNome">Nome completo</label><input id="masterNome" name="nome" maxlength="160" required autocomplete="off">
  <div class="two"><div><label class="field" for="masterCpf">CPF</label><input id="masterCpf" name="cpf" inputmode="numeric" placeholder="000.000.000-00" required autocomplete="off"></div>
  <div><label class="field" for="masterTelefone">Telefone com DDD <small>(opcional)</small></label><input id="masterTelefone" name="telefone" type="tel" inputmode="tel" placeholder="(11) 99999-9999" autocomplete="off"></div></div>
@@ -107,7 +126,31 @@ function commonStateOf(moduleId,codigo){return moduleResult(moduleId,codigo)?.es
  <label class="field" for="masterObservacao">Observação para o atendente <small>(opcional)</small></label><textarea id="masterObservacao" name="observacao" maxlength="500" rows="2"></textarea>
  <div class="actions"><button type="submit" class="primary">Enviar pedido ao Master</button><p id="masterStatus" class="muted" role="status"></p></div></form>`;
  const standardCard=$('#single')?.closest('.card');standardCard?.classList.add('standard-consult-card');
- standardCard?.before(masterPanel);
+ standardCard?.before(masterPanel);standardCard?.before(coefPanel);
+ let catalogNames=new Map();
+ async function loadCatalogNames(){
+  if(catalogNames.size)return;
+  try{const rows=await sbRequest('/rest/v1/crm_catalogo_importacao?select=uf,codigo,nome&order=uf.asc,nome.asc');catalogNames=new Map(rows.map(r=>[r.codigo,r]));}catch{}
+ }
+ const coefBanks=()=>typeof simConfig!=='undefined'&&Array.isArray(simConfig)?simConfig.filter(x=>x.tipo==='coeficiente'&&x.ativo&&x.convenios.length):[];
+ function fillCoefPanel(){
+  const sim=coefBanks().find(x=>x.codigo===bankChoice.saque);if(!sim)return;
+  const key=sim.codigo+':'+sim.convenios.join(',')+':'+catalogNames.size;if(coefPanel.dataset.key===key)return;coefPanel.dataset.key=key;
+  $('#coefRequestTitle').textContent='Saque complementar · '+sim.banco;
+  const select=$('#coefRequestConvenio'),keep=select.value;
+  select.replaceChildren(new Option('Selecione o convênio',''),...sim.convenios.map(c=>{const r=catalogNames.get(c);return new Option(r?r.nome+' ('+r.uf+')':c,c);}));
+  if(sim.convenios.includes(keep))select.value=keep;else if(sim.convenios.length===1)select.value=sim.convenios[0];
+ }
+ coefPanel.querySelector('form').onsubmit=e=>{
+  e.preventDefault();
+  const status=$('#coefRequestStatus'),cpf=$('#coefRequestCpf').value.replace(/\D/g,''),convenio=$('#coefRequestConvenio').value;
+  const parse=typeof simParseMoney==='function'?simParseMoney:v=>Number(String(v).replace(',','.'))||null;
+  const parcela=parse($('#coefRequestParcela').value),saldo=parse($('#coefRequestSaldo').value);
+  const problem=!convenio?'Selecione o convênio do cliente.':cpf.length!==11?'Informe o CPF com 11 dígitos.':!(parcela>0)?'Informe a parcela atual.':'';
+  status.textContent=problem;if(problem)return;
+  if(typeof openCoefSimulator==='function')openCoefSimulator({simulador:bankChoice.saque,convenio,cpf,nome:$('#coefRequestNome').value.trim(),parcela,saldo:saldo||0});
+ };
+ $('#coefRequestCpf').addEventListener('blur',e=>{const d=e.target.value.replace(/\D/g,'');if(d.length===11&&typeof formatCpf==='function')e.target.value=formatCpf(d);});
  masterPanel.querySelector('form').onsubmit=e=>e.preventDefault();
 
  const esc=v=>typeof escapeHTML==='function'?escapeHTML(v):String(v);
@@ -130,23 +173,38 @@ function commonStateOf(moduleId,codigo){return moduleResult(moduleId,codigo)?.es
   const m=currentModule&&moduleById(currentModule),open=!!m&&currentPage==='home';
   home.classList.toggle('module-open',open);
   for(const id of ['saldo','margem','saque'])home.classList.toggle('module-'+id,open&&m.id===id);
-  const master=open&&m.id==='saldo'&&bankChoice.saldo==='master';
+  const saldo=open&&m.id==='saldo',master=saldo&&requestOpen&&bankChoice.saldo==='master';
   home.classList.toggle('module-master',master);masterPanel.hidden=!master;
-  if(master&&$('#results'))$('#results').hidden=true;
+  // Saldo: o formulário só aparece depois de "Solicitar saldo" e da escolha do tipo de solicitação.
+  requestBar.hidden=!saldo;
+  home.classList.toggle('request-closed',saldo&&!requestOpen);
+  home.classList.toggle('request-pick',saldo&&requestOpen&&!bankChoice.saldo);
+  const toggle=requestBar.querySelector('button');toggle.textContent=requestOpen?'Fechar':'Solicitar saldo';toggle.setAttribute('aria-expanded',String(requestOpen));
+  toggle.classList.toggle('primary',!requestOpen);
+  const coef=open&&m.id==='saque'&&bankChoice.saque!=='amigoz';
+  home.classList.toggle('module-coef',coef);coefPanel.hidden=!coef;if(coef)fillCoefPanel();
   // No Amigoz, o modo vem do módulo; na margem, estado e convênio já foram escolhidos acima.
   const modeField=$('#amigozMode')?.closest('div');if(modeField)modeField.hidden=open;
   const agreement=$('#amigozConsultForm .amigoz-form-group');if(agreement)agreement.hidden=open&&m.id==='margem';
   relabel(open?m:null);
-  box.hidden=!open||m.id==='saque';
+  const saqueBanks=open&&m.id==='saque'?[...(hasProvider(m,'amigoz')?[{id:'amigoz',nome:'Amigoz',sub:'Consulta pela API · saque e simulação'}]:[]),
+   ...coefBanks().map(x=>({id:x.codigo,nome:x.banco,sub:'Simulação pelas tabelas do banco'}))]:[];
+  box.hidden=!open||(m.id==='saldo'&&!requestOpen)||(m.id==='saque'&&saqueBanks.length<2);
   if(box.hidden){box.dataset.key='';return;}
+  const card=(name,value,checked,title,sub)=>`<label><input type="radio" name="${name}" value="${esc(value)}"${checked?' checked':''}><span><strong>${esc(title)}</strong><small>${esc(sub)}</small></span></label>`;
+  if(m.id==='saque'){
+   if(!saqueBanks.some(b=>b.id===bankChoice.saque))bankChoice.saque=saqueBanks[0].id;
+   const key='saque:'+bankChoice.saque+':'+saqueBanks.map(b=>b.id).join('+');if(box.dataset.key===key)return;box.dataset.key=key;
+   box.innerHTML=`<fieldset class="consultation-options"><legend>Banco</legend><div class="consultation-options-grid">${saqueBanks.map(b=>card('moduleSaqueBank',b.id,bankChoice.saque===b.id,b.nome,b.sub)).join('')}</div></fieldset>`;
+   return;
+  }
   if(m.id==='saldo'){
    const banks=['digimais','master'].filter(id=>hasProvider(m,id));
-   if(!banks.includes(bankChoice.saldo)&&banks.length)bankChoice.saldo=banks[0];
+   if(bankChoice.saldo&&!banks.includes(bankChoice.saldo))bankChoice.saldo='';
    const key='saldo:'+bankChoice.saldo+':'+banks.join('+');if(box.dataset.key===key)return;box.dataset.key=key;
-   const card=(value,title,sub)=>`<label><input type="radio" name="moduleBank" value="${value}"${bankChoice.saldo===value?' checked':''}><span><strong>${title}</strong><small>${sub}</small></span></label>`;
-   box.innerHTML=`<fieldset class="consultation-options"><legend>Banco</legend><div class="consultation-options-grid">`
-    +(hasProvider(m,'digimais')?card('digimais','Digi+','Saldo devedor e parcela · resposta automática'):'')
-    +(hasProvider(m,'master')?card('master','Master','Saldo devedor · atendimento manual'):'')+`</div></fieldset>`;
+   box.innerHTML=`<fieldset class="consultation-options"><legend>Tipo de solicitação</legend><div class="consultation-options-grid">`
+    +(hasProvider(m,'digimais')?card('moduleBank','digimais',bankChoice.saldo==='digimais','Digi+','Saldo devedor e parcela · resposta automática'):'')
+    +(hasProvider(m,'master')?card('moduleBank','master',bankChoice.saldo==='master','Master','Saldo devedor · atendimento manual (informe convênio e parcela)'):'')+`</div></fieldset>`;
    return;
   }
   const rows=margemOptions(),states=[...new Set(rows.map(r=>r.uf))].sort((a,b)=>a==='BA'?-1:b==='BA'?1:stateName(a).localeCompare(stateName(b),'pt-BR'));
@@ -172,7 +230,7 @@ function commonStateOf(moduleId,codigo){return moduleResult(moduleId,codigo)?.es
    const conv=$('#moduleConvenio')?.selectedOptions?.[0]?.textContent;
    set($('#consultationSummaryTitle'),'Resumo da margem');
    if(conv)set($('#singleServiceLabel'),'Margem · '+conv);
-  }else if(m.id==='saldo')set($('#consultationSummaryTitle'),'Resumo do saldo');
+  }else if(m.id==='saldo'){set($('#consultationSummaryTitle'),'Resumo do saldo');set($('#resultsDescription'),'Todas as solicitações de saldo (Digi+ e Master), da mais recente para a mais antiga.');}
  }
  function useStandard(servico){
   if(typeof amigozClose==='function')amigozClose();
@@ -185,7 +243,8 @@ function commonStateOf(moduleId,codigo){return moduleResult(moduleId,codigo)?.es
    // Também no Master: o serviço do formulário padrão fica no saldo, para o módulo não ser trocado ao voltar.
    useStandard('digimais_saldo_parcela');
   }else if(m.id==='saque'){
-   if(typeof amigozOpen==='function')await amigozOpen({modo:'saque'});
+   if(bankChoice.saque==='amigoz'){if(typeof amigozOpen==='function')await amigozOpen({modo:'saque'});}
+   else{if(typeof amigozClose==='function')amigozClose();await loadCatalogNames();}
   }else if(m.id==='margem'){
    const [bank,code]=bankChoice.margem.split(':');
    if(bank==='amigoz'&&typeof amigozOpen==='function')await amigozOpen({modo:'margem',uf:margemUf,convenio:code});
@@ -199,6 +258,7 @@ function commonStateOf(moduleId,codigo){return moduleResult(moduleId,codigo)?.es
  box.addEventListener('change',e=>{
   const t=e.target;
   if(t.name==='moduleBank')bankChoice.saldo=t.value;
+  else if(t.name==='moduleSaqueBank')bankChoice.saque=t.value;
   else if(t.id==='moduleUf'){margemUf=t.value;bankChoice.margem='';}
   else if(t.id==='moduleConvenio')bankChoice.margem=t.value;
   else return;
@@ -226,6 +286,7 @@ function commonStateOf(moduleId,codigo){return moduleResult(moduleId,codigo)?.es
 
  window.openModule=async function(id){
   const m=moduleById(id);if(!m)return;
+  requestOpen=false;
   currentModule=id;
   if(!m.provedores.some(p=>p.individual)){
    const lote=m.provedores.find(p=>p.lote);
@@ -252,7 +313,7 @@ function commonStateOf(moduleId,codigo){return moduleResult(moduleId,codigo)?.es
  const baseAccess=applyAccessUi;
  applyAccessUi=function(...args){const result=baseAccess(...args);sync();return result;};
  const baseRender=render;
- render=function(...args){const result=baseRender(...args);renderMenu();return result;};
+ render=function(...args){const result=baseRender(...args);renderMenu();if(currentModule&&currentPage==='home')renderBanks();return result;};
  const baseCampaigns=renderCampaigns;
  renderCampaigns=function(...args){const result=baseCampaigns(...args);updateCrumb();return result;};
  document.addEventListener('change',e=>{if(e.target?.name==='consultationProvider'){inferModule();markActive();updateCrumb();}});

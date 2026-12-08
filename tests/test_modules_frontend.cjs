@@ -73,14 +73,22 @@ const visibleProviders=doc=>[...doc.querySelectorAll('#individualChoice input[na
   assert.equal(doc.querySelector('#amigozMode').value,'saque');
   assert.equal(doc.querySelector('.amigoz-consult-heading h2').textContent,'Saque complementar');
   assert.equal(doc.querySelector('#amigozConsultForm button[type="submit"]').textContent,'Consultar saque');
-  assert.equal(doc.querySelector('.module-banks').hidden,true,'Saque sem escolha de banco');
+  assert.equal(doc.querySelector('.module-banks').hidden,true,'Saque só com Amigoz: sem escolha de banco');
   assert.equal(doc.querySelector('#pageBreadcrumb').textContent,'Saque complementar › Consulta individual');
 
-  // Saldo: Digi+ ou Master.
+  // Saldo: primeiro só a lista e o botão "Solicitar saldo"; depois o tipo de solicitação (Digi+ ou Master).
   items[0].click();await tick(30);
-  const banks=[...doc.querySelectorAll('.module-banks input[name="moduleBank"]')];
+  assert.ok(home.classList.contains('request-closed'),'Formulário escondido até pedir');
+  assert.equal(doc.querySelector('.module-banks').hidden,true);
+  assert.equal(doc.querySelector('.request-bar').hidden,false);
+  doc.querySelector('[data-request-toggle]').click();await tick(10);
+  assert.ok(!home.classList.contains('request-closed')&&home.classList.contains('request-pick'),'Escolha do tipo antes do formulário');
+  let banks=[...doc.querySelectorAll('.module-banks input[name="moduleBank"]')];
   assert.deepEqual(banks.map(r=>r.value),['digimais','master'],'Saldo com Digi+ e Master');
-  assert.equal(banks[0].checked,true);
+  assert.ok(banks.every(b=>!b.checked),'Nenhum tipo escolhido ainda');
+  banks[0].click();await tick(10);
+  assert.ok(!home.classList.contains('request-pick'));
+  banks=[...doc.querySelectorAll('.module-banks input[name="moduleBank"]')];
   assert.equal(amigozCard.hidden,true);assert.equal(standard.hidden,false);
   assert.equal(doc.querySelector('#serviceSelect').value,'digimais_saldo_parcela');
   assert.ok(items[0].classList.contains('active'));
@@ -98,8 +106,11 @@ const visibleProviders=doc=>[...doc.querySelectorAll('#individualChoice input[na
   const ufBack=doc.querySelector('#moduleUf');ufBack.value='BA';ufBack.dispatchEvent(new w.Event('change',{bubbles:true}));await tick(30);
   assert.equal(doc.querySelector('#serviceSelect').value,'tjba_margem');
   items[0].click();await tick(30);
-  assert.ok(home.classList.contains('module-saldo')&&home.classList.contains('module-master'),'Volta ao saldo no Master');
+  // Ao voltar, o saldo abre de novo na lista (formulário fechado), sem cair na margem.
+  assert.ok(home.classList.contains('module-saldo')&&home.classList.contains('request-closed'),'Volta ao saldo, na lista');
+  assert.equal(doc.querySelector('#serviceSelect').value,'digimais_saldo_parcela');
   assert.ok(items[0].classList.contains('active'),'Saldo marcado no menu');
+  doc.querySelector('[data-request-toggle]').click();await tick(10);
   doc.querySelector('.module-banks input[value="digimais"]').click();await tick(10);
 
   // Campanhas dentro do módulo: o caminho mantém o módulo.

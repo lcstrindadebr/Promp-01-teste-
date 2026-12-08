@@ -65,8 +65,9 @@ begin
  -- Equipe: desliga a AKI nas consultas Digi+, troca um coeficiente e desativa uma tabela.
  perform set_config('request.jwt.claim.sub',f.adm::text,true);
  perform public.admin_simulador_salvar('aki_siape',true,false,array['amigoz_13']);
- perform public.admin_simulador_tabela_salvar('aki_siape','30077','CC_CP_SIAPE_PQ_F11_CO_CCC','cartao_credito',0.05,true,1);
- perform public.admin_simulador_tabela_salvar('aki_siape','30082','CC_CP_SIAPE_PQ_F16_CO_CCC','cartao_credito',0.037974818,false,6);
+ perform public.admin_simulador_tabelas_salvar('aki_siape','',(select jsonb_agg(jsonb_build_object('codigo',codigo,'nome',nome,'produto',produto,
+  'coeficiente',case codigo when '30077' then 0.05 else coeficiente end,'ativa',codigo<>'30082') order by ordem)
+  from public.simulador_tabelas where simulador='aki_siape' and convenio=''));
  begin perform public.admin_simulador_salvar('aki_siape',true,false,array['nao_existe']);raise exception 'Unknown agreement accepted';
  exception when raise_exception then if sqlerrm not like 'Convênio fora do catálogo%' then raise;end if;end;
  perform set_config('request.jwt.claim.sub',f.owner::text,true);

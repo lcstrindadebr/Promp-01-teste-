@@ -58,7 +58,6 @@ function coefficientResultCards(result) {
     <div class="amigoz-amount-row"><dt>Limite do cartão</dt><dd>${brl(table.limite)}</dd></div>
     <div class="amigoz-amount-row"><dt>Valor da quitação</dt><dd>${table.quitacao == null ? 'Não informado' : brl(table.quitacao)}</dd></div>
     <div class="amigoz-amount-row"><dt>Limite restante após quitação</dt><dd>${table.limite_restante==null?'Pendente':brl(table.limite_restante)}</dd></div>
-    ${table.comissao!=null?`<div class="amigoz-commission"><dt>Comissão estimada (${Number(table.percentual).toLocaleString('pt-BR')}%)</dt><dd>${brl(table.comissao)}</dd></div>`:''}
     </dl><p>${escapeHTML(table.motivo||'')}</p></article>`;
  }).join('');
 }
@@ -153,11 +152,8 @@ async function openAmigozClient(cpf, convenio='', jobId=null, name='', margin=fa
 simulateAmigoz = async function(id) {
   const row = findRecord(id);
   if (!row) return;
-  await openAmigozClient(row.cpf, row.convenio || '', row.servico === 'tjba_margem' ? null : row.id, row.nome, row.servico === 'tjba_margem');
-};
-amigozAction = function(row) {
-  if (['Aguardando','Processando'].includes(row.status)) return '';
-  return `<button data-simulate="${escapeHTML(row.id)}">Simular Amigoz</button>`;
+  const convenio = row.convenio || (typeof simConvenioFor === 'function' ? simConvenioFor(row,'amigoz') : '');
+  await openAmigozClient(row.cpf, convenio, row.servico === 'tjba_margem' ? null : row.id, row.nome, row.servico === 'tjba_margem');
 };
 resetAmigoz = function() {
   clearAmigozMarginDiagnostic();

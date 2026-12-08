@@ -26,6 +26,7 @@ const tick=async(n=6)=>{for(let i=0;i<n;i++)await new Promise(setImmediate);};
   if(u.includes('crm_margens_vinculo')){calls.push(['margens',u]);return response([
    {produto:'beneficio',valor:120,convenio:'amigoz_13',matricula:'123',instituicao:'amigoz',observado_em:'2026-11-20T12:00:00Z'},
    {produto:'consignado',valor:80,convenio:'amigoz_13',matricula:'123',instituicao:'amigoz',observado_em:'2026-11-20T12:00:00Z'}]);}
+  if(u.endsWith('/rpc/convenios_clientes')){calls.push(['convenios',b]);return response({'00000000191':['amigoz_13']});}
   if(u.includes('crm_catalogo_importacao'))return response([{uf:'BR',codigo:'amigoz_13',nome:'SIAPE'},{uf:'BA',codigo:'tjba',nome:'TJBA'},{uf:'SP',codigo:'amigoz_33',nome:'Prefeitura SP'}]);
   if(u.endsWith('/rpc/admin_simulador_salvar')||u.includes('admin_simulador_tabela')){calls.push([u.split('/rpc/')[1],b]);return response(null);}
   return response([]);
@@ -35,7 +36,11 @@ const tick=async(n=6)=>{for(let i=0;i<n;i++)await new Promise(setImmediate);};
  const digi={id:'d1',servico:'digimais_saldo_parcela',status:'Concluída',saldo:5000,valorParcela:300,cpf:'00000000191',nome:'Cliente Digi'};
  const tjba={id:'t1',servico:'tjba_margem',status:'Concluída',convenio:'tjba',cpf:'00000000272',nome:'Cliente TJBA'};
  run(`window.__digi=${JSON.stringify(digi)};window.__tjba=${JSON.stringify(tjba)}`);
- // Digi+: Amigoz and AKI Capital; ConsigX TJBA: none; waiting: none.
+ // Digi+ sem convênio no CRM: sem simulação; com convênio (SIAPE): Amigoz e AKI Capital.
+ assert.equal(run("amigozAction({...window.__digi,id:'d9',cpf:'00000000999'})"),'','Sem convênio, sem simulação');
+ assert.equal(run('amigozAction(window.__digi)'),'','Enquanto o convênio carrega, nada');
+ await tick(10);
+ assert.deepEqual(calls.find(c=>c[0]==='convenios')[1].p_cpfs.sort(),['00000000191','00000000999']);
  const digiHtml=run('amigozAction(window.__digi)');
  assert.match(digiHtml,/data-simulate="d1">Simular Amigoz/);assert.match(digiHtml,/data-simulate-coef="aki_siape" data-job="d1">Simular AKI Capital/);
  assert.equal(run('amigozAction(window.__tjba)'),'','No simulator on TJBA');
@@ -92,6 +97,10 @@ const tick=async(n=6)=>{for(let i=0;i<n;i++)await new Promise(setImmediate);};
  assert.match(t.get('#coefCards').textContent,/Saldo devedor maior que o valor bruto/);
  // Escape closes.
  t.get('#coefPanel').onkeydown({key:'Escape',preventDefault(){}});assert.equal(t.get('#coefPanel').hidden,true);
+ // Pela linha da consulta: o convênio do cliente vai junto.
+ t.get('#rows').onclick({target:{closest:()=>({dataset:{simulateCoef:'aki_siape',job:'d1'}})}});await tick(10);
+ assert.equal(calls.filter(c=>c[0]==='calc').at(-1)[1].p_convenio,'amigoz_13');
+ t.get('#coefPanel').onkeydown({key:'Escape',preventDefault(){}});
 
  // Settings: admin sees the tab, edits agreements and tables, saves.
  run('applyAccessUi()');assert.equal(t.get('#settings-tab-simuladores').hidden,false);
@@ -101,25 +110,17 @@ const tick=async(n=6)=>{for(let i=0;i<n;i++)await new Promise(setImmediate);};
  card.querySelector('[data-sim-convenio][value="amigoz_33"]').checked=true;
  card.querySelector('[data-sim-convenio][value="amigoz_33"]').dispatchEvent(new t.window.Event('change',{bubbles:true}));
  assert.equal(card.querySelector('[data-sim-count]').textContent,'2');
- card.querySelector('[data-sim-digimais]').checked=false;
- card.querySelector('[data-t="coeficiente"]').value='0,05';
- card.querySelector('[data-sim-remove-table]').closest('tr').nextElementSibling.querySelector('[data-sim-remove-table]').click();
+ // As tabelas ficam em Configurações › Tabelas; aqui só convênios e ativo.
+ assert.equal(card.querySelector('[data-sim-digimais],[data-t],[data-sim-add-table]'),null);
  calls.length=0;card.querySelector('[data-sim-save]').click();await tick(12);
  const saved=calls.find(c=>c[0]==='admin_simulador_salvar')[1];
- assert.deepEqual(saved,{p_codigo:'aki_siape',p_ativo:true,p_consultas_digimais:false,p_convenios:['amigoz_13','amigoz_33']});
- assert.deepEqual(calls.filter(c=>c[0]==='admin_simulador_tabela_excluir').map(c=>c[1].p_codigo),['35445']);
- const table=calls.find(c=>c[0]==='admin_simulador_tabela_salvar')[1];
- assert.equal(table.p_codigo,'30077');assert.equal(table.p_coeficiente,0.05);
- // Invalid coefficient is refused before any call.
- const card2=t.get('#simSettingsList').querySelector('[data-sim="aki_siape"]');
- card2.querySelector('[data-t="coeficiente"]').value='abc';calls.length=0;card2.querySelector('[data-sim-save]').click();await tick();
- assert.equal(calls.length,0);assert.match(card2.querySelector('[data-sim-status]').textContent,/coeficiente/);
+ assert.deepEqual(saved,{p_codigo:'aki_siape',p_ativo:true,p_consultas_digimais:true,p_convenios:['amigoz_13','amigoz_33']});
  // Partner: no tab.
  run("currentAccess={role:'partner',active:true};applyAccessUi()");assert.equal(t.get('#settings-tab-simuladores').hidden,true);
 
- // Older database: simulator list missing → legacy Amigoz button, as before.
+ // Banco antigo, sem a lista de simuladores: nenhum botão nas linhas.
  run('showLogin()');run("authenticated=true;session={access_token:'t',expires_at:Date.now()/1000+3600};currentAccess={role:'admin',active:true};");
  missing=true;await run('loadSimuladores(true)');
- assert.match(run('amigozAction(window.__digi)'),/Simular Amigoz/);
+ assert.equal(run('amigozAction(window.__digi)'),'');
  console.log('simuladores frontend ok');
 })().catch(error=>{console.error(error);process.exit(1);});

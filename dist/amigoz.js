@@ -6,7 +6,7 @@ const brl=v=>Number(v).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})
 function amigozAction(r){
  if(r.servico==='tjba_margem')return '';
  const valid=r.saldo>0&&r.valorParcela>0&&!['Aguardando','Processando','Não é cliente'].includes(r.status);
- return valid?`<button data-simulate="${escapeHTML(r.id)}">Simular Amigoz</button>`:'<small class="muted">Simulação: aguarde saldo e parcela válidos.</small>';
+ return valid&&r.convenio?`<button data-simulate="${escapeHTML(r.id)}">Simular Amigoz</button>`:'';
 }
 function resetAmigoz(){amigozGeneration++;amigozCurrent=null;amigozDirty=false;$('#amigozPrazo').value=96;$('#amigozAlterarParcela').checked=false;$('#amigozNovaParcela').value='';$('#amigozNovaParcela').disabled=true;$('#amigozMarginInfo').textContent='';amigozBusy=false;$('#amigozPanel').hidden=true;$('#appShell').inert=false;$('#amigozCards').innerHTML='';}
 function refreshAmigoz(){
@@ -40,7 +40,7 @@ function renderAmigozTables(tables){
 }
 function renderAmigozTable(t,best=false){
  const available=!t.insuficiente&&t.troco!=null;
- return `<article class="card amigoz-option${best?' amigoz-best':''}"><div class="amigoz-option-top"><h4>${Number(t.taxa).toFixed(2).replace('.',',')}% <small>a.m.</small></h4>${best?'<span class="amigoz-best-label">Maior troco</span>':''}</div><p class="amigoz-option-term">${escapeHTML(t.prazo||$('#amigozPrazo').value||96)} parcelas · estimativa antes dos encargos</p><dl><div class="amigoz-troco"><dt>Troco estimado</dt><dd class="amigoz-cash${available?'':' amigoz-unavailable'}">${t.insuficiente?'Limite insuficiente':t.troco==null?'Não disponível':brl(t.troco)}</dd>${t.insuficiente?'<p>O limite desta tabela não cobre a quitação.</p>':''}</div><div class="amigoz-amount-row"><dt>Limite estimado</dt><dd>${t.limite==null?'Não disponível':brl(t.limite)}</dd></div><div class="amigoz-amount-row"><dt>Valor de quitação</dt><dd>${brl(t.quitacao)}</dd></div>${t.percentual!=null&&t.comissao!=null?`<div class="amigoz-commission"><dt>Comissão estimada do vendedor (${Number(t.percentual).toLocaleString('pt-BR')}%)</dt><dd>${brl(t.comissao)}</dd></div>`:''}</dl></article>`;
+ return `<article class="card amigoz-option${best?' amigoz-best':''}"><div class="amigoz-option-top"><h4>${Number(t.taxa).toFixed(2).replace('.',',')}% <small>a.m.</small></h4>${best?'<span class="amigoz-best-label">Maior troco</span>':''}</div><p class="amigoz-option-term">${escapeHTML(t.prazo||$('#amigozPrazo').value||96)} parcelas · estimativa antes dos encargos</p><dl><div class="amigoz-troco"><dt>Troco estimado</dt><dd class="amigoz-cash${available?'':' amigoz-unavailable'}">${t.insuficiente?'Limite insuficiente':t.troco==null?'Não disponível':brl(t.troco)}</dd>${t.insuficiente?'<p>O limite desta tabela não cobre a quitação.</p>':''}</div><div class="amigoz-amount-row"><dt>Limite estimado</dt><dd>${t.limite==null?'Não disponível':brl(t.limite)}</dd></div><div class="amigoz-amount-row"><dt>Valor de quitação</dt><dd>${brl(t.quitacao)}</dd></div></dl></article>`;
 }
 function closeAmigoz(){$('#amigozPanel').hidden=true;$('#appShell').inert=false;amigozReturnFocus?.focus?.();}
 $('#amigozClose').onclick=closeAmigoz;
