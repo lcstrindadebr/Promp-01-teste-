@@ -1,0 +1,71 @@
+/* Swiss design, etapas 1 e 2 (docs/diretrizes/estilo-visual.md).
+   Carregado depois de app.css: aqui ficam a tipografia dos títulos e as ancoragens fixas
+   (menu lateral preto, topo com busca por CPF e fila ao vivo, ícone do módulo no título).
+   As telas, uma a uma, vêm na etapa 5; o CSS antigo que sobrar sai na etapa 6. */
+
+/* Texto em preto, não em verde-escuro: o verde fica só para ação e resultado positivo */
+:root{--crm-brand:var(--c-ink);--crm-brand-hover:var(--c-text-2);--crm-text:var(--c-text);--crm-shadow:none}
+body{font-feature-settings:"tnum" 1,"cv11" 1}
+h1,h2,h3{font-family:var(--font-display)}
+h1{font-size:var(--text-2xl);font-weight:var(--weight-bold);letter-spacing:-.025em;line-height:1.15}
+h2{letter-spacing:-.01em}
+
+/* A1 · Menu lateral preto, sempre na mesma ordem, com grupos e barra verde no item ativo */
+aside{background:var(--c-ink);border-right:0}
+aside .caption{color:var(--c-on-dark-3)}
+aside nav{display:flex;flex-direction:column;gap:2px}
+aside nav .nav-group{font-size:11px;font-weight:var(--weight-semibold);letter-spacing:var(--tracking-caps);text-transform:uppercase;color:var(--c-on-dark-3);padding:16px 16px 6px}
+aside nav .nav-group:first-child{padding-top:0}
+aside nav button{position:relative;margin:0;min-height:42px;padding:10px 16px;border:1px solid transparent;border-radius:var(--radius-md);color:var(--c-on-dark);font-weight:var(--weight-medium);box-shadow:none}
+aside nav button svg{color:var(--c-on-dark-3);opacity:1}
+aside nav button:hover:not(:disabled){background:rgba(255,255,255,.06);border-color:transparent;color:#fff}
+aside nav button.active,aside nav button.active:hover:not(:disabled){background:rgba(255,255,255,.09);border-color:transparent;color:#fff;font-weight:var(--weight-semibold);box-shadow:inset 3px 0 0 var(--c-brand-300)}
+aside nav button.active svg{color:var(--c-brand-300)}
+aside footer{border-color:rgba(255,255,255,.1);color:var(--c-on-dark-3)}
+#sidebarToggle{border-color:rgba(255,255,255,.18);color:var(--c-on-dark-2)}
+#sidebarToggle:hover{background:rgba(255,255,255,.06);color:#fff}
+@media(min-width:761px){
+ .sidebar-collapsed aside nav .nav-group{font-size:0;padding:8px 0;margin:4px 8px;border-top:1px solid rgba(255,255,255,.12)}
+ .sidebar-collapsed aside nav .nav-group:first-child{display:none}
+}
+@media(max-width:760px){
+ aside nav{flex-direction:row;flex-wrap:nowrap;overflow-x:auto}
+ aside nav .nav-group{display:none}
+ aside nav button{flex:none;min-width:0;width:auto;padding:10px 12px}
+ aside nav button.active,aside nav button.active:hover:not(:disabled){box-shadow:inset 0 -3px 0 var(--c-brand-300)}
+}
+
+/* A2 · Topo fixo: onde estou, busca por CPF (atalho "/") e fila ao vivo */
+.top{gap:16px;border-bottom:1px solid var(--c-line);padding-bottom:16px;flex-wrap:wrap}
+.top>span:first-child{color:var(--c-text-3);font-size:var(--text-xs)}
+.top>span:first-child #pageBreadcrumb{color:var(--c-text);font-weight:var(--weight-semibold)}
+.top-search{display:flex;align-items:center;gap:10px;flex:1 1 280px;max-width:460px;min-height:40px;margin:0 0 0 auto;padding:0 6px 0 12px;border:1px solid var(--c-line-strong);border-radius:var(--radius-md);background:var(--c-surface)}
+.top-search:focus-within{border-color:var(--c-brand-600);box-shadow:var(--focus-ring)}
+.top-search svg{flex:none;color:var(--c-text-3)}
+.top-search input{flex:1;min-width:0;border:0;outline:0;background:none;padding:8px 0;font-size:var(--text-sm);color:var(--c-text)}
+.top-search input::placeholder{color:var(--c-text-3)}
+.top-search kbd{font:var(--weight-semibold) 12px var(--font-sans);color:var(--c-text-3);border:1px solid var(--c-line-strong);border-radius:4px;padding:0 6px;background:var(--c-surface-2)}
+.top-live{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 12px;border:1px solid var(--c-line);border-radius:var(--radius-md);background:var(--c-surface);color:var(--c-text-2);font-size:var(--text-xs);font-weight:var(--weight-medium);white-space:nowrap}
+.top-live:hover{background:var(--c-surface-2);border-color:var(--c-line-strong)}
+.top-live b{color:var(--c-text);font-family:var(--font-display);font-size:var(--text-sm);font-weight:var(--weight-bold)}
+.top-live .live-dot{width:8px;height:8px;border-radius:50%;background:var(--c-line-strong)}
+.top-live[data-state="running"] .live-dot{background:var(--c-brand-600);animation:live-pulse 2s infinite}
+.top-live[data-state="stalled"] .live-dot{background:var(--c-warning-600)}
+@keyframes live-pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--c-brand-600) 55%,transparent)}70%{box-shadow:0 0 0 7px transparent}100%{box-shadow:0 0 0 0 transparent}}
+@media(prefers-reduced-motion:reduce){.top-live .live-dot{animation:none!important}}
+@media(max-width:760px){
+ .top>span:first-child{flex-basis:100%}
+ .top-search{margin:0;max-width:none}
+ .top-search kbd,.top-live .live-label{display:none}
+}
+
+/* A3 · Ícone do módulo no título da página: o mesmo do menu */
+#dashboardTitle,#clientsTitle,#crmOpportunitiesTitle,#consultationTitle,#campaigns>h1,#settings>h1{display:flex;align-items:center;gap:12px}
+#dashboardTitle::before,#clientsTitle::before,#crmOpportunitiesTitle::before,#consultationTitle::before,#campaigns>h1::before,#settings>h1::before{
+ content:"";flex:none;width:36px;height:36px;border-radius:var(--radius-md);background:var(--c-ink) var(--module-icon) center/20px no-repeat}
+#dashboardTitle{--module-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z'/%3E%3C/svg%3E")}
+#clientsTitle{--module-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M20 21v-2a4 4 0 0 0-3-3.87'/%3E%3C/svg%3E")}
+#crmOpportunitiesTitle{--module-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 3v18M12 3v18M20 3v18M4 6h5M12 10h5'/%3E%3C/svg%3E")}
+#consultationTitle,#campaigns>h1{--module-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 21l-6-6M17 10a7 7 0 1 0-14 0 7 7 0 0 0 14 0'/%3E%3C/svg%3E")}
+#settings>h1{--module-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2'/%3E%3C/svg%3E")}
+#settings[data-mode="admin"]>h1{--module-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3zM9 12l2 2 4-4'/%3E%3C/svg%3E")}

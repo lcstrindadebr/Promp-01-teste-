@@ -17,10 +17,15 @@
  adminButton.querySelector('span').textContent='Administração';
  adminButton.querySelector('svg').innerHTML='<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z M9 12l2 2 4-4"/>';
  adminButton.hidden=true;
- const divider=document.createElement('div');divider.className='nav-divider';divider.setAttribute('role','presentation');
- // Ordem: Início, Clientes, Oportunidades, Consultas | Configurações, Administração.
- for(const page of ['dashboard','clients','opportunities','home'])if(button(page))nav.append(button(page));
- nav.append(divider,settingsButton,adminButton);
+ // Ordem: Início | Comercial: Clientes, Oportunidades | Operação: Consultas | Sistema: Configurações, Administração.
+ // Os grupos são âncoras visuais (Swiss design, etapa 2): sempre os mesmos, na mesma ordem.
+ const group=label=>{const g=document.createElement('div');g.className='nav-group';g.setAttribute('role','presentation');g.textContent=label;return g;};
+ if(button('dashboard'))nav.append(button('dashboard'));
+ nav.append(group('Comercial'));
+ for(const page of ['clients','opportunities'])if(button(page))nav.append(button(page));
+ nav.append(group('Operação'));
+ if(button('home'))nav.append(button('home'));
+ nav.append(group('Sistema'),settingsButton,adminButton);
 
  // Abas de configurações por grupo.
  const settings=$('#settings');
