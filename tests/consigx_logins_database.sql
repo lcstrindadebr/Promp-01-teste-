@@ -129,4 +129,23 @@ begin
  if exists(select 1 from apoiarcred_private.tenant_audit where tenant_id=f.t and details::text like '%s1%') then raise exception 'Senha na auditoria';end if;
  if (select count(*) from vault.secrets where name like 'apoiarcred-consigx-%')<>1 then raise exception 'Segredo do login removido ficou';end if;
 end $$;
+reset role;
+-- Convênios fora do catálogo (ex.: prefeituras): estado + nome no robô; a fila só usa os do catálogo.
+set local role authenticated;
+do $$
+declare f cl; r jsonb;
+begin
+ select * into f from cl;
+ perform set_config('request.jwt.claim.sub',f.adm::text,true);
+ perform public.admin_promotora_margem(f.t,'{"convenios":["tjba","saeb","suprev"],"consigx_robos":2}');
+ perform set_config('request.jwt.claim.sub',f.dono::text,true);
+ r:=public.consigx_logins(jsonb_build_object('acao','salvar','apelido','Prefeituras','usuario','pref','senha','p1','convenios','[]'::jsonb,
+  'convenios_outros',jsonb_build_array(jsonb_build_object('uf','ba','nome','  Prefeitura de   Salvador '),jsonb_build_object('uf','BA','nome','prefeitura de salvador'),jsonb_build_object('uf','BA','nome','Prefeitura de Feira de Santana'))));
+ if (select l->'convenios_outros' from jsonb_array_elements(r->'logins') l where l->>'usuario'='pref')
+  <>'[{"uf":"BA","nome":"Prefeitura de Feira de Santana"},{"uf":"BA","nome":"Prefeitura de Salvador"}]'::jsonb then raise exception 'Outros convênios errados: %',r;end if;
+ begin perform public.consigx_logins(jsonb_build_object('acao','salvar','apelido','X','usuario','x2','senha','p','convenios','[]'::jsonb,'convenios_outros','[]'::jsonb));
+  raise exception 'Robô sem convênio';exception when invalid_parameter_value then null;end;
+ begin perform public.consigx_logins(jsonb_build_object('acao','salvar','apelido','X','usuario','x3','senha','p','convenios','[]'::jsonb,'convenios_outros',jsonb_build_array(jsonb_build_object('uf','ZZ','nome','Algo'))));
+  raise exception 'Estado inválido aceito';exception when invalid_parameter_value then null;end;
+end $$;
 rollback;
