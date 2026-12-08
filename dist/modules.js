@@ -97,11 +97,15 @@ function commonStateOf(moduleId,codigo){return moduleResult(moduleId,codigo)?.es
  const box=document.createElement('section');box.className='module-banks';box.hidden=true;
  $('#individualChoice')?.prepend(box);
  const masterPanel=document.createElement('section');masterPanel.className='card master-panel';masterPanel.hidden=true;
- masterPanel.innerHTML=`<div class="form-title"><div><h2>Pedido ao Master</h2><p>A consulta no Master é manual: você envia o pedido e um atendente consulta no banco e devolve aqui o saldo e a parcela.</p></div></div>
- <form id="masterRequest"><label class="field" for="masterNome">Nome completo</label><input id="masterNome" maxlength="160" disabled>
- <div class="two"><div><label class="field" for="masterCpf">CPF</label><input id="masterCpf" inputmode="numeric" placeholder="000.000.000-00" disabled></div>
- <div><label class="field" for="masterTelefone">Telefone com DDD</label><input id="masterTelefone" placeholder="(11) 99999-9999" disabled></div></div>
- <div class="actions"><button type="submit" class="primary" disabled>Enviar pedido ao Master</button><p id="masterStatus" class="muted" role="status">Os pedidos ao Master são liberados na próxima atualização do sistema.</p></div></form>`;
+ // Pedido ao Master: atendido por uma pessoa (pedidos.js envia o pedido e mostra a resposta).
+ masterPanel.innerHTML=`<div class="form-title"><div><h2>Pedido ao Master</h2><p>A consulta no Master é feita por um atendente. Envie os dados do servidor; o saldo devedor volta aqui, em <b>Pedidos ao atendimento</b>.</p></div></div>
+ <form id="masterRequest"><label class="field" for="masterNome">Nome completo</label><input id="masterNome" name="nome" maxlength="160" required autocomplete="off">
+ <div class="two"><div><label class="field" for="masterCpf">CPF</label><input id="masterCpf" name="cpf" inputmode="numeric" placeholder="000.000.000-00" required autocomplete="off"></div>
+ <div><label class="field" for="masterTelefone">Telefone com DDD <small>(opcional)</small></label><input id="masterTelefone" name="telefone" type="tel" inputmode="tel" placeholder="(11) 99999-9999" autocomplete="off"></div></div>
+ <div class="two"><div><label class="field" for="masterConvenio">Convênio do servidor</label><input id="masterConvenio" name="convenio" list="masterConvenios" maxlength="120" required placeholder="Ex.: Governo da Bahia" autocomplete="off"><datalist id="masterConvenios"></datalist></div>
+ <div><label class="field" for="masterParcela">Valor da parcela (R$)</label><input id="masterParcela" name="valor_parcela" inputmode="decimal" placeholder="0,00" required autocomplete="off"></div></div>
+ <label class="field" for="masterObservacao">Observação para o atendente <small>(opcional)</small></label><textarea id="masterObservacao" name="observacao" maxlength="500" rows="2"></textarea>
+ <div class="actions"><button type="submit" class="primary">Enviar pedido ao Master</button><p id="masterStatus" class="muted" role="status"></p></div></form>`;
  const standardCard=$('#single')?.closest('.card');standardCard?.classList.add('standard-consult-card');
  standardCard?.before(masterPanel);
  masterPanel.querySelector('form').onsubmit=e=>e.preventDefault();
@@ -136,11 +140,13 @@ function commonStateOf(moduleId,codigo){return moduleResult(moduleId,codigo)?.es
   box.hidden=!open||m.id==='saque';
   if(box.hidden){box.dataset.key='';return;}
   if(m.id==='saldo'){
-   const key='saldo:'+bankChoice.saldo+':'+hasProvider(m,'digimais');if(box.dataset.key===key)return;box.dataset.key=key;
+   const banks=['digimais','master'].filter(id=>hasProvider(m,id));
+   if(!banks.includes(bankChoice.saldo)&&banks.length)bankChoice.saldo=banks[0];
+   const key='saldo:'+bankChoice.saldo+':'+banks.join('+');if(box.dataset.key===key)return;box.dataset.key=key;
    const card=(value,title,sub)=>`<label><input type="radio" name="moduleBank" value="${value}"${bankChoice.saldo===value?' checked':''}><span><strong>${title}</strong><small>${sub}</small></span></label>`;
    box.innerHTML=`<fieldset class="consultation-options"><legend>Banco</legend><div class="consultation-options-grid">`
     +(hasProvider(m,'digimais')?card('digimais','Digi+','Saldo devedor e parcela · resposta automática'):'')
-    +card('master','Master','Saldo devedor e parcela · atendimento manual')+`</div></fieldset>`;
+    +(hasProvider(m,'master')?card('master','Master','Saldo devedor · atendimento manual'):'')+`</div></fieldset>`;
    return;
   }
   const rows=margemOptions(),states=[...new Set(rows.map(r=>r.uf))].sort((a,b)=>a==='BA'?-1:b==='BA'?1:stateName(a).localeCompare(stateName(b),'pt-BR'));
@@ -176,8 +182,8 @@ function commonStateOf(moduleId,codigo){return moduleResult(moduleId,codigo)?.es
  async function applyBank(){
   const m=currentModule&&moduleById(currentModule);if(!m||currentPage!=='home')return;
   if(m.id==='saldo'){
-   if(bankChoice.saldo==='master'){if(typeof amigozClose==='function')amigozClose();}
-   else useStandard('digimais_saldo_parcela');
+   // Também no Master: o serviço do formulário padrão fica no saldo, para o módulo não ser trocado ao voltar.
+   useStandard('digimais_saldo_parcela');
   }else if(m.id==='saque'){
    if(typeof amigozOpen==='function')await amigozOpen({modo:'saque'});
   }else if(m.id==='margem'){

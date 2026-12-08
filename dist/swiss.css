@@ -302,3 +302,41 @@ aside nav .nav-modules{display:contents}
 .ch-f-track b{font-variant-numeric:tabular-nums;color:var(--c-text)}
 @media (max-width:1180px){.sw-charts{grid-template-columns:1fr}}
 .ch-x-minor{display:none}
+/* Pedidos atendidos por uma pessoa: Master no saldo, boleto e a tela de Atendimento (pedidos.js). */
+.master-panel textarea,.boleto-dialog textarea,.atendimento-resposta textarea{width:100%;border:1px solid var(--c-line);border-radius:var(--radius-md);padding:12px;font:inherit;color:var(--c-brand-800);resize:vertical}
+.master-panel label.field small,.boleto-dialog label.field small,.atendimento-resposta small{font-weight:400;color:var(--c-text-3)}
+.pedidos-card td{vertical-align:top}
+.pedido-actions{display:flex;flex-wrap:wrap;gap:8px;white-space:normal}
+.pedido-actions button,.pedido-actions .button{font-size:var(--text-xs);padding:8px 12px}
+a.button{display:inline-block;border:1px solid var(--c-line);border-radius:var(--radius-md);color:var(--c-brand-700);font-weight:600;text-decoration:none;background:white}
+.boleto-linha{display:block;font-family:var(--font-mono,ui-monospace,monospace);font-size:var(--text-xs);white-space:normal;overflow-wrap:anywhere;max-width:330px;color:var(--c-text)}
+.boleto-badge{display:block;width:fit-content;margin-top:6px}
+.row-actions [data-boleto-consulta]{color:var(--c-brand-700);font-weight:600}
+.boleto-dialog{border:1px solid var(--c-line);border-radius:var(--radius-lg);padding:26px;max-width:520px;width:calc(100% - 32px)}
+.boleto-dialog::backdrop{background:rgba(15,30,22,.45)}
+.boleto-dialog h2{font-size:var(--text-lg);margin:0 0 6px}
+.boleto-resumo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 18px;margin:18px 0 4px;padding:16px;background:var(--c-bg);border-radius:var(--radius-md)}
+.boleto-resumo dt,.atendimento-dados dt{font-size:var(--text-xs);color:var(--c-text-3)}
+.boleto-resumo dd,.atendimento-dados dd{margin:2px 0 0;font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.boleto-status{min-height:1.4em;color:var(--c-danger-600);font-size:var(--text-xs)}
+.boleto-dialog .actions{justify-content:flex-end}
+aside nav button .nav-badge{margin-left:auto;min-width:20px;padding:1px 6px;border-radius:10px;background:var(--c-warning-600);color:white;font-size:11px;font-weight:700;text-align:center}
+aside nav button[data-page="atendimento"]{display:flex;align-items:center;gap:10px}
+aside nav button[data-page="atendimento"][hidden]{display:none}
+.segmented{display:inline-flex;border:1px solid var(--c-line);border-radius:var(--radius-md);overflow:hidden}
+.segmented button{border:0;border-radius:0;font-size:var(--text-xs);padding:9px 14px}
+.segmented button[aria-pressed="true"]{background:var(--c-brand-600);color:white}
+.segmented button b{margin-left:4px}
+.atendimento-lista{display:grid;gap:14px;margin-top:18px}
+.atendimento-item header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.atendimento-item h2{font-size:var(--text-lg);margin:4px 0 0}
+.atendimento-item h2 small{font-size:var(--text-sm);color:var(--c-text-3);font-weight:400;margin-left:6px}
+.atendimento-dados{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px 20px;margin:18px 0 0}
+.atendimento-obs{margin:14px 0 0;padding:12px 14px;background:var(--c-warning-50);border-radius:var(--radius-md);color:var(--c-text-2)}
+.atendimento-resposta{margin-top:18px;padding-top:6px;border-top:1px solid var(--c-line-soft)}
+.atendimento-resposta .three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.atendimento-resposta label.field{margin:14px 0 0}
+.atendimento-resposta label.field input,.atendimento-resposta label.field select,.atendimento-resposta label.field textarea{display:block;width:100%;margin-top:7px;font-weight:400}
+.atendimento-resposta select{max-width:340px}
+.atendimento-final{margin-top:16px;padding-top:14px;border-top:1px solid var(--c-line-soft)}
+@media (max-width:760px){.atendimento-resposta .three,.boleto-resumo{grid-template-columns:1fr}.atendimento-item header{flex-direction:column}}

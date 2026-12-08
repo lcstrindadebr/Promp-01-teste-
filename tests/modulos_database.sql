@@ -40,14 +40,14 @@ begin
  then raise exception 'Bancos do saldo errados: %',mods->0->'provedores';end if;
  if mods->0->'resultados'->2->>'estado'<>'positivo' then raise exception 'Resultados fora de ordem';end if;
 
- -- Tudo liberado: saldo, margem (ConsigX e Amigoz) e saque. Boleto e Master ainda não estão prontos.
+ -- Tudo liberado: saldo (Digi+ e Master), margem (ConsigX e Amigoz) e saque. Boleto fica dentro do saldo.
  mods:=apoiarcred_private.access_for(f.tudo)->'modulos';
  select string_agg(m->>'id',',' order by (m->>'ordem')::int) into ids from jsonb_array_elements(mods) m;
  if ids is distinct from 'saldo,margem,saque' then raise exception 'Empresa completa vê módulos %',ids;end if;
  select string_agg(p->>'id',',') into banks from jsonb_array_elements(mods) m,jsonb_array_elements(m->'provedores') p where m->>'id'='margem';
  if banks is distinct from 'consigx,amigoz' then raise exception 'Bancos da margem: %',banks;end if;
- if exists(select 1 from jsonb_array_elements(mods) m,jsonb_array_elements(m->'provedores') p where p->>'id'='master')
- then raise exception 'Master aparece antes de estar pronto';end if;
+ select string_agg(p->>'id',',') into banks from jsonb_array_elements(mods) m,jsonb_array_elements(m->'provedores') p where m->>'id'='saldo';
+ if banks is distinct from 'digimais,master' then raise exception 'Bancos do saldo: %',banks;end if;
 
  -- Sem nada liberado: nenhum módulo.
  if apoiarcred_private.access_for(f.nada)->'modulos'<>'[]'::jsonb then raise exception 'Empresa sem serviço vê módulos';end if;
@@ -55,11 +55,17 @@ begin
  select string_agg(m->>'id',',' order by (m->>'ordem')::int) into ids from jsonb_array_elements(apoiarcred_private.access_for(f.adm)->'modulos') m;
  if ids is distinct from 'saldo,margem,saque' then raise exception 'Admin vê módulos %',ids;end if;
 
- -- Quando o Master ficar pronto, aparece para quem tem o saldo liberado.
- update apoiarcred_private.modulo_provedores set servico='digimais_saldo_parcela',disponivel=true where modulo_id='saldo' and provedor_id='master';
+ -- O Master acompanha a consulta individual Digi+: liberada, aparece; retirada, some.
+ insert into apoiarcred_private.tenant_grants(tenant_id,permission_key)
+  select m.tenant_id,'consulta.digimais.individual' from apoiarcred_private.tenant_members m where m.user_id=f.saldo;
  select string_agg(p->>'id',',') into banks from jsonb_array_elements(apoiarcred_private.access_for(f.saldo)->'modulos') m,
   jsonb_array_elements(m->'provedores') p;
- if banks is distinct from 'digimais,master' then raise exception 'Master pronto não aparece: %',banks;end if;
+ if banks is distinct from 'digimais,master' then raise exception 'Master não acompanhou o Digi+: %',banks;end if;
+ delete from apoiarcred_private.tenant_grants g using apoiarcred_private.tenant_members m
+  where m.user_id=f.saldo and g.tenant_id=m.tenant_id and g.permission_key='consulta.digimais.individual';
+ select string_agg(p->>'id',',') into banks from jsonb_array_elements(apoiarcred_private.access_for(f.saldo)->'modulos') m,
+  jsonb_array_elements(m->'provedores') p;
+ if banks is distinct from 'digimais' then raise exception 'Master não saiu com o Digi+: %',banks;end if;
 end $$;
 
 -- O catálogo não é lido direto pelo painel: só por my_access.

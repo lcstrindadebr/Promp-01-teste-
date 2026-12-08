@@ -11,10 +11,29 @@ const jobs=names.map((nome,i)=>({chave:'j'+i,origem:'consulta_jobs',dados:{id:'j
 const campaigns=[
  {chave:'c1',origem:'consulta_lotes',dados:{id:'c1',nome:'Siape ativo — novembro',tipo:'campanha',servico:'digimais_saldo_parcela',created_at:iso(1000),paused:false,auto_paused:false}},
  {chave:'c2',origem:'tjba_lotes',dados:{id:'c2',nome:'Gov BA · Sec. Segurança Pública',tipo:'campanha',servico:'tjba_margem',convenio:'saeb',created_at:iso(3000),paused:true,auto_paused:false}}];
+const pedidos=[
+ {id:'p1',modulo:'saldo',provedor:'master',nome:'Fernanda Oliveira',cpf:cpf(4),telefone:'71988887777',convenio:'Governo da Bahia',valor_parcela:389.9,status:'aguardando',resultado:{},created_at:iso(18)},
+ {id:'p2',modulo:'saldo',provedor:'master',nome:'Roberto Carlos Nunes',cpf:cpf(7),convenio:'Prefeitura de Salvador',valor_parcela:512.3,status:'concluida',
+  resultado:{saldo_liquidacao:18430.55,valor_parcela:512.3,total_parcelas:64},resposta:'Saldo confirmado no Master.',created_at:iso(240),respondido_em:iso(200)},
+ {id:'p3',modulo:'boleto',provedor:'digimais',nome:'Maria Aparecida Souza',cpf:cpf(0),origem_consulta:'j0',saldo_referencia:12450.37,status:'emitido',
+  resultado:{linha_digitavel:'23793381286000000000300000000400184340001245037',valor:12450.37,vencimento:'2026-12-15',link:'https://exemplo.com/boleto.pdf'},created_at:iso(500),respondido_em:iso(420)},
+ {id:'p4',modulo:'boleto',provedor:'digimais',nome:'Juliana Martins',cpf:cpf(8),origem_consulta:'j7',saldo_referencia:18750.37,status:'solicitado',resultado:{},created_at:iso(60)}];
 module.exports=(pathname)=>{
  if(pathname.startsWith('/auth/v1/user'))return {id:'00000000-0000-0000-0000-000000000001',email:'operador@exemplo.com'};
  if(pathname.endsWith('/rpc/my_access'))return {role:'admin',active:true,name:'Operador',daily_limit:null,remaining:null,
-  services:['digimais_saldo_parcela','tjba_margem','amigoz_margem'],tenant_id:'t1',tenant_name:'ApoiarCred'};
+  services:['digimais_saldo_parcela','tjba_margem','amigoz_margem'],tenant_id:'t1',tenant_name:'ApoiarCred',
+  modulos:[{id:'saldo',nome:'Consulta de saldo',descricao:'',icone:'wallet',ordem:1,resultados:[],provedores:[
+    {id:'digimais',nome:'Digi+',tipo:'api_robo',servico:'digimais_saldo_parcela',individual:true,lote:true},
+    {id:'master',nome:'Master',tipo:'manual',servico:'master_saldo',individual:true,lote:false}]},
+   {id:'margem',nome:'Consulta de margem',descricao:'',icone:'gauge',ordem:3,resultados:[],provedores:[
+    {id:'consigx',nome:'ConsigX',tipo:'robo',servico:'tjba_margem',individual:true,lote:true},
+    {id:'amigoz',nome:'Amigoz',tipo:'api',servico:'amigoz',individual:true,lote:true}]},
+   {id:'saque',nome:'Saque complementar',descricao:'',icone:'coin',ordem:4,resultados:[],provedores:[
+    {id:'amigoz',nome:'Amigoz',tipo:'api',servico:'amigoz',individual:true,lote:true}]}]};
+ if(pathname.endsWith('/rest/v1/pedidos'))return pedidos;
+ if(pathname.endsWith('/rpc/atendimento_listar'))return pedidos.filter(p=>['aguardando','processando','solicitado'].includes(p.status))
+  .map((p,i)=>({...p,empresa:['Promotora Bahia Crédito','Consig Fácil'][i%2],solicitante:['Carla Mendes','Rui Andrade'][i%2],observacao:i===0?'Cliente pediu retorno ainda hoje.':null,
+   status:i===0?'processando':p.status,atendente:i===0?'Equipe ApoiarCred':null}));
  if(pathname.endsWith('/rpc/painel_inicio')){
   const base=Date.UTC(2026,11,8,12),dias=[];
   for(let i=13;i>=0;i--){const d=new Date(base-i*864e5).toISOString().slice(0,10),w=(13-i)%7;

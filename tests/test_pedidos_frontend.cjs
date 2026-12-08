@@ -1,0 +1,160 @@
+// Pedidos atendidos por uma pessoa: pedido de saldo ao Master (com convênio e parcela), boleto depois do
+// saldo (Digi+ e Master) e a tela de Atendimento da equipe ApoiarCred.
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const {JSDOM}=require('jsdom');
+const tick=async(n=8)=>{for(let i=0;i<n;i++)await new Promise(r=>setTimeout(r,0));};
+const json=(body,status=200)=>({ok:status<400,status,json:async()=>body,text:async()=>JSON.stringify(body)});
+const saldoResults=[{codigo:'aguardando',rotulo:'Aguardando',curto:'Na fila',estado:'fila',icone:'clock'},{codigo:'concluida',rotulo:'Cliente com saldo',curto:'Cliente',estado:'positivo',icone:'ok'}];
+const modulos=[{id:'saldo',nome:'Consulta de saldo',descricao:'',icone:'wallet',ordem:1,resultados:saldoResults,provedores:[
+ {id:'digimais',nome:'Digi+',tipo:'api_robo',servico:'digimais_saldo_parcela',individual:true,lote:true},
+ {id:'master',nome:'Master',tipo:'manual',servico:'master_saldo',individual:true,lote:false}]}];
+const services=[{id:'digimais_saldo_parcela',enabled:true,allow_individual:true,allow_campaign:true}];
+function load(state){
+ const source=fs.readFileSync('dist/index.html','utf8');
+ const scripts=[...source.matchAll(/<script src="([^"?]+)(?:\?[^"]*)?"/g)].map(m=>m[1]).filter(s=>s!=='supabase-config.js'&&!s.startsWith('vendor/'));
+ assert.ok(scripts.indexOf('pedidos.js')>scripts.indexOf('modules.js'),'pedidos.js depois de modules.js');
+ const dom=new JSDOM(source.replace(/<script\b[^>]*><\/script>/g,''),{url:'https://painel.test/',runScripts:'outside-only',pretendToBeVisual:true});
+ const w=dom.window;
+ w.SUPABASE_CONFIG={url:'https://test.supabase.co',key:'sb_publishable_test'};
+ w.setInterval=()=>0;w.HTMLElement.prototype.scrollIntoView=function(){};w.confirm=()=>true;
+ if(!w.crypto?.randomUUID)Object.defineProperty(w,'crypto',{value:require('crypto').webcrypto});
+ const proto=w.HTMLDialogElement?.prototype;if(proto&&!proto.showModal){proto.showModal=function(){this.open=true;};proto.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'));};}
+ w.matchMedia=w.matchMedia||(()=>({matches:false,addEventListener(){},removeEventListener(){}}));
+ Object.defineProperty(w.navigator,'clipboard',{value:{writeText:async t=>{state.copied=t;}}});
+ w.fetch=async(u,o={})=>{
+  u=String(u);const body=o.body?JSON.parse(o.body):null;
+  if(u.includes('/rest/v1/pedidos?'))return json(state.pedidos);
+  const rpc=u.match(/\/rpc\/([a-z_]+)/)?.[1];
+  if(rpc&&state.calls){(state.calls[rpc]=state.calls[rpc]||[]).push(body);}
+  if(rpc==='pedido_saldo_master'){
+   const p={id:'p-new',modulo:'saldo',provedor:'master',nome:body.p_nome,cpf:body.p_cpf,convenio:body.p_convenio,valor_parcela:body.p_valor_parcela,status:'aguardando',resultado:{},created_at:new Date().toISOString()};
+   state.pedidos=[p,...state.pedidos];return json(p);
+  }
+  if(rpc==='pedido_boleto')return json({id:'b-new'});
+  if(rpc==='atendimento_listar')return json(state.fila||[]);
+  if(rpc==='atendimento_assumir'){state.fila=state.fila.map(p=>p.id===body.p_id?{...p,status:'solicitado'}:p);return json({});}
+  if(rpc==='atendimento_responder'){state.fila=state.fila.filter(p=>p.id!==body.p_id);return json({});}
+  if(rpc==='painel_resumo')return json({contagens:[],atencao:[],concluidas_hoje:{},campanhas_ativas:[]});
+  return json([]);
+ };
+ const ctx=dom.getInternalVMContext();
+ for(const s of scripts)vm.runInContext(fs.readFileSync('dist/'+s,'utf8'),ctx,{filename:s});
+ return {w,doc:w.document,run:c=>vm.runInContext(c,ctx)};
+}
+const login=(run,access)=>run(`authenticated=true;session={access_token:'t',expires_at:Date.now()/1000+3600,user:{id:'u1',email:'operador@exemplo.com'}};currentAccess=${JSON.stringify(access)};applyAccessUi();navigate('dashboard');`);
+const now=new Date().toISOString();
+(async()=>{
+ {
+  const state={calls:{},pedidos:[
+   {id:'m1',modulo:'saldo',provedor:'master',nome:'Ana Souza',cpf:'00000000353',convenio:'Governo da Bahia',valor_parcela:321.5,status:'concluida',
+    resultado:{saldo_liquidacao:8000.4,valor_parcela:321.5,total_parcelas:72},resposta:'Saldo confirmado',created_at:now,respondido_em:now},
+   {id:'b1',modulo:'boleto',provedor:'digimais',nome:'Maria',cpf:'00000000191',origem_consulta:'job-1',status:'emitido',saldo_referencia:12345.67,
+    resultado:{linha_digitavel:'23793381286000000000300000000400184340000012345',valor:12345.67,vencimento:'2026-12-20',link:'https://banco.test/b.pdf'},created_at:now,respondido_em:now}
+  ]};
+  const {w,doc,run}=load(state);
+  login(run,{role:'partner',active:true,services,modulos,tenant:{permissions:['boleto.solicitar','consulta.master.individual','consulta.digimais.individual']}});
+  await tick(20);
+  assert.equal(doc.querySelector('aside nav button[data-page="atendimento"]').hidden,true,'Atendimento só para a equipe ApoiarCred');
+
+  // Saldo no Master: convênio e valor da parcela são obrigatórios.
+  doc.querySelector('aside nav [data-module="saldo"]').click();await tick(30);
+  doc.querySelector('.module-banks input[value="master"]').click();await tick(10);
+  const form=doc.querySelector('#masterRequest'),status=doc.querySelector('#masterStatus');
+  assert.ok(!form.querySelector('input:disabled,button:disabled'),'Formulário do Master liberado');
+  assert.ok(doc.querySelector('#masterConvenio').required&&doc.querySelector('#masterParcela').required,'Convênio e parcela obrigatórios');
+  doc.querySelector('#masterNome').value='Carlos Lima';doc.querySelector('#masterCpf').value='123.456.789-09';
+  form.dispatchEvent(new w.Event('submit',{cancelable:true}));await tick(10);
+  assert.equal(status.textContent,'Informe o convênio do servidor.');
+  assert.equal(state.calls.pedido_saldo_master,undefined,'Nada enviado sem convênio');
+  doc.querySelector('#masterConvenio').value='Prefeitura de Salvador';
+  form.dispatchEvent(new w.Event('submit',{cancelable:true}));await tick(10);
+  assert.equal(status.textContent,'Informe o valor da parcela.');
+  doc.querySelector('#masterParcela').value='1.234,56';doc.querySelector('#masterTelefone').value='(71) 98888-7777';
+  form.dispatchEvent(new w.Event('submit',{cancelable:true}));await tick(20);
+  assert.deepEqual(state.calls.pedido_saldo_master[0],{p_nome:'Carlos Lima',p_cpf:'12345678909',p_convenio:'Prefeitura de Salvador',p_valor_parcela:1234.56,p_telefone:'71988887777',p_observacao:null});
+  assert.match(status.textContent,/Pedido enviado/);
+  assert.equal(doc.querySelector('#masterNome').value,'','Formulário limpo depois do envio');
+
+  // Pedidos ao atendimento: situação, saldo do Master e boleto emitido.
+  const card=doc.querySelector('.pedidos-card');
+  assert.equal(card.hidden,false,'Lista de pedidos no módulo de saldo');
+  const rows=[...card.querySelectorAll('#pedidosRows tr')];
+  assert.equal(rows.length,3);
+  assert.match(rows[0].textContent,/Carlos Lima.*Saldo · Master.*Na fila.*Prefeitura de Salvador/s);
+  assert.ok(rows[0].querySelector('[data-pedido-cancel]'),'Pedido na fila pode ser cancelado');
+  assert.match(rows[1].textContent,/R\$\s?8\.000,40.*72 parcelas.*Saldo confirmado/s);
+  assert.match(rows[2].textContent,/23793\.38128 60000\.000003 00000\.000400 1 84340000012345/);
+  assert.equal(rows[2].querySelector('a.button').getAttribute('href'),'https://banco.test/b.pdf');
+  rows[2].querySelector('[data-boleto-copy]').click();await tick(5);
+  assert.equal(state.copied,'23793381286000000000300000000400184340000012345');
+
+  // Boleto depois do saldo do Master.
+  rows[1].querySelector('[data-boleto-pedido]').click();await tick(5);
+  let dialog=doc.querySelector('.boleto-dialog');
+  assert.ok(dialog?.open,'Diálogo do boleto aberto');
+  assert.match(dialog.textContent,/Ana Souza.*Master.*R\$\s?8\.000,40/s);
+  dialog.querySelector('textarea').value='Enviar por WhatsApp';
+  dialog.querySelector('[data-confirm]').click();await tick(20);
+  assert.deepEqual(state.calls.pedido_boleto[0],{p_pedido:'m1',p_observacao:'Enviar por WhatsApp'});
+  assert.equal(doc.querySelector('.boleto-dialog'),null,'Diálogo fechado depois do pedido');
+
+  // Digi+: a linha do resultado ganha "Solicitar boleto" (e a situação, quando já pedido).
+  doc.querySelector('.module-banks input[value="digimais"]').click();await tick(10);
+  run(`records=[{id:'job-1',servico:'digimais_saldo_parcela',nome:'Maria',cpf:'000.000.001-91',status:'Concluída',saldo:12345.67,valorParcela:456.78,parcelas:10,date:new Date().toISOString()},
+   {id:'job-2',servico:'digimais_saldo_parcela',nome:'Pedro',cpf:'000.000.002-72',status:'Concluída',saldo:5000,valorParcela:200,parcelas:24,date:new Date().toISOString()},
+   {id:'job-3',servico:'digimais_saldo_parcela',nome:'João',cpf:'000.000.003-53',status:'Cliente · saldo indisponível',saldo:0,date:new Date().toISOString()}];render();`);
+  await tick(5);
+  const row=id=>doc.querySelector(`#rows [data-actions="${id}"]`).closest('tr');
+  assert.equal(row('job-1').querySelector('[data-boleto-consulta]'),null,'Boleto já emitido: sem novo pedido');
+  assert.match(row('job-1').querySelector('.boleto-badge').textContent,/Boleto: Boleto emitido/);
+  assert.ok(row('job-2').querySelector('[data-boleto-consulta="job-2"]'),'Saldo encontrado: pode pedir boleto');
+  assert.equal(row('job-3').querySelector('[data-boleto-consulta]'),null,'Sem saldo: sem boleto');
+  row('job-2').querySelector('[data-boleto-consulta]').click();await tick(5);
+  dialog=doc.querySelector('.boleto-dialog');
+  assert.match(dialog.textContent,/Pedro.*Digi\+.*R\$\s?5\.000,00/s);
+  dialog.querySelector('[data-confirm]').click();await tick(20);
+  assert.deepEqual(state.calls.pedido_boleto[1],{p_consulta:'job-2',p_observacao:null});
+
+  // Cancelar pedido na fila.
+  doc.querySelector('.module-banks input[value="master"]').click();await tick(10);
+  doc.querySelector('#pedidosRows [data-pedido-cancel="p-new"]').click();await tick(10);
+  assert.deepEqual(state.calls.pedido_cancelar[0],{p_id:'p-new'});
+
+  // Sem a permissão de boleto, nenhum botão.
+  run(`currentAccess.tenant.permissions=['consulta.master.individual'];render();`);await tick(5);
+  assert.equal(doc.querySelector('#rows [data-boleto-consulta]'),null,'Sem permissão de boleto');
+ }
+ {
+  // Equipe ApoiarCred: fila de atendimento.
+  const state={calls:{},pedidos:[],fila:[
+   {id:'a1',modulo:'saldo',provedor:'master',nome:'Ana',cpf:'00000000353',convenio:'Governo da Bahia',valor_parcela:321.5,status:'aguardando',empresa:'Promotora X',solicitante:'Carla',observacao:'Urgente',created_at:now,resultado:{}},
+   {id:'a2',modulo:'boleto',provedor:'digimais',nome:'Maria',cpf:'00000000191',saldo_referencia:12345.67,status:'aguardando',empresa:'Promotora Y',solicitante:'Rui',created_at:now,resultado:{}}
+  ]};
+  const {w,doc,run}=load(state);
+  login(run,{role:'admin',active:true,services,modulos});await tick(20);
+  const nav=doc.querySelector('aside nav button[data-page="atendimento"]');
+  assert.equal(nav.hidden,false,'Equipe vê o Atendimento');
+  assert.equal(nav.querySelector('.nav-badge').textContent,'2','Contador de pedidos esperando');
+  nav.click();await tick(20);
+  assert.equal(doc.querySelector('#atendimento').classList.contains('hide'),false);
+  assert.equal(doc.querySelector('#home').classList.contains('hide'),true);
+  let items=[...doc.querySelectorAll('.atendimento-item')];
+  assert.equal(items.length,2);
+  assert.match(items[0].textContent,/Saldo · Master.*Ana.*Promotora X.*Carla.*Governo da Bahia.*Urgente/s);
+  items[1].querySelector('[data-at-take="a2"]').click();await tick(20);
+  assert.deepEqual(state.calls.atendimento_assumir[0],{p_id:'a2'});
+  items=[...doc.querySelectorAll('.atendimento-item')];
+  const answer=items[1].querySelector('form[data-at-answer="a2"]');
+  assert.ok(answer,'Pedido assumido: formulário de resposta');
+  assert.equal(answer.querySelector('[name="valor"]').value,'12345,67','Valor vem do saldo da consulta');
+  answer.querySelector('[name="linha_digitavel"]').value='23793.38128 60000.000003 00000.000400 1 84340000012345';
+  answer.querySelector('[name="vencimento"]').value='2026-12-20';
+  answer.querySelector('[name="resposta"]').value='Boleto enviado';
+  answer.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await tick(20);
+  assert.deepEqual(state.calls.atendimento_responder[0],{p_id:'a2',p_status:'emitido',
+   p_resultado:{valor:12345.67,linha_digitavel:'23793.38128 60000.000003 00000.000400 1 84340000012345',vencimento:'2026-12-20'},p_resposta:'Boleto enviado'});
+  assert.equal(doc.querySelectorAll('.atendimento-item').length,1,'Respondido sai da fila');
+  assert.equal(doc.querySelector('#pageBreadcrumb').textContent,'Atendimento');
+ }
+ console.log('pedidos ok');
+})().catch(e=>{console.error(e);process.exit(1);});
