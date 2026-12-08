@@ -39,6 +39,31 @@ function saldoIndisponivelMessage(r){
   ?'Saldo obtido. Oriente o cliente a ligar no SAC do banco para solicitar o valor da parcela: '+DIGIMAIS_SAC+'.'
   :'Oriente o cliente a ligar no SAC do banco para solicitar o saldo: '+DIGIMAIS_SAC+'.';
 }
+// Observação do resultado: uma linha na tabela; o texto completo aparece num balão ao passar o mouse ou tocar.
+function resultNoteHTML(text,cls){
+ if(!text)return '';
+ return `<small class="${cls} result-note" tabindex="0" data-note="${escapeHTML(text)}">${escapeHTML(text)}</small>`;
+}
+(()=>{
+ let tip=null,owner=null;
+ const hide=()=>{if(tip)tip.hidden=true;owner=null;};
+ const show=el=>{
+  if(el.scrollHeight<=el.clientHeight+1&&el.scrollWidth<=el.clientWidth+1){hide();return;}
+  if(!tip){tip=document.createElement('div');tip.className='note-tip';tip.setAttribute('role','tooltip');tip.id='noteTip';document.body.appendChild(tip);}
+  owner=el;tip.textContent=el.dataset.note;tip.hidden=false;el.setAttribute('aria-describedby','noteTip');
+  const r=el.getBoundingClientRect(),w=Math.min(380,window.innerWidth-24);
+  tip.style.width=w+'px';
+  tip.style.left=Math.max(12,Math.min(r.left,window.innerWidth-w-12))+'px';
+  const below=r.bottom+8,h=tip.offsetHeight;
+  tip.style.top=(below+h>window.innerHeight-8?Math.max(8,r.top-h-8):below)+'px';
+ };
+ const find=e=>e.target&&e.target.closest?e.target.closest('.result-note'):null;
+ document.addEventListener('mouseover',e=>{const el=find(e);if(el&&el!==owner)show(el);else if(!el&&owner&&!owner.contains(document.activeElement))hide();});
+ document.addEventListener('focusin',e=>{const el=find(e);if(el)show(el);else hide();});
+ document.addEventListener('focusout',e=>{if(find(e)===owner)hide();});
+ document.addEventListener('keydown',e=>{if(e.key==='Escape')hide();});
+ window.addEventListener('scroll',hide,true);
+})();
 // Tom da etiqueta de status: o mesmo em todas as telas (cor + texto; a cor nunca é a única pista).
 const statusTones={'Concluída':'ok','Processando':'run','Aguardando retorno':'run','Aguardando':'wait','Erro':'err','Revisão':'err','Consulta interrompida':'err',
  'Já vendeu':'sold','Inadimplência administrativa':'warn','Inadimplência jurídica':'warn','Cliente · saldo indisponível':'warn','Não é cliente':'muted','Não encontrado':'muted'};
@@ -138,7 +163,7 @@ function campaignStats(rows){
 function computeCampaignStats(rows){
  return {total:rows.length,clients:rows.filter(r=>r.saldo!=null||r.valorParcela!=null||r.emprestimo_disponivel!=null||r.cartao_disponivel!=null||r.matricula!=null||r.status==='Concluída').length,nonclients:rows.filter(r=>['Não é cliente','Não encontrado'].includes(r.status)).length,errors:rows.filter(r=>r.status==='Erro').length,sold:rows.filter(r=>r.status==='Já vendeu').length,inadAdm:rows.filter(r=>r.status==='Inadimplência administrativa').length,inadJur:rows.filter(r=>r.status==='Inadimplência jurídica').length,semSaldo:rows.filter(r=>r.status==='Cliente · saldo indisponível').length,review:rows.filter(r=>r.status==='Revisão').length,interrupted:rows.filter(r=>r.status==='Consulta interrompida').length,waiting:rows.filter(r=>['Aguardando','Processando'].includes(r.status)).length};
 }
-function rowsHTML(rows){return rows.map(r=>`<tr><td><b>${escapeHTML(r.nome)}</b><br><span class="muted">${escapeHTML(r.cpf)}</span></td><td><span class="pill ${statusTone(r.status)}">${escapeHTML(statusLabel(r.status,r))}</span><div class="progress-line"><progress max="100" value="${Math.max(0,Math.min(100,Number(r.progress)||(['Concluída','Não é cliente'].includes(r.status)?100:0)))}" aria-label="Progresso da consulta"></progress><small>${Math.max(0,Math.min(100,Number(r.progress)||(['Concluída','Não é cliente'].includes(r.status)?100:0)))}%</small></div>${resultMessage(r)?`<small class="muted">${escapeHTML(resultMessage(r))}</small>`:''}</td><td>${r.saldo==null?'—':r.saldo.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}</td><td>${r.parcelas??'—'}</td><td>${r.valorParcela==null?'—':r.valorParcela.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}</td><td><span class="service-tag">${escapeHTML(serviceLabel(r.servico))}</span><br><span class="muted">${new Date(r.date).toLocaleString('pt-BR')}</span></td><td>${['Erro','Revisão','Consulta interrompida'].includes(r.status)?`<button data-retry="${r.id}">Tentar novamente</button>`:'—'}<br>${typeof amigozAction==='function'?amigozAction(r):''}<button class="danger" data-delete-job="${escapeHTML(r.id)}">Excluir</button></td></tr>`).join('')||'<tr><td colspan="7" class="empty">Nenhuma consulta encontrada.</td></tr>'}
+function rowsHTML(rows){return rows.map(r=>`<tr><td><b>${escapeHTML(r.nome)}</b><br><span class="muted">${escapeHTML(r.cpf)}</span></td><td><span class="pill ${statusTone(r.status)}">${escapeHTML(statusLabel(r.status,r))}</span><div class="progress-line"><progress max="100" value="${Math.max(0,Math.min(100,Number(r.progress)||(['Concluída','Não é cliente'].includes(r.status)?100:0)))}" aria-label="Progresso da consulta"></progress><small>${Math.max(0,Math.min(100,Number(r.progress)||(['Concluída','Não é cliente'].includes(r.status)?100:0)))}%</small></div>${resultNoteHTML(resultMessage(r),'muted')}</td><td>${r.saldo==null?'—':r.saldo.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}</td><td>${r.parcelas??'—'}</td><td>${r.valorParcela==null?'—':r.valorParcela.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}</td><td><span class="service-tag">${escapeHTML(serviceLabel(r.servico))}</span><br><span class="muted">${new Date(r.date).toLocaleString('pt-BR')}</span></td><td>${['Erro','Revisão','Consulta interrompida'].includes(r.status)?`<button data-retry="${r.id}">Tentar novamente</button>`:'—'}<br>${typeof amigozAction==='function'?amigozAction(r):''}<button class="danger" data-delete-job="${escapeHTML(r.id)}">Excluir</button></td></tr>`).join('')||'<tr><td colspan="7" class="empty">Nenhuma consulta encontrada.</td></tr>'}
 function renderCampaigns(renderRows=true){
  if(!campaigns.length&&currentPage==='campaigns'&&!(typeof moduleLoteServices==='function'&&moduleLoteServices()))$('#newCampaignPanel').open=true;
  if(renderRows)$('#campaignList').innerHTML=campaigns.filter(c=>(c.servico||'digimais_saldo_parcela')===selectedService()).map(c=>{const n=campaignStats(campaignRecords(c.id));return `<button class="campaign-item ${activeCampaign===c.id?'selected':''}" data-campaign="${escapeHTML(c.id)}"><b>${escapeHTML(c.nome)}</b><span class="campaign-service">${escapeHTML(serviceLabel(c.servico)+(c.servico==='tjba_margem'?' · '+convenioLabel(c.convenio):''))}</span><small>${n.total} consultas · ${n.waiting?'Consultando...':'Finalizada'} · ${new Date(c.created_at).toLocaleDateString('pt-BR')}</small></button>`}).join('')||'<p class="muted">Crie sua primeira campanha usando a planilha padrão.</p>';
