@@ -477,3 +477,14 @@ td:has(>.row-action){width:1%;white-space:nowrap}
 @media (max-width:560px){.boleto-grid,.boleto-produto-opcoes,.atendimento-caixas{grid-template-columns:minmax(0,1fr)}.boleto-dialog{padding:18px}}
 .boleto-field > span.field{display:block}
 .boleto-aviso a{color:inherit;font-weight:600;white-space:nowrap}
+/* Bloco em destaque do pedido de boleto: dados que precisam bater com o contrato do banco */
+.boleto-contrato{margin-top:20px;padding:14px 16px 16px;background:var(--c-warning-50);border:1px solid var(--c-warning-200);border-radius:var(--radius-lg)}
+.boleto-contrato > legend{float:left;width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 0 10px;margin:0 0 12px;border-bottom:1px solid var(--c-warning-200)}
+.boleto-contrato > legend + *{clear:both}
+.boleto-contrato-titulo{display:inline-flex;align-items:center;gap:8px;font-weight:700;color:var(--c-warning-800)}
+.boleto-contrato-titulo svg{flex:none;color:var(--c-warning-600)}
+.boleto-contrato-selo{flex:none;padding:3px 8px;border-radius:999px;background:var(--c-warning-200);color:var(--c-warning-800);font-size:var(--text-xs);font-weight:600;white-space:nowrap}
+.boleto-contrato .boleto-aviso{border-left:0;background:transparent;padding:0;color:var(--c-warning-800)}
+.boleto-contrato input,.boleto-contrato select{background:#fff;border-color:var(--c-warning-200)}
+.boleto-contrato .field{color:var(--c-warning-800)}
+@media (max-width:420px){.boleto-contrato > legend{flex-wrap:wrap}}
