@@ -1,5 +1,6 @@
 # ApoiarCred — Plano diretor v2: plataforma modular
 
+Versão 2.1 · 08/12/2026 (revisão: liberação por promotora, navegação e o que falta — seção 16).
 Versão 2.0 · 08/12/2026. Substitui o plano de CRM de novembro, que foi guardado em
 [`plano-diretor-v1-crm.md`](plano-diretor-v1-crm.md). Continuam valendo dele:
 - as regras de importação e de dados do cliente (seções 5 e 6);
@@ -41,7 +42,7 @@ Isso muda três coisas:
 | **Consulta de saldo** | Digi+ (API e robô) | Master (manual, por atendente) | Individual e em lote |
 | **Solicitação de boleto** | — | Digi+, Master | Individual. Lote: pendente (pergunta 3) |
 | **Consulta de margem** | ConsigX (convênios da Bahia) | outros portais e convênios | Individual e em lote |
-| **Saque complementar** | Amigoz | outros | Individual e em lote |
+| **Saque complementar** | Amigoz (API) · AKI Capital (só simulador por tabela, sem API) | outros | Individual e em lote |
 
 ### 3.1 Consulta de saldo
 - **Entrada:** CPF. Convênio opcional, quando o provedor pede.
@@ -73,7 +74,8 @@ Isso muda três coisas:
 - **Entrada:** CPF. Convênio quando necessário.
 - **Resultados:** Saque disponível · Sem saque · Não encontrado · Erro.
 - **Números do módulo:** com saque disponível · valor liberado somado · sem saque.
-- **Ferramentas do módulo:** o simulador por taxa, as tabelas de coeficientes e as comissões por tabela. Hoje ficam em Configurações e no painel Amigoz.
+- **Ferramentas do módulo:** o simulador e as tabelas por banco e convênio. Comissão saiu do sistema (decisão de 08/12).
+- **Dois tipos de provedor:** *API* (Amigoz: consulta de verdade, exige credenciais da promotora) e *simulador por tabela* (AKI Capital: só calcula com as tabelas cadastradas, não tem integração nem credencial). O tipo aparece no módulo e define o que a promotora precisa configurar.
 - **Ações:** simular · criar oportunidade com a simulação escolhida.
 - **Exportação:** continua saindo com a simulação.
 
@@ -229,7 +231,7 @@ A confirmação final está na pergunta 6.
 |---|---|
 | Empresa e usuários | Dados da empresa, usuários, papéis, exceções e auditoria. Usa as tabelas que já existem. |
 | Bancos e acessos | Um bloco por provedor contratado: modo (API/robô), credenciais da promotora, teste de acesso, horário, status. Senha em branco preserva a atual. |
-| Módulos | Por módulo: regras e tabelas (ex.: comissões e coeficientes do Saque complementar). |
+| Módulos | Por módulo: regras e tabelas (ex.: tabelas por banco e convênio do Saque complementar). |
 | Integrações | Tokens da API e webhooks, como hoje. |
 
 **Administração** (só ApoiarCred):
@@ -293,20 +295,20 @@ No Master, quem executa é uma pessoa: a tela **Fila de atendimento** (permissã
 ## 12. Fases
 
 Cada fase vai para produção sozinha. Depois de cada uma: `sudo bash /opt/apoiarcred-src/atualizar.sh` na VPS e Ctrl+F5.
+A lista detalhada do que falta, em ordem, está na seção 16.
 
-| Fase | Entrega | Pronto quando | Depende de |
-|---|---|---|---|
-| **1 · Fundação** ✅ entregue | Catálogo de módulos, provedores, resultados e estados comuns (`upgrade_modulos.sql`); `my_access` com módulos; `modules.js`; menu com o grupo **Módulos**, cada módulo abrindo a consulta só com os bancos dele | Menu mostra só os módulos liberados para cada usuário; todos os testes passam | — |
-| **2 · Consulta de saldo** | `module-page.js` + `mod-saldo.js`; Nova consulta e lotes Digi+ dentro do módulo; visão `resultados` e `painel_resumo` v2 | Uma consulta e um lote Digi+ feitos do começo ao fim pela página nova; capturas aprovadas | 1 |
-| **3 · Master no saldo (manual)** ✅ entregue (pedido com convênio e parcela; tabela `pedidos`; tela **Atendimento** da equipe ApoiarCred) | Pedido Master na página do módulo; tabela `execucoes`; tela **Fila de atendimento** para o atendente lançar o resultado; aviso ao usuário | Um pedido Master feito, atendido e visto na ficha, com seletor "Digi+ / Master" | 2 · pergunta 1 |
-| **4 · Início novo** | Seções 01–04 da seção 8 | Início sem nenhum número específico de módulo | 2 |
-| **5 · Margem e Saque complementar** | `mod-margem.js`, `mod-saque.js` com Simulador/Tabelas/Histórico; Consulta individual e Campanhas antigas viram redirecionamentos | Nenhuma função fica só na tela antiga | 2 |
-| **6 · CRM** | Clientes com resultados por módulo, Ficha com linha do tempo, origem nas oportunidades, Importações com escolha de módulos | Importar uma base e rodar dois módulos de uma vez | 5 |
-| **7 · Configurações e Administração** | Bancos e acessos por provedor e por promotora; Administração separada | Uma promotora cadastra o próprio acesso ConsigX sem ver o de outra | 1 |
-| **8 · Solicitação de boleto** · parte 1 ✅ entregue: pedido manual depois do saldo (Digi+ e Master), atendido na mesma tela; falta emitir pela API Digi+ | `mod-boleto.js`, Digi+ primeiro, depois Master; ação na ficha e na oportunidade | Do saldo encontrado ao boleto emitido sem sair da ficha | 3, 6 · perguntas 2 e 3 |
-| **9 · Comercialização** | Marca por promotora, contratação de módulos, cobrança | Uma promotora nova entra sem ajuda manual | perguntas 4, 5 e 7 |
-
-O Master subiu para a fase 3 porque já pode ser feito: a consulta é manual e não depende de integração. A fase 7 pode andar junto com a 4–6, porque mexe em outras partes.
+| Fase | Situação | O que falta |
+|---|---|---|
+| **1 · Fundação** | ✅ entregue | — |
+| **1b · Liberação por promotora, ficha e navegação** (nova, 08/12) | ⏳ próxima | Seção 16.1 |
+| **2 · Página de módulo** (modelo único, visão `resultados`, `painel_resumo` v2) | ⏳ parcial: saldo com "Solicitar saldo" e lista única Digi+/Master | Modelo único da seção 7, números e lotes por módulo |
+| **3 · Master no saldo (manual)** | ✅ entregue | Pergunta 1: quem atende e em quanto tempo |
+| **4 · Início novo** | ⏳ quase: seções 01–04 no ar | 01 e 03 somarem todos os módulos e os pedidos Master |
+| **5 · Margem e Saque complementar** | ⏳ parcial: banco no Saque, tabelas por convênio | Simulador, Histórico e Horários dentro dos módulos; Campanhas antiga vira atalho |
+| **6 · CRM** | ⏳ | Seção 16.3 |
+| **7 · Configurações e Administração** | ⏳ | Seção 16.4 (a liberação por promotora sai antes, na 1b) |
+| **8 · Solicitação de boleto** | ⏳ parte 1 entregue (pedido manual Digi+ e Master) | Emissão pela API Digi+; página do módulo; perguntas 2 e 3 |
+| **9 · Comercialização** | ⏳ | Perguntas 4, 5 e 7 |
 
 ## 13. Riscos e cuidados
 
@@ -337,3 +339,71 @@ O Master subiu para a fase 3 porque já pode ser feito: a consulta é manual e n
 - Um lote pausado, retomado e refeito mantém os resultados certos por banco.
 - Exportação e API antigas continuam iguais, com a coluna/campo novo no fim.
 - Cada página nova: uma só ação verde, seções numeradas, CPF mascarado na primeira coluna, estados vazios no lugar do conteúdo, legível a 360px.
+
+## 16. O que falta (revisão de 08/12/2026)
+
+Ordem combinada: primeiro a **ficha do cliente e a liberação por promotora**, junto com a **navegação**, porque são erros que a promotora vê hoje. Depois o modelo único de módulo.
+
+### 16.1 Fase 1b · Liberação por promotora, ficha e navegação
+
+**a) Saque complementar só para quem contratou**
+- O item **Saque complementar** aparece no menu só se o módulo estiver liberado para a promotora **e** para o usuário (`tenant_grants` → papéis → exceções).
+- Dentro do módulo, cada banco aparece só se estiver liberado para a promotora:
+  - **Amigoz (API):** liberado e com credenciais da API cadastradas **naquela promotora** e com o último teste de conexão aprovado. Hoje a credencial é uma só para o sistema inteiro; passa a ser por promotora (cofre, seção 11.1 `provedor_acessos`).
+  - **AKI Capital (simulador por tabela):** liberado na promotora e com tabelas cadastradas. Não tem API: não pede credencial, não aparece em Integrações e é identificado na tela como "Simulador".
+- Sem nenhum banco pronto, o módulo mostra o que falta ("Cadastre a API Amigoz em Configurações › Bancos e acessos") em vez de botões que falham.
+- O banco recusa no servidor simulação e consulta de provedor não liberado para a promotora (não basta esconder o botão).
+
+**b) Ficha do cliente**
+- Os botões **Simular Amigoz** / **Simular AKI Capital** aparecem só quando: o Saque complementar está liberado para o usuário, o banco está liberado e pronto para a promotora (regra acima) e o cliente tem um convênio atendido por aquele banco.
+- Sem nenhum simulador possível, a seção de simulação não aparece.
+- Mesmo critério na coluna Ação das consultas individuais e das campanhas.
+
+**c) Consulta de margem por estado e convênio**
+- O administrador libera, **por promotora**, os **estados** e, dentro de cada estado, os **convênios** da Consulta de margem (ex.: BA › TJBA, SAEB).
+- O seletor de Estado e Convênio mostra só o que foi liberado; um estado sem convênio liberado não aparece.
+- Lotes, consulta individual e API externa recusam convênio não liberado, com mensagem clara.
+- A mesma liberação por convênio vale para os simuladores do Saque complementar (já existe por banco; passa a ser também por promotora).
+- Tela: **Administração › Promotoras › [promotora] › Módulos**, com bancos, estados e convênios marcados.
+
+**d) Navegação entre páginas**
+- Problema de hoje: o painel não tem endereço por página. A função `navigate` é embrulhada por 12 arquivos e não grava histórico, então o botão Voltar do navegador sai do painel ou leva à página errada, recarregar volta ao Início, e algumas trocas de página "voltam sozinhas" para a anterior.
+- Solução: um roteador único (`dist/router.js`).
+  - Cada página tem endereço: `#/inicio`, `#/clientes`, `#/clientes/<id>` (ficha), `#/oportunidades`, `#/modulos/saldo`, `#/modulos/saldo/lotes/<id>`, `#/modulos/margem`, `#/modulos/saque`, `#/configuracoes/<aba>`, `#/atendimento`, `#/administracao`.
+  - Voltar e Avançar do navegador funcionam; recarregar mantém a página; um link copiado abre a mesma página.
+  - Os 12 embrulhos de `navigate` viram ganchos registrados no roteador (`onEnter`/`onLeave` por página), executados uma vez e em ordem.
+  - Ficha, simulador e outras janelas fecham com Voltar e com Esc.
+  - Endereços antigos (`#campaigns` etc.) redirecionam para os novos.
+- Teste: um roteiro em jsdom e um em Playwright que navega por todas as páginas, usa Voltar/Avançar e recarrega, conferindo a página certa a cada passo.
+
+**Pronto quando:** uma promotora sem Saque complementar não vê o módulo nem os botões de simular; com Amigoz liberado mas sem API configurada, vê o aviso de configuração e nenhum botão de simular Amigoz; a margem mostra só os estados e convênios liberados; Voltar/Avançar/recarregar funcionam em todas as páginas.
+
+### 16.2 Fase 2 · Página de módulo
+- Modelo único da seção 7 para saldo, margem e saque: seletor de banco, 01 atenção, 02 números do módulo, 03 lotes, 04 resultados.
+- Visão `resultados` e `painel_resumo` v2 (números por módulo e por estado comum).
+- Dicionário de status por módulo e os seis estados comuns na tela.
+
+### 16.3 Fase 6 · CRM
+- Clientes com etiqueta por módulo e filtros por módulo/estado/banco/convênio.
+- Ficha com resumo por módulo e linha do tempo (consultas, pedidos Master, boletos, simulações, etapas).
+- Origem (módulo + banco) nas oportunidades.
+- Página **Importações** com o passo "quais módulos rodar".
+
+### 16.4 Fase 7 · Configurações e Administração
+- **Bancos e acessos**: um bloco por provedor contratado (API: credenciais e teste; simulador: tabelas).
+- Configurações em Empresa e usuários · Bancos e acessos · Módulos · Integrações.
+- Administração › Promotoras: módulos, bancos, estados e convênios liberados (a parte da 1b), cotas e teste.
+
+### 16.5 Fases 4, 5, 8 e 9
+- Início: 01 e 03 somando todos os módulos e pedidos Master.
+- Margem: Histórico e Horários ConsigX dentro do módulo. Saque: Simulador dentro do módulo.
+- Boleto: emissão pela API Digi+ (PDF, linha digitável, validade) e página do módulo.
+- Comercialização: marca, contratação e cobrança.
+
+### 16.6 Já entregue desde a v2.0
+- Saldo: Digi+ e Master, botão "Solicitar saldo", lista única por ordem de solicitação.
+- Master manual com Atendimento; pedido de boleto Digi+ e Master.
+- Coluna Ação padronizada (ação principal + menu ⋯).
+- Saque complementar com escolha de banco; tabelas por banco e convênio (adicionar, editar, excluir, importar, copiar); comissão removida.
+- Simular só aparece com convênio do cliente conhecido.
+- Login novo (manter conectado, recuperar senha).
