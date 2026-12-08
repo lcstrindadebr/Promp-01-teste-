@@ -9,32 +9,19 @@
 *{box-sizing:border-box}
 html,body{margin:0;height:100%}
 body{font:var(--weight-regular) var(--text-md)/1.5 var(--font-sans);color:var(--c-text);background:var(--c-bg);font-feature-settings:"tnum" 1,"cv11" 1;-webkit-font-smoothing:antialiased}
-.login{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);min-height:100vh}
-
-/* Lado preto */
-.side{position:relative;display:flex;flex-direction:column;gap:48px;padding:40px 56px;background:var(--c-ink);color:var(--c-on-dark);overflow:hidden}
-.side::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--c-brand-300)}
-.side img{height:44px;width:auto;align-self:flex-start}
-.side .kicker{font-size:12px;font-weight:var(--weight-semibold);letter-spacing:var(--tracking-caps);text-transform:uppercase;color:var(--c-on-dark-3);margin:0 0 16px}
-.side h2{font:var(--weight-bold) clamp(30px,3.2vw,44px)/1.08 var(--font-display);letter-spacing:-.03em;margin:0 0 20px;color:#fff;max-width:14ch}
-.side h2 em{font-style:normal;color:var(--c-brand-300)}
-.side .lead{color:var(--c-on-dark-2);max-width:40ch;margin:0}
-.steps{list-style:none;margin:0;padding:0;border-top:1px solid rgba(255,255,255,.12)}
-.steps li{display:grid;grid-template-columns:44px 1fr;gap:4px 12px;padding:16px 0;border-bottom:1px solid rgba(255,255,255,.12)}
-.steps b{font:var(--weight-bold) 13px var(--font-display);color:var(--c-brand-300);letter-spacing:.04em;padding-top:2px}
-.steps strong{display:block;font-weight:var(--weight-semibold);color:#fff;font-size:var(--text-sm)}
-.steps span{grid-column:2;color:var(--c-on-dark-3);font-size:var(--text-xs)}
-.side footer{margin-top:auto;display:flex;align-items:center;gap:8px;color:var(--c-on-dark-3);font-size:var(--text-xs)}
-.dot{width:8px;height:8px;border-radius:50%;background:var(--c-brand-300);box-shadow:0 0 0 4px color-mix(in srgb,var(--c-brand-300) 18%,transparent)}
+.login{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:40px 16px}
 
 /* Formulário */
-.main{display:flex;align-items:center;justify-content:center;padding:40px 24px}
-.box{width:100%;max-width:400px}
+.card{width:100%;max-width:440px;background:var(--c-surface);border:1px solid var(--c-line);border-radius:var(--radius-lg);overflow:hidden}
+.brand{display:flex;align-items:center;justify-content:space-between;padding:18px 28px;background:var(--c-ink);box-shadow:inset 0 -3px 0 var(--c-brand-300)}
+.brand img{height:34px;width:auto}
+.brand span{font-size:11px;font-weight:var(--weight-semibold);letter-spacing:var(--tracking-caps);text-transform:uppercase;color:var(--c-on-dark-3)}
+.box{padding:32px 28px 28px}
 .crumb{font-size:var(--text-xs);color:var(--c-text-3);margin:0 0 12px}
 .title{display:flex;align-items:center;gap:12px;margin:0 0 8px;font:var(--weight-bold) var(--text-2xl)/1.15 var(--font-display);letter-spacing:-.025em}
 .title i{display:inline-grid;place-items:center;width:36px;height:36px;border-radius:var(--radius-md);background:var(--c-ink);color:#fff}
 .intro{color:var(--c-text-2);margin:0 0 28px;font-size:var(--text-sm)}
-form{display:grid;gap:6px}
+form{display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
 label{font-size:var(--text-sm);font-weight:var(--weight-semibold);margin-top:12px}
 label:first-of-type{margin-top:0}
 .row{display:flex;justify-content:space-between;align-items:baseline}
@@ -58,38 +45,15 @@ label:first-of-type{margin-top:0}
 .help strong{color:var(--c-text-2)}
 .legal{margin:12px 0 0;font-size:12px;color:var(--c-text-3)}
 
-@media(max-width:900px){
- .login{grid-template-columns:1fr}
- .side{padding:24px 20px;gap:20px}
- .side img{height:34px}
- .side h2{font-size:26px;max-width:none;margin-bottom:8px}
- .side .lead{font-size:var(--text-sm)}
- .steps,.side footer,.side .kicker{display:none}
- .main{align-items:flex-start;padding:32px 16px}
-}
+@media(max-width:480px){.brand span{display:none}.login{align-items:flex-start;padding:16px}.box{padding:24px 20px}.brand{padding:16px 20px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 
 <div class="login">
- <section class="side" aria-label="ApoiarCred">
-  <img src="logo-apoiarcred.png" alt="ApoiarCred">
-  <div>
-   <p class="kicker">Central de consultas</p>
-   <h2>Do saldo ao boleto, <em>num só painel.</em></h2>
-   <p class="lead">Consulte saldo, margem e saque complementar, simule nas tabelas do banco e acompanhe cada pedido até o fim.</p>
-  </div>
-  <ol class="steps">
-   <li><b>01</b><strong>Consultas individuais e em campanha</strong><span>Digi+ na hora; Master com atendimento manual.</span></li>
-   <li><b>02</b><strong>Simulação pelas tabelas de cada convênio</strong><span>Amigoz e AKI Capital, com as tabelas que você mantém.</span></li>
-   <li><b>03</b><strong>Boleto e atendimento acompanhados</strong><span>Cada conta vê somente os próprios dados.</span></li>
-  </ol>
-  <footer><span class="dot" aria-hidden="true"></span>Sistema operando normalmente</footer>
- </section>
-
- <main class="main">
+ <main class="card">
+  <div class="brand"><img src="logo-apoiarcred.png" alt="ApoiarCred"><span>Central de consultas</span></div>
   <div class="box">
-   <p class="crumb">ApoiarCred / Acesso</p>
-   <h1 class="title"><i aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></i>Entrar</h1>
+      <h1 class="title"><i aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></i>Entrar</h1>
    <p class="intro">Use o e-mail e a senha da sua conta ApoiarCred.</p>
    <form id="f" novalidate>
     <label for="email">E-mail</label>
