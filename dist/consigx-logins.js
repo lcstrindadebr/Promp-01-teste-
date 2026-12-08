@@ -4,7 +4,7 @@
 // Um login do ConsigX atende vários convênios do mesmo estado (ex.: na Bahia, Governo, TJBA, EMBASA, SAEB e
 // SUPREV); outros convênios usam outro login. A equipe ApoiarCred define quantos robôs a promotora contratou e
 // quais convênios ela tem; aqui a promotora cadastra cada login na ordem Estado → convênios → usuário e senha.
-// A equipe continua com o acesso por robô (tjba.js). Carrega depois de tjba.js.
+// A tela antiga (tjba.js) só aparece se o banco ainda não tiver os robôs. Carrega depois de tjba.js.
 (()=>{
  const card=$('#tjbaCredentials')?.closest('.portal-card');if(!card)return;
  const esc=v=>escapeHTML(v);
@@ -50,7 +50,6 @@
  const legacy=['#tjbaAccessPicker','#tjbaCredentialStatus','#editTjbaAccess','#tjbaCredentials'];
  const intro=card.querySelector(':scope > p');
  let state=null,editing=null,busy=false;
- const isAdmin=()=>currentAccess?.role==='admin';
  const conv=code=>state?.convenios.find(c=>c.codigo===code);
  const nameOf=code=>conv(code)?.nome||(typeof convenioLabel==='function'?convenioLabel(code):code);
  const ufs=()=>[...new Set(state.convenios.map(c=>c.uf||''))].sort((a,b)=>ufName(a).localeCompare(ufName(b),'pt-BR'));
@@ -180,10 +179,8 @@
  };
 
  const baseLoad=loadTjbaSettings;
- loadTjbaSettings=function(...args){
-  if(isAdmin()){showLegacy(true);return baseLoad(...args);}
-  return load();
- };
+ // Equipe ApoiarCred e promotoras usam os mesmos robôs; a tela antiga só volta se o banco não tiver os robôs.
+ loadTjbaSettings=function(){return load();};
  const baseReset=resetTjbaSettings;
  resetTjbaSettings=function(...args){
   state=null;editing=null;$('#cxlForm').hidden=true;$('#cxlList').innerHTML='';status('');box.hidden=true;

@@ -88,17 +88,26 @@ const convenios=[{codigo:'saeb',nome:'Governo do Estado da Bahia (SAEB)',uf:'BA'
   assert.ok(doc.querySelector('[data-cxl-new="2"]'),'Robô volta a ficar disponível');
  }
  {
-  // A equipe ApoiarCred continua com o acesso por robô.
+  // A equipe ApoiarCred usa os mesmos robôs; a tela antiga só volta com o banco sem os robôs.
   const calls=[];
   const {doc,run}=load(u=>{
-   if(u.endsWith('/rpc/consigx_logins')){calls.push('logins');return json({});}
+   if(u.endsWith('/rpc/consigx_logins')){calls.push('logins');return json({contratados:3,pode_editar:true,acesso_antigo:false,convenios,logins:[]});}
+  });
+  run(`authenticated=true;session={access_token:'t',expires_at:Date.now()/1000+3600,user:{id:'a',email:'a@exemplo.com'}};refreshSession=async()=>{};currentAccess={role:'admin',active:true,services:[]};`);
+  await run('loadTjbaSettings()');await tick();
+  assert.equal(calls.length,1);
+  assert.equal(doc.querySelector('#consigxLogins').hidden,false,'Equipe vê Meus robôs');
+  assert.equal(doc.querySelector('#tjbaAccessPicker').hidden,true,'Tela antiga escondida');
+  assert.equal(doc.querySelectorAll('[data-cxl-new]').length,3);
+ }
+ {
+  const {doc,run}=load(u=>{
+   if(u.endsWith('/rpc/consigx_logins'))return json({code:'PGRST202',message:'not found'},404);
    if(u.endsWith('/rpc/manage_consigx_access'))return json({shared:{configured:false},robots:[]});
   });
   run(`authenticated=true;session={access_token:'t',expires_at:Date.now()/1000+3600,user:{id:'a',email:'a@exemplo.com'}};refreshSession=async()=>{};currentAccess={role:'admin',active:true,services:[]};`);
   await run('loadTjbaSettings()');await tick();
-  assert.equal(calls.length,0);
-  assert.equal(doc.querySelector('#consigxLogins').hidden,true);
-  assert.equal(doc.querySelector('#tjbaAccessPicker').hidden,false,'Equipe escolhe o robô');
+  assert.equal(doc.querySelector('#consigxLogins').hidden,true,'Banco antigo: tela antiga');
  }
  console.log('consigx logins frontend ok');
 })().catch(e=>{console.error(e);process.exit(1);});
