@@ -39,6 +39,18 @@ const seen=new Set();
   if(after){await page.click(`.module-banks input[value="${after}"]`);await page.waitForTimeout(300);}
   await page.screenshot({path:path.join(out,file+'.png'),fullPage:false});
  }
+ // Pedidos: lista no saldo (Digi+), diálogo do boleto e a tela de Atendimento.
+ if(await page.$('aside nav [data-module="saldo"]')){
+  await page.click('aside nav [data-module="saldo"]');await page.waitForTimeout(900);
+  const list=await page.$('.pedidos-card');
+  if(list){await list.scrollIntoViewIfNeeded();await page.screenshot({path:path.join(out,'pedidos.png'),fullPage:false});}
+  const boleto=await page.$('[data-boleto-pedido]');
+  if(boleto){await boleto.click();await page.waitForTimeout(300);await page.screenshot({path:path.join(out,'boleto-dialog.png')});await page.keyboard.press('Escape');}
+ }
+ if(await page.$('aside nav button[data-page="atendimento"]:not([hidden])')){
+  await page.evaluate(()=>navigate('atendimento'));await page.waitForTimeout(800);
+  await page.screenshot({path:path.join(out,'atendimento.png'),fullPage:true});
+ }
  // Menu de conta aberto (quando existir).
  if(await page.$('#accountMenuButton')){await page.click('#accountMenuButton');await page.waitForTimeout(200);
   await page.screenshot({path:path.join(out,'account-menu.png'),clip:{x:Math.max(0,Number(process.env.W||1440)-540),y:0,width:Math.min(540,Number(process.env.W||1440)),height:260}});await page.keyboard.press('Escape');}

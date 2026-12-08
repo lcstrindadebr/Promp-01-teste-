@@ -298,12 +298,12 @@ Cada fase vai para produção sozinha. Depois de cada uma: `sudo bash /opt/apoia
 |---|---|---|---|
 | **1 · Fundação** ✅ entregue | Catálogo de módulos, provedores, resultados e estados comuns (`upgrade_modulos.sql`); `my_access` com módulos; `modules.js`; menu com o grupo **Módulos**, cada módulo abrindo a consulta só com os bancos dele | Menu mostra só os módulos liberados para cada usuário; todos os testes passam | — |
 | **2 · Consulta de saldo** | `module-page.js` + `mod-saldo.js`; Nova consulta e lotes Digi+ dentro do módulo; visão `resultados` e `painel_resumo` v2 | Uma consulta e um lote Digi+ feitos do começo ao fim pela página nova; capturas aprovadas | 1 |
-| **3 · Master no saldo (manual)** | Pedido Master na página do módulo; tabela `execucoes`; tela **Fila de atendimento** para o atendente lançar o resultado; aviso ao usuário | Um pedido Master feito, atendido e visto na ficha, com seletor "Digi+ / Master" | 2 · pergunta 1 |
+| **3 · Master no saldo (manual)** ✅ entregue (pedido com convênio e parcela; tabela `pedidos`; tela **Atendimento** da equipe ApoiarCred) | Pedido Master na página do módulo; tabela `execucoes`; tela **Fila de atendimento** para o atendente lançar o resultado; aviso ao usuário | Um pedido Master feito, atendido e visto na ficha, com seletor "Digi+ / Master" | 2 · pergunta 1 |
 | **4 · Início novo** | Seções 01–04 da seção 8 | Início sem nenhum número específico de módulo | 2 |
 | **5 · Margem e Saque complementar** | `mod-margem.js`, `mod-saque.js` com Simulador/Tabelas/Histórico; Consulta individual e Campanhas antigas viram redirecionamentos | Nenhuma função fica só na tela antiga | 2 |
 | **6 · CRM** | Clientes com resultados por módulo, Ficha com linha do tempo, origem nas oportunidades, Importações com escolha de módulos | Importar uma base e rodar dois módulos de uma vez | 5 |
 | **7 · Configurações e Administração** | Bancos e acessos por provedor e por promotora; Administração separada | Uma promotora cadastra o próprio acesso ConsigX sem ver o de outra | 1 |
-| **8 · Solicitação de boleto** | `mod-boleto.js`, Digi+ primeiro, depois Master; ação na ficha e na oportunidade | Do saldo encontrado ao boleto emitido sem sair da ficha | 3, 6 · perguntas 2 e 3 |
+| **8 · Solicitação de boleto** · parte 1 ✅ entregue: pedido manual depois do saldo (Digi+ e Master), atendido na mesma tela; falta emitir pela API Digi+ | `mod-boleto.js`, Digi+ primeiro, depois Master; ação na ficha e na oportunidade | Do saldo encontrado ao boleto emitido sem sair da ficha | 3, 6 · perguntas 2 e 3 |
 | **9 · Comercialização** | Marca por promotora, contratação de módulos, cobrança | Uma promotora nova entra sem ajuda manual | perguntas 4, 5 e 7 |
 
 O Master subiu para a fase 3 porque já pode ser feito: a consulta é manual e não depende de integração. A fase 7 pode andar junto com a 4–6, porque mexe em outras partes.

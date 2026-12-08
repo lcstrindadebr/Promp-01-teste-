@@ -23,7 +23,7 @@ function load(){
 const services=[{id:'digimais_saldo_parcela',enabled:true,allow_individual:true,allow_campaign:true},{id:'tjba_margem',enabled:true,allow_individual:true,allow_campaign:true}];
 const saldoResults=[{codigo:'aguardando',rotulo:'Aguardando',curto:'Na fila',estado:'fila',icone:'clock'},{codigo:'concluida',rotulo:'Cliente com saldo',curto:'Cliente',estado:'positivo',icone:'ok'},{codigo:'erro',rotulo:'Erro',curto:'Erro',estado:'atencao',icone:'redo'}];
 const modulos=[
- {id:'saldo',nome:'Consulta de saldo',descricao:'',icone:'wallet',ordem:1,provedores:[{id:'digimais',nome:'Digi+',tipo:'api_robo',servico:'digimais_saldo_parcela',individual:true,lote:true}],resultados:saldoResults},
+ {id:'saldo',nome:'Consulta de saldo',descricao:'',icone:'wallet',ordem:1,provedores:[{id:'digimais',nome:'Digi+',tipo:'api_robo',servico:'digimais_saldo_parcela',individual:true,lote:true},{id:'master',nome:'Master',tipo:'manual',servico:'master_saldo',individual:true,lote:false}],resultados:saldoResults},
  {id:'margem',nome:'Consulta de margem',descricao:'',icone:'gauge',ordem:3,provedores:[{id:'consigx',nome:'ConsigX',tipo:'robo',servico:'tjba_margem',individual:true,lote:true},{id:'amigoz',nome:'Amigoz',tipo:'api',servico:'amigoz',individual:true,lote:true}],resultados:[]},
  {id:'saque',nome:'Saque complementar',descricao:'',icone:'coin',ordem:4,provedores:[{id:'amigoz',nome:'Amigoz',tipo:'api',servico:'amigoz',individual:true,lote:true}],resultados:[]}
 ];
@@ -90,6 +90,17 @@ const visibleProviders=doc=>[...doc.querySelectorAll('#individualChoice input[na
   doc.querySelector('.module-banks input[value="digimais"]').click();await tick(10);
   assert.ok(!home.classList.contains('module-master'));
   assert.equal(doc.querySelector('.master-panel').hidden,true);
+
+  // Master escolhido, ida à margem e volta: continua no saldo, com o Master.
+  doc.querySelector('.module-banks input[value="master"]').click();await tick(10);
+  assert.ok(home.classList.contains('module-master'));
+  items[1].click();await tick(30);
+  const ufBack=doc.querySelector('#moduleUf');ufBack.value='BA';ufBack.dispatchEvent(new w.Event('change',{bubbles:true}));await tick(30);
+  assert.equal(doc.querySelector('#serviceSelect').value,'tjba_margem');
+  items[0].click();await tick(30);
+  assert.ok(home.classList.contains('module-saldo')&&home.classList.contains('module-master'),'Volta ao saldo no Master');
+  assert.ok(items[0].classList.contains('active'),'Saldo marcado no menu');
+  doc.querySelector('.module-banks input[value="digimais"]').click();await tick(10);
 
   // Campanhas dentro do módulo: o caminho mantém o módulo.
   run(`navigate('campaigns')`);await tick(10);
