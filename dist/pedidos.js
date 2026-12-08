@@ -22,7 +22,9 @@
   boleto:{aguardando:['Na fila','neu'],solicitado:['Em atendimento','run'],emitido:['Boleto emitido','ok'],
    recusado:['Recusado pelo banco','err'],erro:['Não foi possível emitir','warn'],vencido:['Vencido','neu']}
  };
- const pill=p=>{const [label,tone]=results[p.modulo]?.[p.status]||[p.status,'neu'];return `<span class="pill ${tone}">${esc(label)}</span>`;};
+ // Boleto emitido no Digi+: o próprio Digi+ envia ao e-mail do contrato do cliente.
+ const state=p=>p.modulo==='boleto'&&p.status==='emitido'&&p.provedor==='digimais'?['Enviado ao e-mail','ok']:results[p.modulo]?.[p.status]||[p.status,'neu'];
+ const pill=p=>{const [label,tone]=state(p);return `<span class="pill ${tone}">${esc(label)}</span>`;};
  const bankName=id=>({digimais:'Digi+',master:'Master'})[id]||id;
  const kind=p=>p.modulo==='boleto'?'Boleto · '+bankName(p.provedor):'Saldo · '+bankName(p.provedor);
  const open=p=>['aguardando','processando','solicitado'].includes(p.status);
@@ -62,10 +64,22 @@
 
  // Saldo Master: "Fatura enquadrada" e "Saldo credor", informados pelo atendente.
  const caixas=r=>typeof r?.fatura_enquadrada==='boolean'?`<span class="cell-sub">Fatura enquadrada: ${r.fatura_enquadrada?'sim':'não'} · Saldo credor: ${r.saldo_credor?'sim':'não'}</span>`:'';
+ const pdfIcon='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 12v6M9.5 15.5 12 18l2.5-2.5"/></svg>';
+ // Entrega do boleto emitido: e-mail do cliente (Digi+), PDFs anexados (Master) ou linha digitável (pedidos antigos).
+ function entrega(p){
+  const r=p.resultado||{},parts=[];
+  if(Array.isArray(r.arquivos)&&r.arquivos.length)parts.push(`<span class="boleto-pdfs">${r.arquivos.map((a,i)=>
+   `<button type="button" class="boleto-pdf" data-boleto-pdf="${esc(p.id)}" data-pdf-index="${i}">${pdfIcon}<span>${esc(a.nome||'boleto.pdf')}</span></button>`).join('')}</span>`);
+  else if(r.linha_digitavel)parts.push(`<code class="boleto-linha">${esc(linhaText(r.linha_digitavel))}</code>`);
+  else parts.push(`<span>Enviado pelo Digi+ para <strong>${esc(r.enviado_para||p.dados?.email||'o e-mail do contrato')}</strong></span>`);
+  const sub=[r.valor!=null?money(r.valor):'',r.vencimento?'vence em '+dateOnly(r.vencimento):''].filter(Boolean).join(' · ');
+  if(sub)parts.push(`<span class="cell-sub">${esc(sub)}</span>`);
+  return parts.join('');
+ }
  function resultCell(p){
   const r=p.resultado||{},parts=[];
   if(p.modulo==='saldo'&&p.status==='concluida')parts.push(`<strong>${money(r.saldo_liquidacao)}</strong><span class="cell-sub">Parcela ${money(r.valor_parcela)}${r.total_parcelas?' · '+esc(r.total_parcelas)+' parcelas':''}</span>${caixas(r)}`);
-  else if(p.modulo==='boleto'&&p.status==='emitido')parts.push(`<code class="boleto-linha">${esc(linhaText(r.linha_digitavel))}</code><span class="cell-sub">${money(r.valor)} · vence em ${esc(dateOnly(r.vencimento))}</span>`);
+  else if(p.modulo==='boleto'&&p.status==='emitido')parts.push(entrega(p));
   else if(open(p))parts.push(`<span class="cell-sub">${p.modulo==='saldo'?'Convênio '+esc(p.convenio||'—')+' · parcela '+money(p.valor_parcela):'Saldo de referência '+money(p.saldo_referencia)}</span>`);
   if(p.resposta)parts.push(`<span class="cell-sub">Atendente: ${esc(p.resposta)}</span>`);
   return parts.join('')||'—';
@@ -98,10 +112,14 @@
  // Situação do boleto no lugar do botão: na fila/em atendimento, emitido (copiar linha) ou o botão de pedir.
  function boletoParts(b,request,primary,more){
   if(b){
-   const [label,tone]=results.boleto[b.status]||[b.status,'neu'];
-   if(b.status==='emitido'){
-    primary.push(`<button type="button" class="primary" data-boleto-copy="${esc(b.id)}" title="${esc(linhaText(b.resultado?.linha_digitavel))}">Copiar linha digitável</button>`);
-    if(b.resultado?.link)more.push(`<a class="button" href="${esc(b.resultado.link)}" target="_blank" rel="noopener noreferrer">Abrir boleto</a>`);
+   const [label,tone]=state(b),r=b.resultado||{};
+   if(b.status==='emitido'&&Array.isArray(r.arquivos)&&r.arquivos.length){
+    primary.push(`<button type="button" class="primary" data-boleto-pdf="${esc(b.id)}" data-pdf-index="0">Baixar boleto (PDF)</button>`);
+    r.arquivos.slice(1).forEach((a,i)=>more.push(`<button type="button" data-boleto-pdf="${esc(b.id)}" data-pdf-index="${i+1}">Baixar ${esc(a.nome||'PDF '+(i+2))}</button>`));
+   }else if(b.status==='emitido'&&r.linha_digitavel){
+    primary.push(`<button type="button" class="primary" data-boleto-copy="${esc(b.id)}" title="${esc(linhaText(r.linha_digitavel))}">Copiar linha digitável</button>`);
+   }else if(b.status==='emitido'){
+    primary.push(`<span class="pill ok action-state" title="${esc('Enviado para '+(r.enviado_para||b.dados?.email||'o e-mail do contrato'))}">Boleto enviado ao e-mail</span>`);
    }else primary.push(`<span class="pill ${tone} action-state">Boleto: ${esc(label)}</span>`);
    if(b.status==='aguardando')more.push(`<button type="button" data-pedido-cancel="${esc(b.id)}">Cancelar pedido de boleto</button>`);
    return;
@@ -139,7 +157,7 @@
    <fieldset class="boleto-bloco boleto-contrato"><legend><span class="boleto-contrato-titulo"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></svg>Dados do contrato Digi+</span><span class="boleto-contrato-selo">Obrigatório no Digi+</span></legend>
     <p class="boleto-aviso">Devem ser iguais aos do contrato no Digi+. Confira no extrato de consignação ou no contracheque do cliente.</p>
     <div class="boleto-grid">
-    ${field('boleto_email','E-mail usado no contrato','required type="email" maxlength="160" autocomplete="off"')}
+    ${field('boleto_email','E-mail usado no contrato','required type="email" maxlength="160" autocomplete="off"','','O Digi+ envia o boleto para este e-mail.')}
     ${field('boleto_valor_parcela','Valor da parcela do cartão (R$)','required inputmode="decimal" placeholder="0,00"',moneyInput(origem.parcela))}
     ${field('boleto_cep','CEP','required inputmode="numeric" maxlength="9" placeholder="00000-000"')}
     ${field('boleto_logradouro','Rua / avenida','required maxlength="160"')}
@@ -158,7 +176,7 @@
     <p class="boleto-aviso">A fatura deste cliente está enquadrada. Ligue para o 0800 Master (<a href="tel:08008810011">0800 88 10011</a>) e informe o número do protocolo.</p>
     ${field('boleto_protocolo','Número do protocolo do 0800 Master','required maxlength="40" autocomplete="off"')}</fieldset>`:''}`;
   dialog.innerHTML=`<form method="dialog" novalidate><h2 id="boletoDialogTitle">Solicitar boleto de quitação · ${esc(bankName(origem.banco))}</h2>
-  <p class="muted">O pedido vai para um atendente, que emite o boleto no ${esc(bankName(origem.banco))} e devolve aqui a linha digitável. Um cliente por vez.</p>
+  <p class="muted">${master?'O pedido vai para um atendente, que emite o boleto no Master e anexa aqui o PDF.':'O pedido vai para um atendente, que emite o boleto no Digi+. O Digi+ envia o boleto para o e-mail do contrato do cliente.'} Um cliente por vez.</p>
   <dl class="boleto-resumo"><div><dt>Cliente</dt><dd>${esc(origem.nome)}</dd></div><div><dt>CPF</dt><dd>${esc(cpfText(origem.cpf))}</dd></div>
   <div><dt>Saldo devedor</dt><dd>${money(origem.saldo)}</dd></div>${origem.parcela!=null?`<div><dt>Parcela</dt><dd>${money(origem.parcela)}</dd></div>`:''}
   ${master&&(enq!=null||origem.saldo_credor!=null)?`<div><dt>Fatura enquadrada</dt><dd>${simNao(enq)}</dd></div><div><dt>Saldo credor</dt><dd>${simNao(origem.saldo_credor)}</dd></div>`:''}</dl>
@@ -215,7 +233,7 @@
    try{
     await rpc('pedido_boleto',{...(origem.consulta?{p_consulta:origem.consulta}:{p_pedido:origem.pedido}),
      p_observacao:dialog.querySelector('textarea').value.trim()||null,p_produto:produto,p_dados:dados});
-    dialog.close();toast('Boleto solicitado. A linha digitável aparece na coluna Ação quando for emitido.');
+    dialog.close();toast(master?'Boleto solicitado. O PDF aparece na coluna Ação quando for emitido.':'Boleto solicitado. O Digi+ envia o boleto para o e-mail do cliente quando for emitido.');
     await loadPedidos(true);
    }catch(error){status.textContent=error.message||'Não foi possível solicitar o boleto.';confirm.disabled=false;}
   };
@@ -239,6 +257,16 @@
    t.disabled=true;
    try{await rpc('pedido_cancelar',{p_id:t.dataset.pedidoCancel});toast('Pedido cancelado.');await loadPedidos(true);}
    catch(error){toast(error.message||'Não foi possível cancelar.');t.disabled=false;}
+  }else if(t.dataset.boletoPdf){
+   const p=pedidos.find(x=>x.id===t.dataset.boletoPdf)||fila.find(x=>x.id===t.dataset.boletoPdf);
+   const a=p?.resultado?.arquivos?.[Number(t.dataset.pdfIndex)||0];if(!a)return;
+   t.disabled=true;
+   try{
+    const url=URL.createObjectURL(await sbDownload('boletos',a.path));
+    const link=Object.assign(document.createElement('a'),{href:url,download:a.nome||'boleto.pdf'});
+    document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+   }catch(error){toast(error.message||'Não foi possível baixar o boleto.');}
+   finally{t.disabled=false;}
   }else if(t.dataset.boletoCopy){
    const p=pedidos.find(x=>x.id===t.dataset.boletoCopy);if(!p?.resultado?.linha_digitavel)return;
    try{await navigator.clipboard.writeText(p.resultado.linha_digitavel);toast('Linha digitável copiada.');}
@@ -297,17 +325,19 @@
   boleto:['emitido','recusado','erro']};
  function waited(v){const m=Math.max(0,Math.round((Date.now()-new Date(v))/60000));return m<60?m+' min':m<1440?Math.floor(m/60)+' h '+(m%60)+' min':Math.floor(m/1440)+' dia(s)';}
  function answerForm(p){
-  const opts=finals[p.modulo].map(c=>`<option value="${c}">${esc(results[p.modulo][c][0])}</option>`).join('');
+  const opts=finals[p.modulo].map(c=>`<option value="${c}">${esc(state({...p,status:c})[0])}</option>`).join('');
+  const valorVenc=`<div class="three"><div><label class="field">Valor do boleto (R$) <small>(opcional)</small><input name="valor" inputmode="decimal" value="${p.saldo_referencia==null?'':esc(Number(p.saldo_referencia).toFixed(2).replace('.',','))}"></label></div>
+    <div><label class="field">Vencimento <small>(opcional)</small><input name="vencimento" type="date"></label></div></div>`;
   const fields=p.modulo==='saldo'
    ?`<div class="three"><div><label class="field">Saldo devedor (R$)<input name="saldo_liquidacao" inputmode="decimal" placeholder="0,00"></label></div>
     <div><label class="field">Valor da parcela (R$)<input name="valor_parcela" inputmode="decimal" value="${p.valor_parcela==null?'':esc(Number(p.valor_parcela).toFixed(2).replace('.',','))}"></label></div>
     <div><label class="field">Total de parcelas<input name="total_parcelas" inputmode="numeric" maxlength="3"></label></div></div>
     ${p.provedor==='master'?`<div class="atendimento-caixas">${[['fatura_enquadrada','Fatura enquadrada'],['saldo_credor','Saldo credor']].map(([k,l])=>
      `<fieldset><legend>${l} <small>(obrigatório com saldo encontrado)</small></legend><label><input type="radio" name="${k}" value="sim"> Sim</label><label><input type="radio" name="${k}" value="nao"> Não</label></fieldset>`).join('')}</div>`:''}`
-   :`<label class="field">Linha digitável<input name="linha_digitavel" inputmode="numeric" maxlength="60" placeholder="00000.00000 00000.000000 00000.000000 0 00000000000000"></label>
-    <div class="three"><div><label class="field">Valor do boleto (R$)<input name="valor" inputmode="decimal" value="${p.saldo_referencia==null?'':esc(Number(p.saldo_referencia).toFixed(2).replace('.',','))}"></label></div>
-    <div><label class="field">Vencimento<input name="vencimento" type="date"></label></div>
-    <div><label class="field">Link do PDF <small>(opcional)</small><input name="link" type="url" placeholder="https://"></label></div></div>`;
+   :p.provedor==='master'
+    ?`<div class="boleto-field"><label class="field" for="pdf-${esc(p.id)}">PDF do boleto <small>(obrigatório para emitido · até 5 arquivos de 10 MB)</small></label>
+     <input id="pdf-${esc(p.id)}" type="file" name="arquivos" accept="application/pdf,.pdf" multiple></div>${valorVenc}`
+    :`<p class="boleto-aviso boleto-entrega">O Digi+ envia o boleto para o e-mail do contrato: <strong>${esc(p.dados?.email||'—')}</strong>. Emita no Digi+ e responda "Enviado ao e-mail".</p>${valorVenc}`;
   return `<form class="atendimento-resposta" data-at-answer="${esc(p.id)}"><label class="field">Resultado<select name="status">${opts}</select></label>${fields}
    <label class="field">Mensagem para quem pediu <small>(opcional)</small><textarea name="resposta" maxlength="1000" rows="2"></textarea></label>
    <div class="actions"><button type="submit" class="primary">Enviar resposta</button><span class="muted" role="status"></span></div></form>`;
@@ -319,7 +349,7 @@
   if(p.provedor==='master')return item('Fatura enquadrada',typeof d.fatura_enquadrada==='boolean'?simNao(d.fatura_enquadrada):'')
    +item('Saldo credor',typeof d.saldo_credor==='boolean'?simNao(d.saldo_credor):'')+item('Protocolo 0800 Master',d.protocolo);
   const end=[d.logradouro,d.numero,d.complemento,d.bairro].filter(Boolean).join(', ')+(d.cidade?' · '+d.cidade+'/'+(d.uf||''):'');
-  return item('Nascimento',d.data_nascimento?dateOnly(d.data_nascimento):'')+item('E-mail do contrato',d.email)
+  return item('Nascimento',d.data_nascimento?dateOnly(d.data_nascimento):'')+item('E-mail do contrato (recebe o boleto)',d.email)
    +item('Endereço do contrato',end.trim())+item('CEP',d.cep?String(d.cep).replace(/^(\d{5})(\d{3})$/,'$1-$2'):'');
  }
  function renderFila(){
@@ -376,13 +406,31 @@
   const resultado={};
   for(const k of ['saldo_liquidacao','valor_parcela','valor'])if(k in data&&num(data[k])!=null&&!Number.isNaN(num(data[k])))resultado[k]=num(data[k]);
   if(data.total_parcelas)resultado.total_parcelas=Number(data.total_parcelas);
-  for(const k of ['linha_digitavel','vencimento','link'])if(data[k])resultado[k]=data[k].trim();
+  if(data.vencimento)resultado.vencimento=data.vencimento.trim();
   for(const k of ['fatura_enquadrada','saldo_credor'])if(data[k])resultado[k]=data[k]==='sim';
   if(f.querySelector('[name="fatura_enquadrada"]')&&data.status==='concluida'&&(!data.fatura_enquadrada||!data.saldo_credor)){
    f.querySelector('[role="status"]').textContent='Marque se a fatura está enquadrada e se há saldo credor.';return;
   }
+  // Master: os PDFs sobem para o Storage, na pasta do pedido, antes da resposta.
+  const input=f.querySelector('input[type="file"][name="arquivos"]'),files=data.status==='emitido'&&input?[...input.files]:[];
+  if(input&&data.status==='emitido'){
+   const problem=!files.length?'Anexe o PDF do boleto.':files.length>5?'Anexe no máximo 5 PDFs.'
+    :files.some(x=>!/\.pdf$/i.test(x.name)&&x.type!=='application/pdf')?'Anexe só arquivos PDF.':files.some(x=>x.size>10485760)?'Cada PDF pode ter até 10 MB.':'';
+   if(problem){status.textContent=problem;input.setAttribute('aria-invalid','true');input.focus();return;}
+   input.removeAttribute('aria-invalid');
+  }
   button.disabled=true;status.textContent='Enviando…';
   try{
+   if(files.length){
+    resultado.arquivos=[];
+    for(const [i,file] of files.entries()){
+     status.textContent=files.length>1?`Enviando PDF ${i+1} de ${files.length}…`:'Enviando PDF…';
+     const path=`${f.dataset.atAnswer}/${crypto.randomUUID()}.pdf`;
+     await sbUpload('boletos',path,file.type?file:new Blob([file],{type:'application/pdf'}));
+     resultado.arquivos.push({path,nome:file.name});
+    }
+    status.textContent='Enviando…';
+   }
    await rpc('atendimento_responder',{p_id:f.dataset.atAnswer,p_status:data.status,p_resultado:resultado,p_resposta:data.resposta?.trim()||null});
    toast('Resposta enviada.');await loadFila();
   }catch(error){status.textContent=error.message||'Não foi possível responder.';button.disabled=false;}

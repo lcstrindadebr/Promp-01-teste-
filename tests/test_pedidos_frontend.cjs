@@ -16,13 +16,16 @@ function load(state){
  const dom=new JSDOM(source.replace(/<script\b[^>]*><\/script>/g,''),{url:'https://painel.test/',runScripts:'outside-only',pretendToBeVisual:true});
  const w=dom.window;
  w.SUPABASE_CONFIG={url:'https://test.supabase.co',key:'sb_publishable_test'};
- w.setInterval=()=>0;w.HTMLElement.prototype.scrollIntoView=function(){};w.confirm=()=>true;
+ w.setInterval=()=>0;w.URL.createObjectURL=()=>'blob:pdf';w.URL.revokeObjectURL=()=>{};
+ w.HTMLAnchorElement.prototype.click=function(){state.saved=this.download;};w.HTMLElement.prototype.scrollIntoView=function(){};w.confirm=()=>true;
  if(!w.crypto?.randomUUID)Object.defineProperty(w,'crypto',{value:require('crypto').webcrypto});
  const proto=w.HTMLDialogElement?.prototype;if(proto&&!proto.showModal){proto.showModal=function(){this.open=true;};proto.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'));};}
  w.matchMedia=w.matchMedia||(()=>({matches:false,addEventListener(){},removeEventListener(){}}));
  Object.defineProperty(w.navigator,'clipboard',{value:{writeText:async t=>{state.copied=t;}}});
  w.fetch=async(u,o={})=>{
-  u=String(u);const body=o.body?JSON.parse(o.body):null;
+  u=String(u);const body=typeof o.body==='string'?JSON.parse(o.body):null;
+  if(u.includes('/storage/v1/object/authenticated/')){(state.downloads=state.downloads||[]).push(u);return {ok:true,status:200,blob:async()=>new w.Blob(['%PDF'],{type:'application/pdf'})};}
+  if(u.includes('/storage/v1/object/')){(state.uploads=state.uploads||[]).push({url:u,type:o.headers['Content-Type'],name:o.body?.name});return json({Key:'ok'});}
   if(u.includes('/rest/v1/pedidos?'))return json(state.pedidos);
   const rpc=u.match(/\/rpc\/([a-z_]+)/)?.[1];
   if(rpc&&state.calls){(state.calls[rpc]=state.calls[rpc]||[]).push(body);}
@@ -50,7 +53,11 @@ const now=new Date().toISOString();
    {id:'m1',modulo:'saldo',provedor:'master',nome:'Ana Souza',cpf:'00000000353',convenio:'Governo da Bahia',valor_parcela:321.5,status:'concluida',
     resultado:{saldo_liquidacao:8000.4,valor_parcela:321.5,total_parcelas:72,fatura_enquadrada:true,saldo_credor:false},resposta:'Saldo confirmado',created_at:now,respondido_em:now},
    {id:'b1',modulo:'boleto',provedor:'digimais',nome:'Maria',cpf:'00000000191',origem_consulta:'job-1',status:'emitido',saldo_referencia:12345.67,
-    resultado:{linha_digitavel:'23793381286000000000300000000400184340000012345',valor:12345.67,vencimento:'2026-12-20',link:'https://banco.test/b.pdf'},created_at:now,respondido_em:now}
+    resultado:{enviado_para:'maria@exemplo.com',valor:12345.67,vencimento:'2026-12-20'},created_at:now,respondido_em:now},
+   {id:'m2',modulo:'saldo',provedor:'master',nome:'Bia Rocha',cpf:'00000000434',convenio:'Prefeitura',valor_parcela:200,status:'concluida',
+    resultado:{saldo_liquidacao:5000,valor_parcela:200,fatura_enquadrada:false,saldo_credor:true},created_at:'2000-01-01T00:00:00Z',respondido_em:now},
+   {id:'b2',modulo:'boleto',provedor:'master',nome:'Bia Rocha',cpf:'00000000434',origem_pedido:'m2',status:'emitido',saldo_referencia:5000,
+    resultado:{arquivos:[{path:'b2/1.pdf',nome:'Boleto Bia.pdf'},{path:'b2/2.pdf',nome:'Fatura Bia.pdf'}]},created_at:now,respondido_em:now}
   ]};
   const {w,doc,run}=load(state);
   login(run,{role:'partner',active:true,services,modulos,tenant:{permissions:['boleto.solicitar','consulta.master.individual','consulta.digimais.individual']}});
@@ -86,18 +93,25 @@ const now=new Date().toISOString();
    {id:'job-3',servico:'digimais_saldo_parcela',nome:'João',cpf:'000.000.003-53',status:'Cliente · saldo indisponível',saldo:0,created_at:'${oldest}',date:'${oldest}'}];render();`);
   await tick(5);
   const rows=[...doc.querySelectorAll('#rows tr')];
-  assert.deepEqual(rows.map(r=>r.querySelector('strong').textContent),['Carlos Lima','Ana Souza','Maria','Pedro','João'],'Ordem de solicitação');
+  assert.deepEqual(rows.map(r=>r.querySelector('strong').textContent),['Carlos Lima','Ana Souza','Maria','Pedro','João','Bia Rocha'],'Ordem de solicitação');
   assert.match(rows[0].textContent,/Master · Prefeitura de Salvador.*Aguardando|Master · Prefeitura de Salvador.*fila/s);
   assert.ok(rows[0].querySelector('.row-action > [data-pedido-cancel="p-new"]'),'Pedido na fila: Cancelar é a ação');
   assert.match(rows[1].textContent,/Saldo confirmado.*R\$\s?8\.000,40.*72 parcelas/s);
   assert.match(rows[1].textContent,/Fatura enquadrada: sim · Saldo credor: não/,'Caixas do saldo Master no resultado');
   const row=id=>doc.querySelector(`#rows [data-actions="${id}"]`)?.closest('tr')||[...doc.querySelectorAll('#rows tr')].find(r=>r.innerHTML.includes(id));
-  // Boleto emitido: a ação da linha é copiar a linha digitável; o PDF fica em "Mais".
+  // Boleto Digi+ emitido: o Digi+ envia ao e-mail do contrato; nada de linha digitável.
   const emitted=row('job-1');
   assert.equal(emitted.querySelector('[data-boleto-consulta]'),null,'Boleto já emitido: sem novo pedido');
-  emitted.querySelector('.row-action > [data-boleto-copy]').click();await tick(5);
-  assert.equal(state.copied,'23793381286000000000300000000400184340000012345');
-  assert.equal(emitted.querySelector('.row-actions a.button').getAttribute('href'),'https://banco.test/b.pdf');
+  assert.equal(emitted.querySelector('[data-boleto-copy]'),null,'Digi+: sem linha digitável');
+  const sent=emitted.querySelector('.row-action > .pill');
+  assert.equal(sent.textContent,'Boleto enviado ao e-mail');
+  assert.equal(sent.title,'Enviado para maria@exemplo.com');
+  // Boleto Master emitido: baixar o PDF anexado pelo atendente (o segundo fica em "Mais").
+  const bia=rows.at(-1);
+  bia.querySelector('.row-action > [data-boleto-pdf="b2"]').click();await tick(10);
+  assert.deepEqual(state.downloads,['https://test.supabase.co/storage/v1/object/authenticated/boletos/b2/1.pdf']);
+  assert.equal(state.saved,'Boleto Bia.pdf');
+  assert.match(bia.querySelector('.row-actions [data-pdf-index="1"]').textContent,/Fatura Bia\.pdf/);
   // Saldo encontrado: "Solicitar boleto" é a ação principal, no lugar do menu.
   assert.ok(row('job-2').querySelector('.row-action > [data-boleto-consulta="job-2"]'),'Saldo encontrado: pode pedir boleto');
   assert.equal(row('job-3').querySelector('[data-boleto-consulta]'),null,'Sem saldo: sem boleto');
@@ -163,18 +177,20 @@ const now=new Date().toISOString();
   const state={calls:{},pedidos:[],fila:[
    {id:'a1',modulo:'saldo',provedor:'master',nome:'Ana',cpf:'00000000353',convenio:'Governo da Bahia',valor_parcela:321.5,status:'aguardando',empresa:'Promotora X',solicitante:'Carla',observacao:'Urgente',created_at:now,resultado:{}},
    {id:'a2',modulo:'boleto',provedor:'digimais',nome:'Maria',cpf:'00000000191',saldo_referencia:12345.67,status:'aguardando',empresa:'Promotora Y',solicitante:'Rui',created_at:now,resultado:{},
-    produto:'cartao_consignado',valor_parcela:350.9,dados:{data_nascimento:'1970-05-10',email:'maria@exemplo.com',cep:'40000000',logradouro:'Rua A',numero:'10',bairro:'Centro',cidade:'Salvador',uf:'BA'}}
+    produto:'cartao_consignado',valor_parcela:350.9,dados:{data_nascimento:'1970-05-10',email:'maria@exemplo.com',cep:'40000000',logradouro:'Rua A',numero:'10',bairro:'Centro',cidade:'Salvador',uf:'BA'}},
+   {id:'a3',modulo:'boleto',provedor:'master',nome:'Bia',cpf:'00000000434',saldo_referencia:5000,status:'solicitado',empresa:'Promotora Y',solicitante:'Rui',created_at:now,resultado:{},
+    produto:'cartao_beneficio',dados:{fatura_enquadrada:false,saldo_credor:true}}
   ]};
   const {w,doc,run}=load(state);
   login(run,{role:'admin',active:true,services,modulos});await tick(20);
   const nav=doc.querySelector('aside nav button[data-page="atendimento"]');
   assert.equal(nav.hidden,false,'Equipe vê o Atendimento');
-  assert.equal(nav.querySelector('.nav-badge').textContent,'2','Contador de pedidos esperando');
+  assert.equal(nav.querySelector('.nav-badge').textContent,'3','Contador de pedidos esperando');
   nav.click();await tick(20);
   assert.equal(doc.querySelector('#atendimento').classList.contains('hide'),false);
   assert.equal(doc.querySelector('#home').classList.contains('hide'),true);
   let items=[...doc.querySelectorAll('.atendimento-item')];
-  assert.equal(items.length,2);
+  assert.equal(items.length,3);
   assert.match(items[0].textContent,/Saldo · Master.*Ana.*Promotora X.*Carla.*Governo da Bahia.*Urgente/s);
   assert.match(items[1].textContent,/Parcela do cartão.*R\$\s?350,90.*Produto.*Cartão consignado.*Nascimento.*10\/05\/1970.*maria@exemplo\.com.*Rua A, 10, Centro · Salvador\/BA.*40000-000/s,'Dados do boleto para o atendente');
   // Saldo Master: "Fatura enquadrada" e "Saldo credor" obrigatórios com saldo encontrado.
@@ -193,12 +209,32 @@ const now=new Date().toISOString();
   const answer=doc.querySelector('form[data-at-answer="a2"]');
   assert.ok(answer,'Pedido assumido: formulário de resposta');
   assert.equal(answer.querySelector('[name="valor"]').value,'12345,67','Valor vem do saldo da consulta');
-  answer.querySelector('[name="linha_digitavel"]').value='23793.38128 60000.000003 00000.000400 1 84340000012345';
+  assert.equal(answer.querySelector('[name="linha_digitavel"]'),null,'Digi+: sem linha digitável');
+  assert.match(answer.querySelector('.boleto-entrega').textContent,/e-mail do contrato: maria@exemplo\.com/);
+  assert.equal(answer.querySelector('[name="status"] option').textContent,'Enviado ao e-mail');
   answer.querySelector('[name="vencimento"]').value='2026-12-20';
   answer.querySelector('[name="resposta"]').value='Boleto enviado';
   answer.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await tick(20);
   assert.deepEqual(state.calls.atendimento_responder[0],{p_id:'a2',p_status:'emitido',
-   p_resultado:{valor:12345.67,linha_digitavel:'23793.38128 60000.000003 00000.000400 1 84340000012345',vencimento:'2026-12-20'},p_resposta:'Boleto enviado'});
+   p_resultado:{valor:12345.67,vencimento:'2026-12-20'},p_resposta:'Boleto enviado'});
+  // Boleto Master: anexar o PDF é obrigatório; ele sobe para o Storage antes da resposta.
+  const pdf=doc.querySelector('form[data-at-answer="a3"]');
+  pdf.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await tick(10);
+  assert.equal(pdf.querySelector('[role="status"]').textContent,'Anexe o PDF do boleto.');
+  assert.equal(state.calls.atendimento_responder.length,1,'Sem PDF, não envia');
+  const input=pdf.querySelector('input[type="file"][name="arquivos"]');
+  Object.defineProperty(input,'files',{value:[new w.File(['x'],'foto.png',{type:'image/png'})],configurable:true});
+  pdf.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await tick(10);
+  assert.equal(pdf.querySelector('[role="status"]').textContent,'Anexe só arquivos PDF.');
+  Object.defineProperty(input,'files',{value:[new w.File(['%PDF'],'Boleto Bia.pdf',{type:'application/pdf'})],configurable:true});
+  pdf.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await tick(30);
+  assert.equal(state.uploads.length,1);
+  assert.match(state.uploads[0].url,/\/storage\/v1\/object\/boletos\/a3\/[0-9a-f-]{36}\.pdf$/);
+  assert.equal(state.uploads[0].type,'application/pdf');
+  const sentPdf=state.calls.atendimento_responder[1];
+  assert.equal(sentPdf.p_resultado.arquivos[0].path,state.uploads[0].url.split('/boletos/')[1]);
+  assert.deepEqual({...sentPdf,p_resultado:{...sentPdf.p_resultado,arquivos:sentPdf.p_resultado.arquivos.map(a=>a.nome)}},
+   {p_id:'a3',p_status:'emitido',p_resultado:{valor:5000,arquivos:['Boleto Bia.pdf']},p_resposta:null});
   assert.equal(doc.querySelectorAll('.atendimento-item').length,0,'Respondidos saem da fila');
   assert.equal(doc.querySelector('#pageBreadcrumb').textContent,'Atendimento');
  }

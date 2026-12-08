@@ -56,6 +56,16 @@ async function sbRequest(path,options={}){
  if(!authenticated)throw Error('Entre na sua conta.');await refreshSession();
  try{return await raw(path,{...options,headers:{...options.headers,Authorization:'Bearer '+session.access_token}})}catch(e){if(e.status===401)showLogin('Sessão expirada. Entre novamente.');throw e}
 }
+// Supabase Storage: envio e download de arquivos privados com a sessão do usuário.
+async function sbUpload(bucket,path,file){
+ return sbRequest('/storage/v1/object/'+bucket+'/'+path,{method:'POST',body:file,headers:{'Content-Type':file.type||'application/octet-stream','x-upsert':'false'}});
+}
+async function sbDownload(bucket,path){
+ if(!authenticated)throw Error('Entre na sua conta.');await refreshSession();
+ const res=await fetch(sb.url+'/storage/v1/object/authenticated/'+bucket+'/'+path,{headers:{apikey:sb.key,Authorization:'Bearer '+session.access_token},cache:'no-store'});
+ if(!res.ok)throw Object.assign(Error(res.status===404||res.status===400?'Arquivo não encontrado.':'Não foi possível baixar o arquivo.'),{status:res.status});
+ return res.blob();
+}
 async function fetchAll(path){
  const rows=[];for(let offset=0;;offset+=1000){const page=await sbRequest(path+'&limit=1000&offset='+offset);rows.push(...page);if(page.length<1000)break;}
  return [...new Map(rows.map(row=>[row.id,row])).values()];

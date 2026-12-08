@@ -72,9 +72,10 @@ Isso muda três coisas:
 - **Antes do boleto Master, no resultado do saldo:** quem informa o saldo Master no Atendimento marca duas caixas: **Fatura enquadrada** (sim/não) e **Saldo credor** (sim/não). As duas aparecem no resultado do saldo e no pedido de boleto.
 - **Resultados:** Solicitado · Emitido · Recusado · Vencido · Erro.
 - **Números do módulo:** boletos emitidos · aguardando emissão · recusados · valor total emitido.
-- **Ações:** baixar o PDF · copiar a linha digitável · reenviar · mover a oportunidade para "Boleto emitido".
+- **Ações:** Digi+: o boleto vai sempre para o e-mail do contrato do cliente · Master: baixar o PDF anexado pelo atendente · mover a oportunidade para "Boleto emitido".
 - **Pendente:** o formato da resposta e o tempo de emissão (perguntas 2 e 3).
-- **Entregue (08/12):** pedido de boleto um cliente por vez (pergunta 3 respondida: sem lote), com a escolha do produto (cartão consignado ou cartão benefício) nos dois bancos; os campos do Digi+ com o bloco "Dados do contrato Digi+"; o Master com nome, CPF e convênio e o protocolo do 0800 obrigatório quando a fatura está enquadrada; as caixas "Fatura enquadrada" e "Saldo credor" obrigatórias na resposta do saldo Master no Atendimento, que aparecem no resultado e no pedido. O banco confere todos os campos (`supabase/upgrade_boleto_campos.sql`). Falta a pergunta 2 (o que volta do banco) para baixar o PDF e para os números do módulo.
+- **Entregue (08/12):** pedido de boleto um cliente por vez (pergunta 3 respondida: sem lote), com a escolha do produto (cartão consignado ou cartão benefício) nos dois bancos; os campos do Digi+ com o bloco "Dados do contrato Digi+"; o Master com nome, CPF e convênio e o protocolo do 0800 obrigatório quando a fatura está enquadrada; as caixas "Fatura enquadrada" e "Saldo credor" obrigatórias na resposta do saldo Master no Atendimento, que aparecem no resultado e no pedido. O banco confere todos os campos (`supabase/upgrade_boleto_campos.sql`). Falta definir os números do módulo.
+- **Entregue (08/12, entrega):** pergunta 2 respondida. No Digi+, o próprio Digi+ envia o boleto ao e-mail do contrato; o atendente só responde "Enviado ao e-mail" (valor e vencimento opcionais) e a linha mostra para qual e-mail foi. No Master, o atendente anexa o PDF (1 a 5 arquivos de até 10 MB) no lugar da linha digitável; os arquivos ficam no bucket privado `boletos` do Supabase Storage e quem pediu baixa pelo botão "Baixar boleto (PDF)" (`supabase/upgrade_boleto_entrega.sql`).
 
 ### 3.3 Consulta de margem
 - **Entrada:** CPF e convênio.
@@ -336,7 +337,7 @@ A lista detalhada do que falta, em ordem, está na seção 16.
 | # | Pergunta | Trava |
 |---|---|---|
 | 1 | ~~Master: robô ou API?~~ Respondida: **manual**, por atendente. Falta: quem atende (equipe ApoiarCred ou cada promotora) e em quanto tempo | Fase 3 |
-| 2 | Boleto: o que volta (PDF, linha digitável, valor, validade)? Na hora ou depois? | Fase 8 |
+| 2 | Boleto: o que volta (PDF, linha digitável, valor, validade)? Na hora ou depois? **Respondida (08/12):** Digi+ envia ao e-mail do cliente; Master, PDF anexado. | Fase 8 |
 | 3 | Boleto em lote ou só um cliente por vez? **Respondida (08/12): um cliente por vez.** | Fase 8 |
 | 4 | Marca: as promotoras usam ApoiarCred ou a própria? | Fase 9 |
 | 5 | A promotora contrata módulos sozinha pelo sistema, ou sempre via ApoiarCred? | Fase 9 |
