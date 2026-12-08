@@ -16,7 +16,7 @@ const json=body=>({ok:true,status:200,json:async()=>body,text:async()=>JSON.stri
  w.matchMedia=w.matchMedia||(()=>({matches:false,addEventListener(){},removeEventListener(){}}));
  const calls=[];let state={saque:false,amigoz:null,simuladores:[
   {codigo:'amigoz',nome:'Amigoz',banco:'Amigoz',tipo:'amigoz',ativo:true,liberado:false,pendencia:'A API Amigoz não está configurada nesta promotora.'},
-  {codigo:'aki_siape',nome:'AKI Capital · SIAPE',banco:'AKI Capital',tipo:'coeficiente',ativo:true,liberado:false,pendencia:null}]};
+  {codigo:'aki_siape',nome:'AKI Capital · SIAPE',banco:'AKI Capital',tipo:'coeficiente',ativo:false,liberado:false,pendencia:'Simulador desativado pela ApoiarCred.'}]};
  const partner={user_id:'u2',tenant_id:'t2',name:'Promotora',email:'p@exemplo.com',active:true,allow_integrations:false,allow_amigoz:false,shared_quota:true,shared_daily_limit:100,
   access:{services:[],shared_quota:true,daily_limit:100,remaining:100}};
  w.fetch=async(u,o)=>{u=String(u);const b=o?.body?JSON.parse(o.body):null;
@@ -39,9 +39,10 @@ const json=body=>({ok:true,status:200,json:async()=>body,text:async()=>JSON.stri
  assert.deepEqual(calls.find(c=>c[0]==='modulos')[1],{p_tenant:'t2'});
  assert.equal(doc.querySelector('#pmBody').hidden,false);
  const boxes=()=>[...doc.querySelectorAll('[data-pm-sim]')];
- assert.deepEqual(boxes().map(b=>[b.value,b.checked,b.disabled]),[['amigoz',false,true],['aki_siape',false,true]],'Bancos desligados sem o módulo');
+ assert.deepEqual(boxes().map(b=>[b.value,b.checked,b.disabled]),[['amigoz',false,true]],'Só os bancos ativos, desligados sem o módulo');
  assert.match(doc.querySelector('#pmSims').textContent,/Amigoz.*API.*A API Amigoz não está configurada/s);
- assert.match(doc.querySelector('#pmSims').textContent,/AKI Capital · SIAPE.*Simulador por tabela, sem API.*pronto/s);
+ assert.match(doc.querySelector('#pmSims').textContent,/AKI Capital.*Consulta pela API.*ainda não tem a API/s,'AKI como API ainda indisponível, não simulador');
+ assert.equal(doc.querySelector('.partner-module-pending input').disabled,true);
 
  // Liga o módulo sem banco: recusa no painel.
  const saque=doc.querySelector('#pmSaque');saque.checked=true;saque.dispatchEvent(new w.Event('change'));
@@ -55,7 +56,7 @@ const json=body=>({ok:true,status:200,json:async()=>body,text:async()=>JSON.stri
  assert.doesNotMatch(doc.querySelector('#pmSims').textContent,/não está configurada/);
  boxes().forEach(b=>{b.checked=true;});
  doc.querySelector('#partnerForm').dispatchEvent(new w.Event('submit',{cancelable:true}));await tick(20);
- assert.deepEqual(calls[0],['modulos',{p_tenant:'t2',p_input:{saque:true,simuladores:['amigoz','aki_siape'],amigoz_credencial:'apoiarcred'}}]);
+ assert.deepEqual(calls[0],['modulos',{p_tenant:'t2',p_input:{saque:true,simuladores:['amigoz'],amigoz_credencial:'apoiarcred'}}]);
  assert.equal(calls[1][0],'parceiros','Depois o parceiro');
  assert.equal(doc.querySelector('#pmBody').hidden,true,'Formulário limpo ao terminar');
  console.log('promotora modulos frontend ok');

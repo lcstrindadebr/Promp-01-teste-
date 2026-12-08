@@ -9,7 +9,7 @@ dashboardSection.id='dashboard';dashboardSection.className='hide';dashboardSecti
 // Swiss design (docs/diretrizes/estilo-visual.md): a página se lê na ordem
 // onde estou → 01 o que exige ação → 02 a carteira (CRM) → 03 o que está andando → 04 o desempenho (gráficos).
 dashboardSection.innerHTML=`<header class="dashboard-header page-head"><div><h1 id="dashboardTitle">Início</h1><p id="dashboardDate"></p></div>
-<div class="dashboard-actions page-actions"><button type="button" data-dashboard-go="clients">Importar clientes</button><button type="button" data-dashboard-go="campaign">Nova campanha</button><button type="button" class="primary" data-dashboard-go="individual">Nova consulta individual</button></div></header>
+<div class="dashboard-actions page-actions"><button type="button" data-dashboard-go="clients">Importar clientes</button><button type="button" data-dashboard-go="campaign">Nova consulta em lote</button><button type="button" class="primary" data-dashboard-go="individual">Nova consulta individual</button></div></header>
 <div id="dashboardQuota" class="dashboard-quota" hidden></div>
 <section class="sw-sec" id="dashAttentionPanel" data-dashboard-tile="attention" aria-labelledby="dashAttentionTitle">
  <div class="sw-sec-head"><span class="sw-idx">01</span><h2 id="dashAttentionTitle">Exige sua atenção</h2><p><b id="dashAttention">0</b> no total · resolva isto primeiro</p></div>
@@ -103,7 +103,7 @@ function renderDashboard(){
  $('#dashReviewCard').dataset.empty=String(!k.review);$('#dashErrorsCard').dataset.empty=String(!k.errors);
  // 03: a campanha da vez em destaque e as próximas ao lado.
  const fmt=n=>dashboardNumber.format(n),[first,...next]=s.active;
- if(!first)$('#dashCampaignList').innerHTML='<div class="sw-empty"><b>Nenhuma campanha consultando agora</b>Use "Nova campanha" para enviar uma lista.</div>';
+ if(!first)$('#dashCampaignList').innerHTML='<div class="sw-empty"><b>Nenhuma campanha consultando agora</b>Use "Nova consulta em lote" para enviar uma lista.</div>';
  else{
   const {c,n}=first,done=n.total-n.pending,pct=n.total?Math.round(done/n.total*100):0;
   $('#dashCampaignList').innerHTML=`<div class="sw-run"><div class="sw-card sw-run-main">

@@ -1,6 +1,8 @@
 -- Tabelas por banco e convênio: tabelas próprias do convênio substituem as gerais, importação em lote,
 -- exclusão, validação, só a equipe altera; convênios conhecidos do cliente para liberar a simulação.
 begin;
+-- O simulador por tabela continua existindo; a AKI foi desligada em produção (agora é consulta por API).
+update public.simuladores set ativo=true where codigo='aki_siape';
 create temporary table tc as select gen_random_uuid() owner,gen_random_uuid() adm,gen_random_uuid() other;
 grant select on tc to authenticated;
 insert into auth.users(id,aud,role,email) select x,'authenticated','authenticated',x::text||'@tc.invalid' from tc,unnest(array[owner,adm,other]) x;

@@ -241,15 +241,15 @@ const crmPlannedServices = {
   digimais_saldo:'Saldo e parcela · Digi+'
 };
 
-async function crmOpenClientImport(amigozCampaign=false) {
+async function crmOpenClientImport(amigozCampaign=false, onlyService=null) {
   const epoch = authEpoch;
-  const {dialog, form} = crmDialog(amigozCampaign?'Nova campanha Amigoz':'Importar base de clientes');
+  const {dialog, form} = crmDialog(amigozCampaign?(onlyService==='amigoz_saque'?'Nova consulta em lote · Saque complementar (Amigoz)':onlyService==='amigoz_margem'?'Nova consulta em lote · Margem (Amigoz)':'Nova consulta em lote · Amigoz'):'Importar base de clientes');
   dialog.classList.add('crm-import-dialog');
   const heading = dialog.querySelector('h2');
   heading.id = 'crmImportTitle';
   dialog.setAttribute('aria-labelledby', heading.id);
   form.innerHTML = `
-    ${amigozCampaign?'<label>Nome da campanha<input name="nomeCampanha" required maxlength="160"></label>':''}
+    ${amigozCampaign?'<label>Nome do lote<input name="nomeCampanha" required maxlength="160"></label>':''}
     <p class="crm-import-intro">Escolha o convênio e marque as consultas para iniciar automaticamente após importar. Sem opções marcadas, a planilha atualiza o cadastro sem iniciar consultas.</p>
     <ol class="crm-import-steps" aria-label="Etapas da importação">
       <li>Estado</li><li>Convênio</li><li>Consultas e planilha</li>
@@ -313,7 +313,7 @@ async function crmOpenClientImport(amigozCampaign=false) {
   status.textContent = 'Carregando convênios cadastrados…';
   try {
     catalog = await crmGetImportCatalog();
-    if(amigozCampaign)catalog=catalog.map(row=>({...row,servicos:row.servicos.filter(service=>['amigoz_margem','amigoz_saque'].includes(service))})).filter(row=>row.servicos.length);
+    if(amigozCampaign)catalog=catalog.map(row=>({...row,servicos:row.servicos.filter(service=>(onlyService?[onlyService]:['amigoz_margem','amigoz_saque']).includes(service))})).filter(row=>row.servicos.length);
     if (!dialog.open || authEpoch !== epoch) return;
     const states = [...new Set(catalog.map(row => row.uf))];
     states.sort((a,b) => (crmStates[a] || a).localeCompare(crmStates[b] || b,'pt-BR'));
@@ -358,7 +358,7 @@ async function crmOpenClientImport(amigozCampaign=false) {
     file.closest('.crm-import-file').hidden = !selectedAgreement();
     const selected = [...serviceList.querySelectorAll('input:checked')].map(input => input.value);
     submit.disabled = saving || file.disabled || !rows.length;
-    submit.textContent = previewFingerprint ? (amigozCampaign?'Criar campanha':'Confirmar importação') : 'Conferir importação';
+    submit.textContent = previewFingerprint ? (amigozCampaign?'Criar lote':'Confirmar importação') : 'Conferir importação';
     const step = !uf.value ? 0 : !convenio.value.trim() ? 1 : 2;
     steps.forEach((item,index)=>{
       if(index===step) item.setAttribute('aria-current','step');
@@ -394,6 +394,8 @@ async function crmOpenClientImport(amigozCampaign=false) {
       const rule = service === 'consigx_margem' ? accessRule('tjba_margem') : accessRule('digimais_saldo_parcela');
       const allowed = currentAccess?.role === 'admin' || (service.startsWith('amigoz_') ? amigozCanConsult() : rule?.enabled && rule?.allow_campaign);
       checkbox.disabled = !allowed;
+      // Lote aberto dentro de um módulo: a única consulta já vem marcada.
+      if (onlyService && allowed) checkbox.checked = true;
       if (checkbox.disabled) label.title = 'Sem permissão para consultar em lote.';
       checkbox.onchange = ()=>{previewFingerprint=null;previewPanel.replaceChildren();showErrors([]);refresh();};
       label.append(checkbox, crmPlannedServices[service] || service);
@@ -468,7 +470,7 @@ async function crmOpenClientImport(amigozCampaign=false) {
             status.textContent='Etapa 3 de 4 · '+done.toLocaleString('pt-BR')+' de '+total.toLocaleString('pt-BR')+' registros confirmados. Mantenha esta janela aberta.';
           });
       if (authEpoch !== epoch) return;
-      if(amigozCampaign){dialog.close();toast('Campanha Amigoz criada · '+result.consultas+' leads na fila.');refreshAmigozCampaignList();return;}
+      if(amigozCampaign){dialog.close();toast('Lote Amigoz criado · '+result.consultas+' consultas na fila.');refreshAmigozCampaignList();return;}
       importProgress(3);
       status.textContent='Etapa 4 de 4 · Atualizando a lista de clientes…';
       closeCrmHistory();

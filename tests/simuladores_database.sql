@@ -1,6 +1,8 @@
 -- Simuladores por convênio: SIAPE no catálogo, regra de liberação, cálculo por coeficiente igual à
 -- calculadora da AKI Capital, administração só pela equipe e Amigoz bloqueado fora dos seus convênios.
 begin;
+-- O simulador por tabela continua existindo; a AKI foi desligada em produção (agora é consulta por API).
+update public.simuladores set ativo=true where codigo='aki_siape';
 create temporary table sm as select gen_random_uuid() owner,gen_random_uuid() adm,gen_random_uuid() other,
  gen_random_uuid() lot,gen_random_uuid() job,gen_random_uuid() other_lot,gen_random_uuid() other_job;
 grant select on sm to authenticated;

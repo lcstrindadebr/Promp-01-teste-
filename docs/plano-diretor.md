@@ -1,5 +1,6 @@
 # ApoiarCred — Plano diretor v2: plataforma modular
 
+Versão 2.3 · 08/12/2026 (consulta em lote por módulo, lote do Master com 100 por lote e por dia, AKI Capital como API ainda indisponível, endereço por página; seções 16.1 e 16.7).
 Versão 2.2 · 08/12/2026 (campos do pedido de boleto Digi+ e Master, seção 3.2; estudo do boleto automático, seção 16.5).
 Versão 2.1 · 08/12/2026 (revisão: liberação por promotora, navegação e o que falta — seção 16).
 Versão 2.0 · 08/12/2026. Substitui o plano de CRM de novembro, que foi guardado em
@@ -361,7 +362,7 @@ Ordem combinada: primeiro a **ficha do cliente e a liberação por promotora**, 
 - O item **Saque complementar** aparece no menu só se o módulo estiver liberado para a promotora **e** para o usuário (`tenant_grants` → papéis → exceções).
 - Dentro do módulo, cada banco aparece só se estiver liberado para a promotora:
   - **Amigoz (API):** liberado e com credenciais da API cadastradas **naquela promotora** e com o último teste de conexão aprovado. Hoje a credencial é uma só para o sistema inteiro; passa a ser por promotora (cofre, seção 11.1 `provedor_acessos`).
-  - **AKI Capital (simulador por tabela):** liberado na promotora e com tabelas cadastradas. Não tem API: não pede credencial, não aparece em Integrações e é identificado na tela como "Simulador".
+  - **AKI Capital (API):** não é simulador. É a consulta pela API da AKI Capital, que a ApoiarCred ainda não tem. Até lá aparece no módulo como "Consulta pela API · API ainda não configurada", sem poder ser escolhida, e o simulador por tabela da AKI fica desligado. Quando a API existir, segue a mesma regra do Amigoz (liberada e com credencial testada na promotora).
 - Sem nenhum banco pronto, o módulo mostra o que falta ("Cadastre a API Amigoz em Configurações › Bancos e acessos") em vez de botões que falham.
 - O banco recusa no servidor simulação e consulta de provedor não liberado para a promotora (não basta esconder o botão).
 
@@ -378,6 +379,7 @@ Ordem combinada: primeiro a **ficha do cliente e a liberação por promotora**, 
 - Tela: **Administração › Promotoras › [promotora] › Módulos**, com bancos, estados e convênios marcados.
 
 **d) Navegação entre páginas**
+- Pedido da operação (08/12): cada página com o seu endereço na barra do navegador, em vez de um endereço único para o sistema inteiro; recarregar continua na mesma página, sem pedir login de novo (com "Manter conectado").
 - Problema de hoje: o painel não tem endereço por página. A função `navigate` é embrulhada por 12 arquivos e não grava histórico, então o botão Voltar do navegador sai do painel ou leva à página errada, recarregar volta ao Início, e algumas trocas de página "voltam sozinhas" para a anterior.
 - Solução: um roteador único (`dist/router.js`).
   - Cada página tem endereço: `#/inicio`, `#/clientes`, `#/clientes/<id>` (ficha), `#/oportunidades`, `#/modulos/saldo`, `#/modulos/saldo/lotes/<id>`, `#/modulos/margem`, `#/modulos/saque`, `#/configuracoes/<aba>`, `#/atendimento`, `#/administracao`.
@@ -388,6 +390,18 @@ Ordem combinada: primeiro a **ficha do cliente e a liberação por promotora**, 
 - Teste: um roteiro em jsdom e um em Playwright que navega por todas as páginas, usa Voltar/Avançar e recarrega, conferindo a página certa a cada passo.
 
 **Pronto quando:** uma promotora sem Saque complementar não vê o módulo nem os botões de simular; com Amigoz liberado mas sem API configurada, vê o aviso de configuração e nenhum botão de simular Amigoz; a margem mostra só os estados e convênios liberados; Voltar/Avançar/recarregar funcionam em todas as páginas.
+
+### 16.7 Consulta em lote por módulo (pedido de 08/12)
+- "Campanhas" passa a se chamar **Consulta em lote** e fica dentro de cada módulo: o módulo lista e cria só os lotes dele.
+  - **Consulta de saldo:** lote **Digi+** (automático) ou **Master** (atendente).
+  - **Consulta de margem:** lote ConsigX ou Amigoz (margem).
+  - **Saque complementar:** lote Amigoz (saque).
+- **Lote do Master:** planilha com nome, CPF, convênio e valor da parcela (telefone opcional). Cada cliente vira um pedido ao atendente.
+  - Até **100 clientes por lote** e **100 pedidos ao Master por dia** na promotora, somando lote e individual (horário de Brasília).
+  - O banco recusa acima do limite (`pedido_lote_master`), com a linha do problema; o painel confere antes de enviar.
+  - O lote tem tela própria: andamento, resultado de cada cliente (saldo encontrado, sem saldo, não foi possível consultar) e exportação.
+  - Os pedidos do lote não entram na lista da consulta individual.
+- Vindo do Início (sem módulo escolhido), a lista mostra todos os lotes.
 
 ### 16.2 Fase 2 · Página de módulo
 - Modelo único da seção 7 para saldo, margem e saque: seletor de banco, 01 atenção, 02 números do módulo, 03 lotes, 04 resultados.

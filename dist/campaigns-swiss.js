@@ -21,7 +21,7 @@
   const head=document.createElement('header');head.className='page-head campaigns-head';
   const left=document.createElement('div'),actions=document.createElement('div');actions.className='page-actions';
   h1.before(head);left.append(h1);if(intro)left.append(intro);head.append(left,actions);
-  const refresh=$('#refreshCampaigns'),create=[...page.querySelectorAll('button.primary')].find(b=>b.textContent.trim()==='Nova campanha');
+  const refresh=$('#refreshCampaigns'),create=[...page.querySelectorAll('button.primary')].find(b=>b.dataset.newLote!==undefined);
   const choices=create?.nextElementSibling?.classList.contains('actions')?create.nextElementSibling:null;
   if(refresh)actions.append(refresh);
   if(create)actions.append(create);
@@ -31,7 +31,7 @@
 
  // 01 · Todas as campanhas (com o formulário de nova campanha quando aberto).
  const grid=page.querySelector(':scope > .campaign-grid');
- wrap(section('01','Todas as campanhas','Na ordem da fila. Abra uma para ver os detalhes.','swCampaignList'),[grid]);
+ wrap(section('01','Lotes','Na ordem da fila. Abra um para ver os detalhes.','swCampaignList'),[grid]);
  grid?.querySelector('#campaignList')?.closest('.card')?.classList.add('campaign-list-card');
 
  // Campanha aberta: 02 andamento, 03 resultados, 04 clientes.
@@ -39,11 +39,11 @@
  if(detail){
   const kids=[...detail.children];
   const pick=test=>kids.filter(test);
-  wrap(section('02','Campanha aberta','Andamento, pausa e previsão de término.','swCampaignOpen'),
+  wrap(section('02','Lote aberto','Andamento, pausa e previsão de término.','swCampaignOpen'),
    pick(el=>el.classList.contains('heading')||el.classList.contains('campaign-progress-block')));
   wrap(section('03','Resultados','Clique em um número para filtrar os clientes abaixo.','swCampaignResults'),
    pick(el=>el.id==='campaignGroups'||el.id==='campaignReport'||(el.tagName==='P'&&el.classList.contains('muted'))));
-  wrap(section('04','Clientes da campanha','Na ordem da lista, com o resultado de cada um.','swCampaignClients'),
+  wrap(section('04','Clientes do lote','Na ordem da lista, com o resultado de cada um.','swCampaignClients'),
    pick(el=>(el.classList.contains('actions')&&!el.closest('.heading'))||el.classList.contains('tablecard')));
  }
 })();

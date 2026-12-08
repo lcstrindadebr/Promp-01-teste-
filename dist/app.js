@@ -140,7 +140,7 @@ function computeCampaignStats(rows){
 }
 function rowsHTML(rows){return rows.map(r=>`<tr><td><b>${escapeHTML(r.nome)}</b><br><span class="muted">${escapeHTML(r.cpf)}</span></td><td><span class="pill ${statusTone(r.status)}">${escapeHTML(statusLabel(r.status,r))}</span><div class="progress-line"><progress max="100" value="${Math.max(0,Math.min(100,Number(r.progress)||(['Concluída','Não é cliente'].includes(r.status)?100:0)))}" aria-label="Progresso da consulta"></progress><small>${Math.max(0,Math.min(100,Number(r.progress)||(['Concluída','Não é cliente'].includes(r.status)?100:0)))}%</small></div>${resultMessage(r)?`<small class="muted">${escapeHTML(resultMessage(r))}</small>`:''}</td><td>${r.saldo==null?'—':r.saldo.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}</td><td>${r.parcelas??'—'}</td><td>${r.valorParcela==null?'—':r.valorParcela.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}</td><td><span class="service-tag">${escapeHTML(serviceLabel(r.servico))}</span><br><span class="muted">${new Date(r.date).toLocaleString('pt-BR')}</span></td><td>${['Erro','Revisão','Consulta interrompida'].includes(r.status)?`<button data-retry="${r.id}">Tentar novamente</button>`:'—'}<br>${typeof amigozAction==='function'?amigozAction(r):''}<button class="danger" data-delete-job="${escapeHTML(r.id)}">Excluir</button></td></tr>`).join('')||'<tr><td colspan="7" class="empty">Nenhuma consulta encontrada.</td></tr>'}
 function renderCampaigns(renderRows=true){
- if(!campaigns.length)$('#newCampaignPanel').open=true;
+ if(!campaigns.length&&currentPage==='campaigns'&&!(typeof moduleLoteServices==='function'&&moduleLoteServices()))$('#newCampaignPanel').open=true;
  if(renderRows)$('#campaignList').innerHTML=campaigns.filter(c=>(c.servico||'digimais_saldo_parcela')===selectedService()).map(c=>{const n=campaignStats(campaignRecords(c.id));return `<button class="campaign-item ${activeCampaign===c.id?'selected':''}" data-campaign="${escapeHTML(c.id)}"><b>${escapeHTML(c.nome)}</b><span class="campaign-service">${escapeHTML(serviceLabel(c.servico)+(c.servico==='tjba_margem'?' · '+convenioLabel(c.convenio):''))}</span><small>${n.total} consultas · ${n.waiting?'Consultando...':'Finalizada'} · ${new Date(c.created_at).toLocaleDateString('pt-BR')}</small></button>`}).join('')||'<p class="muted">Crie sua primeira campanha usando a planilha padrão.</p>';
  const c=campaigns.find(c=>c.id===activeCampaign);if(typeof setTableHead==='function'&&c)setTableHead(c.servico,'campaignHead');$('#campaignDetail').classList.toggle('hide',!c);if(!c)return;
  const rows=campaignRecords(c.id),n=campaignStats(rows);
@@ -168,7 +168,7 @@ function render(){
  $('#waiting').textContent=rows.filter(r=>['Aguardando','Processando'].includes(r.status)).length;
  $('#done').textContent=rows.filter(r=>r.status==='Concluída').length;
  $('#errors').textContent=rows.filter(r=>['Erro','Revisão','Consulta interrompida'].includes(r.status)).length;
- $('.modeNotice').textContent='Preencha os dados para consultar uma pessoa. Para uma lista de clientes, use Campanhas.';
+ $('.modeNotice').textContent='Preencha os dados para consultar uma pessoa. Para uma lista de clientes, use a consulta em lote.';
  const groups={'grupo:fila':['Aguardando','Processando'],'grupo:atencao':['Erro','Revisão','Consulta interrompida'],'grupo:inadimplencia':['Inadimplência administrativa','Inadimplência jurídica']};
  const filtered=rows.filter(r=>(!filter||r.status===filter||groups[filter]?.includes(r.status)||(filter.startsWith('tjba:')&&r.tjba_status===filter.slice(5)))&&matchesLeadSearch(r,q));
  const pages=Math.max(1,Math.ceil(filtered.length/individualPageSize));
@@ -294,7 +294,7 @@ $('#import').onclick=async()=>{
  if(creatingCampaign||readingImport)return;
  creatingCampaign=true;importError='';syncImportButton();
  try{const name=$('#campaignName').value.trim();if(!name)throw Error('Informe o nome da campanha.');if(!pending.length)throw Error('Selecione uma planilha com clientes válidos.');
- activeCampaign=await createCampaign(name,pending);pending=[];$('#campaignName').value='';$('#file').value='';$('#preview').classList.add('hide');$('#newCampaignPanel').open=false;renderCampaigns();toast('Campanha criada. Consultas adicionadas à fila.');
+ activeCampaign=await createCampaign(name,pending);pending=[];$('#campaignName').value='';$('#file').value='';$('#preview').classList.add('hide');$('#newCampaignPanel').open=false;renderCampaigns();toast('Lote criado. Consultas adicionadas à fila.');
  }catch(e){toast(e.message);const feedback=$('#wizardFeedback');if(feedback)feedback.textContent=e.message;if(typeof refreshMyAccess==='function')await refreshMyAccess(true).catch(()=>{});}
  finally{creatingCampaign=false;syncImportButton();}
 };
@@ -324,7 +324,7 @@ $('#rows').onclick=async e=>{const id=e.target.dataset.retry;if(!id)return;const
 $('#search').oninput=$('#filter').onchange=()=>{individualPage=1;render();};
 function navigate(page){
  currentPage=page;$('#consultationTabs').hidden=!['home','campaigns'].includes(page);document.querySelectorAll('[data-consultation]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.consultation===page)));if(typeof tickMonitoring==='function')tickMonitoring();$('#serviceContext').classList.toggle('hide',!['home','campaigns'].includes(page));
- $('#pageBreadcrumb').textContent=({opportunities:'Oportunidades',clients:'Clientes',home:'Consulta individual',campaigns:'Campanhas',settings:'Configurações'})[page];
+ $('#pageBreadcrumb').textContent=({opportunities:'Oportunidades',clients:'Clientes',home:'Consulta individual',campaigns:'Consulta em lote',settings:'Configurações'})[page];
  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===page||(b.dataset.page==='home'&&page==='campaigns')));
  $('#opportunities').classList.toggle('hide',page!=='opportunities');
  $('#clients').classList.toggle('hide',page!=='clients');if(typeof syncCrmPage==='function')syncCrmPage(page);
