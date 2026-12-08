@@ -22,8 +22,8 @@ const tick=async(n=4)=>{for(let i=0;i<n;i++)await new Promise(setImmediate);};
  run("navigate('home')");await tick();assert.equal(calls,1);
  // Tiles open the CRM pages.
  run("navigate('dashboard')");await tick();
- t.get('[data-dashboard-tile="opportunities"]').click();assert.equal(run('currentPage'),'opportunities');
- run("navigate('dashboard')");t.get('[data-dashboard-tile="clients"]').click();assert.equal(run('currentPage'),'clients');
+ t.get('[data-dashboard-go="opportunities"]').click();assert.equal(run('currentPage'),'opportunities');
+ run("navigate('dashboard')");t.get('[data-dashboard-tile="clients"] button').click();assert.equal(run('currentPage'),'clients');
  // After logout the previous account's numbers are not shown.
  run('authEpoch++');run("navigate('dashboard')");run('renderCrmTotais()');
  assert.equal(t.get('#dashClients').textContent,'—');

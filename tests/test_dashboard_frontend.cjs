@@ -28,6 +28,12 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert');const {setup}=r
  assert.doesNotMatch(t.get('#dashCampaignList').textContent,/Lista antiga/);
  assert.match(t.get('#dashboardQuota').textContent,/40 de 100 consultas disponíveis hoje/);
  assert.match(t.get('#dashAttentionList').textContent,/Cliente com erro/);
+ // Swiss design: seções numeradas, contadores por status e tabela com status do dicionário.
+ assert.deepEqual([...t.window.document.querySelectorAll('#dashboard .sw-idx')].map(e=>e.textContent),['01','02','03','04']);
+ assert.equal(t.get('#dashErrors').textContent,'1');assert.equal(t.get('#dashReview').textContent,'0');
+ assert.equal(t.get('#dashFound').textContent,'2','Clientes = consultas concluídas');
+ assert.equal(t.window.document.querySelectorAll('#dashboard .page-actions .primary').length,1,'Uma só ação verde');
+ assert.match(t.get('#dashAttentionList').querySelector('td').textContent,/Cliente com erro/,'Cliente na primeira coluna');
 
  // A record that needs attention opens the individual list filtered on it.
  t.get('[data-dashboard-record="r5"]').click();

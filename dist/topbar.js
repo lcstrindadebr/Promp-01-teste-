@@ -11,6 +11,26 @@
  live.innerHTML='<i class="live-dot" aria-hidden="true"></i><span class="live-label">Fila</span> <b id="topLiveCount">0</b> <span id="topLiveSub" class="live-label"></span>';
  top.insertBefore(form,account);top.insertBefore(live,account);
 
+ // Onde estou: o caminho sai do topo e fica logo acima do título de cada página (grupo do menu / página).
+ const crumb=top.querySelector(':scope > span');
+ const groupOf={dashboard:'Visão geral',clients:'Comercial',opportunities:'Comercial',home:'Operação',campaigns:'Operação',settings:'Sistema'};
+ const headingOf={dashboard:'#dashboardTitle',clients:'#clientsTitle',opportunities:'#crmOpportunitiesTitle',home:'#consultationTitle',campaigns:'#campaigns h1',settings:'#settings > h1'};
+ let groupLabel=null;
+ if(crumb){
+  crumb.classList.add('page-crumb');
+  const first=crumb.firstChild;
+  groupLabel=document.createElement('span');groupLabel.className='crumb-group';groupLabel.textContent='Central de consultas';
+  if(first&&first.nodeType===3){first.textContent=first.textContent.replace('Central de consultas','').replace(/^\s+/,'');crumb.insertBefore(groupLabel,first);crumb.insertBefore(document.createTextNode(' '),first);}
+  else crumb.prepend(groupLabel,' ');
+ }
+ function placeCrumb(){
+  if(!crumb)return;
+  const heading=document.querySelector(headingOf[currentPage]||'');
+  if(!heading){if(crumb.parentElement!==top)top.prepend(crumb);return;}
+  const admin=currentPage==='settings'&&$('#settings')?.dataset.mode==='admin';
+  groupLabel.textContent=admin?'Sistema':groupOf[currentPage]||'Central de consultas';
+  if(heading.previousElementSibling!==crumb)heading.before(crumb);
+ }
  const input=form.querySelector('input');
  const clientsAllowed=()=>{const b=document.querySelector('aside nav button[data-page="clients"]');return !!b&&!b.hidden;};
  form.onsubmit=event=>{
@@ -43,13 +63,13 @@
   live.setAttribute('aria-label',s.queue?`Fila: ${fmt.format(s.queue)} na fila, ${fmt.format(s.running)} consultando agora. Abrir o Início.`:'Fila vazia. Abrir o Início.');
  }
  const baseRender=render;render=function(...args){const result=baseRender(...args);update();return result;};
- const baseNavigate=navigate;navigate=function(...args){const result=baseNavigate(...args);update();return result;};
+ const baseNavigate=navigate;navigate=function(...args){const result=baseNavigate(...args);update();placeCrumb();return result;};
  // Fora do Início e da consulta individual, o resumo da fila não se atualiza sozinho: busca a cada 15 segundos.
  setInterval(()=>{
   if(!authenticated||document.visibilityState==='hidden')return;
   if(typeof refreshPainelResumo==='function'&&currentPage!=='dashboard'&&currentPage!=='home')refreshPainelResumo().then(update,()=>{});
   else update();
  },15000);
- update();
- window.updateTopbar=update;
+ update();placeCrumb();
+ window.updateTopbar=update;window.placeCrumb=placeCrumb;
 })();

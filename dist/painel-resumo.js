@@ -41,7 +41,10 @@ dashboardSummary=function(){
   attention,
   doneToday:Object.values(s.concluidas_hoje||{}).reduce((total,n)=>total+Number(n||0),0),
   active:(s.campanhas_ativas||[]).map(c=>({c:{id:c.id,nome:c.nome,servico:c.servico,paused:!!c.paused,created_at:c.created_at},
-   n:{total:Number(c.total||0),pending:Number(c.pendentes||0)}}))
+   n:{total:Number(c.total||0),pending:Number(c.pendentes||0)}})),
+  counts:{review:painelResumoSum(c=>c.status==='revisao'),errors:painelResumoSum(c=>c.status==='erro'||c.status==='interrompida'),
+   clients:painelResumoSum(c=>c.status==='concluida'),semSaldo:painelResumoSum(c=>c.status==='saldo_indisponivel'),
+   inad:painelResumoSum(c=>String(c.status).startsWith('inadimplencia'))}
  };
 };
 // Um item da lista de atenção pode não estar entre as consultas carregadas no navegador.
