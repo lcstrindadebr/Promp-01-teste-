@@ -50,6 +50,7 @@ run(fs.readFileSync('dist/crm.js','utf8'));run(fs.readFileSync('dist/crm-import.
  get('#crmUF').add(new t.window.Option('SP','SP'));get('#crmAgreementFilter').add(new t.window.Option('Amigoz 33','amigoz_33'));
  get('#crmUF').value='SP';get('#crmAgreementFilter').value='amigoz_33';
  handler=async(path,options)=>{
+  if(path.includes('/rpc/margem_convenios'))return null;
   if(path.includes('crm_catalogo_importacao'))return [{uf:'SP',codigo:'amigoz_33',servicos:['amigoz_margem','amigoz_saque','digimais_saldo']}];
   if(path.includes('crm_margens_vinculo')) return [];
   if(path.includes('crm_vinculos')) return new URLSearchParams(path.split('?')[1]).get('offset')==='0'?[{cpf:'00000000001',matricula:'0007'}]:[];

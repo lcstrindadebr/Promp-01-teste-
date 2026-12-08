@@ -94,7 +94,7 @@ function commonStateOf(moduleId,codigo){return moduleResult(moduleId,codigo)?.es
  // - Saque complementar: o banco (Amigoz ou um banco por coeficiente, como a AKI Capital).
  const home=$('#home');
  const bankChoice={saldo:'',margem:'',saque:'amigoz'};
- let margemUf='',amigozMargem=[],opening=false,requestOpen=false;
+ let margemUf='',amigozMargem=[],margemLiberados=null,opening=false,requestOpen=false;
  const box=document.createElement('section');box.className='module-banks';box.hidden=true;
  $('#individualChoice')?.prepend(box);
  const requestBar=document.createElement('div');requestBar.className='request-bar';requestBar.hidden=true;
@@ -176,9 +176,16 @@ function commonStateOf(moduleId,codigo){return moduleResult(moduleId,codigo)?.es
  function margemOptions(){
   const m=moduleById('margem');if(!m)return [];
   const rows=[];
-  if(hasProvider(m,'consigx'))for(const o of $('#convenioSelect')?.options||[])rows.push({value:'consigx:'+o.value,uf:'BA',nome:o.textContent});
-  if(hasProvider(m,'amigoz'))for(const r of amigozMargem)rows.push({value:'amigoz:'+r.id,uf:r.uf,nome:r.nome});
-  return rows;
+  if(hasProvider(m,'consigx'))for(const o of $('#convenioSelect')?.options||[])rows.push({value:'consigx:'+o.value,uf:'BA',nome:o.textContent,codigo:o.value});
+  if(hasProvider(m,'amigoz'))for(const r of amigozMargem)rows.push({value:'amigoz:'+r.id,uf:r.uf,nome:r.nome,codigo:'amigoz_'+r.id});
+  // Só os convênios liberados para a promotora (null: todos, equipe ApoiarCred).
+  return margemLiberados?rows.filter(r=>margemLiberados.includes(r.codigo)):rows;
+ }
+ // Convênios de margem liberados pela equipe ApoiarCred para a promotora (o banco também recusa os outros).
+ async function loadMargemLiberados(){
+  try{margemLiberados=await sbRequest('/rest/v1/rpc/margem_convenios',{method:'POST',body:'{}'});}
+  catch(error){margemLiberados=error?.code==='PGRST202'?null:[];}
+  if(margemLiberados!==null&&!Array.isArray(margemLiberados))margemLiberados=[];
  }
  async function loadAmigozMargem(){
   const m=moduleById('margem');
@@ -202,7 +209,9 @@ function commonStateOf(moduleId,codigo){return moduleResult(moduleId,codigo)?.es
   // O banco escolhido é sempre um dos prontos (com um só, ele mesmo).
   if(saqueBanks.length&&!saqueBanks.some(b=>b.id===bankChoice.saque))bankChoice.saque=saqueBanks[0].id;
   const saqueEmpty=open&&m.id==='saque'&&!saqueBanks.length;
-  home.classList.toggle('module-empty',saqueEmpty);saqueNotice.hidden=!saqueEmpty;if(saqueEmpty)fillSaqueNotice();
+  // Margem sem convênio liberado: só o aviso (sem formulário de CPF).
+  const margemEmpty=open&&m.id==='margem'&&!!margemLiberados&&!margemOptions().length;
+  home.classList.toggle('module-empty',saqueEmpty||margemEmpty);saqueNotice.hidden=!saqueEmpty;if(saqueEmpty)fillSaqueNotice();
   const coef=open&&m.id==='saque'&&!saqueEmpty&&bankChoice.saque!=='amigoz';
   home.classList.toggle('module-coef',coef);coefPanel.hidden=!coef;if(coef)fillCoefPanel();
   // No Amigoz, o modo vem do módulo; na margem, estado e convênio já foram escolhidos acima.
@@ -227,7 +236,13 @@ function commonStateOf(moduleId,codigo){return moduleResult(moduleId,codigo)?.es
     +(hasProvider(m,'master')?card('moduleBank','master',bankChoice.saldo==='master','Master','Saldo devedor · atendimento manual (informe convênio e parcela)'):'')+`</div></fieldset>`;
    return;
   }
-  const rows=margemOptions(),states=[...new Set(rows.map(r=>r.uf))].sort((a,b)=>a==='BA'?-1:b==='BA'?1:stateName(a).localeCompare(stateName(b),'pt-BR'));
+  const rows=margemOptions();
+  if(!rows.length&&margemLiberados){
+   bankChoice.margem='';const key='margem:vazio';if(box.dataset.key===key)return;box.dataset.key=key;
+   box.innerHTML=`<fieldset class="consultation-options module-agreement"><legend>Convênio</legend><p class="module-empty-notice margem-empty-notice" data-margem-vazio>Nenhum convênio de margem liberado para a sua promotora. Peça a liberação à equipe ApoiarCred.</p></fieldset>`;
+   return;
+  }
+  const states=[...new Set(rows.map(r=>r.uf))].sort((a,b)=>a==='BA'?-1:b==='BA'?1:stateName(a).localeCompare(stateName(b),'pt-BR'));
   if(!states.includes(margemUf))margemUf=states[0]||'';
   const inState=rows.filter(r=>r.uf===margemUf);
   if(!inState.some(r=>r.value===bankChoice.margem))bankChoice.margem=inState[0]?.value||'';
@@ -320,7 +335,7 @@ function commonStateOf(moduleId,codigo){return moduleResult(moduleId,codigo)?.es
   opening=true;
   try{
    navigate('home');
-   if(id==='margem'){renderBanks();await loadAmigozMargem();}
+   if(id==='margem'){renderBanks();await Promise.all([loadAmigozMargem(),loadMargemLiberados()]);}
    if(id==='saque'&&typeof loadSimuladores==='function')await loadSimuladores();
    renderBanks();
    await applyBank();
