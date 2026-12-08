@@ -132,7 +132,20 @@ function commonStateOf(moduleId,codigo){return moduleResult(moduleId,codigo)?.es
   if(catalogNames.size)return;
   try{const rows=await sbRequest('/rest/v1/crm_catalogo_importacao?select=uf,codigo,nome&order=uf.asc,nome.asc');catalogNames=new Map(rows.map(r=>[r.codigo,r]));}catch{}
  }
- const coefBanks=()=>typeof simConfig!=='undefined'&&Array.isArray(simConfig)?simConfig.filter(x=>x.tipo==='coeficiente'&&x.ativo&&x.convenios.length):[];
+ // Bancos por tabela prontos na promotora (simuladores.js devolve só os liberados para ela).
+ const simOk=x=>typeof simPronto==='function'?simPronto(x):x.ativo;
+ const coefBanks=()=>typeof simConfig!=='undefined'&&Array.isArray(simConfig)?simConfig.filter(x=>x.tipo==='coeficiente'&&simOk(x)&&x.convenios.length):[];
+ // Saque complementar sem nenhum banco pronto: o que falta, em vez de um formulário que falha.
+ const saqueNotice=document.createElement('section');saqueNotice.className='card module-empty-notice';saqueNotice.hidden=true;
+ saqueNotice.setAttribute('role','status');
+ standardCard?.before(saqueNotice);
+ function fillSaqueNotice(){
+  const pend=(typeof simConfig!=='undefined'&&Array.isArray(simConfig)?simConfig:[]).filter(x=>!simOk(x)&&x.pendencia);
+  const key=pend.map(x=>x.codigo+':'+x.pendencia).join('|');if(saqueNotice.dataset.key===key)return;saqueNotice.dataset.key=key;
+  saqueNotice.innerHTML=`<h2>Nenhum banco pronto no Saque complementar</h2>`+(pend.length
+   ?`<p>O módulo está liberado, mas os bancos ainda não podem simular:</p><ul>${pend.map(x=>`<li><strong>${esc(x.banco)}</strong>: ${esc(x.pendencia)}</li>`).join('')}</ul>`
+   :`<p>Nenhum banco foi liberado para a sua promotora. Fale com a ApoiarCred para liberar o Amigoz ou um banco por tabela.</p>`);
+ }
  function fillCoefPanel(){
   const sim=coefBanks().find(x=>x.codigo===bankChoice.saque);if(!sim)return;
   const key=sim.codigo+':'+sim.convenios.join(',')+':'+catalogNames.size;if(coefPanel.dataset.key===key)return;coefPanel.dataset.key=key;
@@ -181,19 +194,22 @@ function commonStateOf(moduleId,codigo){return moduleResult(moduleId,codigo)?.es
   home.classList.toggle('request-pick',saldo&&requestOpen&&!bankChoice.saldo);
   const toggle=requestBar.querySelector('button');toggle.textContent=requestOpen?'Fechar':'Solicitar saldo';toggle.setAttribute('aria-expanded',String(requestOpen));
   toggle.classList.toggle('primary',!requestOpen);
-  const coef=open&&m.id==='saque'&&bankChoice.saque!=='amigoz';
+  const saqueBanks=open&&m.id==='saque'?[...(hasProvider(m,'amigoz')?[{id:'amigoz',nome:'Amigoz',sub:'Consulta pela API · saque e simulação'}]:[]),
+   ...coefBanks().map(x=>({id:x.codigo,nome:x.banco,sub:'Simulador · tabelas do banco, sem API'}))]:[];
+  // O banco escolhido é sempre um dos prontos (com um só, ele mesmo).
+  if(saqueBanks.length&&!saqueBanks.some(b=>b.id===bankChoice.saque))bankChoice.saque=saqueBanks[0].id;
+  const saqueEmpty=open&&m.id==='saque'&&!saqueBanks.length;
+  home.classList.toggle('module-empty',saqueEmpty);saqueNotice.hidden=!saqueEmpty;if(saqueEmpty)fillSaqueNotice();
+  const coef=open&&m.id==='saque'&&!saqueEmpty&&bankChoice.saque!=='amigoz';
   home.classList.toggle('module-coef',coef);coefPanel.hidden=!coef;if(coef)fillCoefPanel();
   // No Amigoz, o modo vem do módulo; na margem, estado e convênio já foram escolhidos acima.
   const modeField=$('#amigozMode')?.closest('div');if(modeField)modeField.hidden=open;
   const agreement=$('#amigozConsultForm .amigoz-form-group');if(agreement)agreement.hidden=open&&m.id==='margem';
   relabel(open?m:null);
-  const saqueBanks=open&&m.id==='saque'?[...(hasProvider(m,'amigoz')?[{id:'amigoz',nome:'Amigoz',sub:'Consulta pela API · saque e simulação'}]:[]),
-   ...coefBanks().map(x=>({id:x.codigo,nome:x.banco,sub:'Simulação pelas tabelas do banco'}))]:[];
   box.hidden=!open||(m.id==='saldo'&&!requestOpen)||(m.id==='saque'&&saqueBanks.length<2);
   if(box.hidden){box.dataset.key='';return;}
   const card=(name,value,checked,title,sub)=>`<label><input type="radio" name="${name}" value="${esc(value)}"${checked?' checked':''}><span><strong>${esc(title)}</strong><small>${esc(sub)}</small></span></label>`;
   if(m.id==='saque'){
-   if(!saqueBanks.some(b=>b.id===bankChoice.saque))bankChoice.saque=saqueBanks[0].id;
    const key='saque:'+bankChoice.saque+':'+saqueBanks.map(b=>b.id).join('+');if(box.dataset.key===key)return;box.dataset.key=key;
    box.innerHTML=`<fieldset class="consultation-options"><legend>Banco</legend><div class="consultation-options-grid">${saqueBanks.map(b=>card('moduleSaqueBank',b.id,bankChoice.saque===b.id,b.nome,b.sub)).join('')}</div></fieldset>`;
    return;
@@ -243,7 +259,8 @@ function commonStateOf(moduleId,codigo){return moduleResult(moduleId,codigo)?.es
    // Também no Master: o serviço do formulário padrão fica no saldo, para o módulo não ser trocado ao voltar.
    useStandard('digimais_saldo_parcela');
   }else if(m.id==='saque'){
-   if(bankChoice.saque==='amigoz'){if(typeof amigozOpen==='function')await amigozOpen({modo:'saque'});}
+   renderBanks();
+   if(!home.classList.contains('module-empty')&&bankChoice.saque==='amigoz'&&hasProvider(m,'amigoz')){if(typeof amigozOpen==='function')await amigozOpen({modo:'saque'});}
    else{if(typeof amigozClose==='function')amigozClose();await loadCatalogNames();}
   }else if(m.id==='margem'){
    const [bank,code]=bankChoice.margem.split(':');
@@ -288,7 +305,8 @@ function commonStateOf(moduleId,codigo){return moduleResult(moduleId,codigo)?.es
   const m=moduleById(id);if(!m)return;
   requestOpen=false;
   currentModule=id;
-  if(!m.provedores.some(p=>p.individual)){
+  // O Saque complementar abre mesmo sem banco com API: os simuladores por tabela e as pendências ficam nele.
+  if(id!=='saque'&&!m.provedores.some(p=>p.individual)){
    const lote=m.provedores.find(p=>p.lote);
    if(lote&&lote.servico!=='amigoz'&&typeof chooseService==='function')chooseService(lote.servico);
    navigate('campaigns');return;
@@ -298,6 +316,7 @@ function commonStateOf(moduleId,codigo){return moduleResult(moduleId,codigo)?.es
   try{
    navigate('home');
    if(id==='margem'){renderBanks();await loadAmigozMargem();}
+   if(id==='saque'&&typeof loadSimuladores==='function')await loadSimuladores();
    renderBanks();
    await applyBank();
   }finally{opening=false;}

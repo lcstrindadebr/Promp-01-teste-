@@ -20,10 +20,13 @@ function loadSimuladores(force=false){
  return simConfigLoading;
 }
 function simReady(){return simConfigEpoch===authEpoch&&!!simConfig;}
-// Simuladores para os convênios dados (só os liberados no convênio).
+// Simulador pronto na promotora: liberado (o banco só devolve os liberados) e sem pendência
+// (API Amigoz configurada, tabelas cadastradas). Banco antigo, sem o campo "pronto": vale o "ativo".
+const simPronto=s=>s.ativo&&s.pronto!==false;
+// Simuladores para os convênios dados (só os prontos e liberados no convênio).
 function simuladoresPara({convenios=[]}){
  const wanted=convenios.filter(Boolean);
- return (simConfig||[]).filter(s=>s.ativo&&wanted.some(c=>s.convenios.includes(c)));
+ return (simConfig||[]).filter(s=>simPronto(s)&&wanted.some(c=>s.convenios.includes(c)));
 }
 // Convênios já conhecidos de cada CPF (CRM). Sem convênio, a linha não oferece simulação.
 const clientConvenios=new Map();let clientConveniosQueue=new Set(),clientConveniosTimer=null,clientConveniosEpoch=-1;
@@ -78,14 +81,9 @@ for(const selector of ['#rows','#campaignRows']){
  };
 }
 // Ficha do cliente no CRM: um botão por simulador liberado para os convênios do cliente.
+// Sem a lista do banco, nenhum botão: o simulador só aparece quando a promotora pode usá-lo.
 function crmSimuladorButtons(client,convenios){
- if(!simReady()){
-  if(simLegacy&&typeof openAmigozClient==='function'){
-   const b=document.createElement('button');b.type='button';b.className='primary';b.textContent='Simular Amigoz';
-   b.onclick=()=>openAmigozClient(client.cpf,convenios[0]||'',null,client.nome);return [b];
-  }
-  return [];
- }
+ if(!simReady())return [];
  return simuladoresPara({convenios}).map(s=>{
   const convenio=convenios.find(c=>s.convenios.includes(c))||'';
   const b=document.createElement('button');b.type='button';b.className='primary';b.textContent='Simular '+s.banco;

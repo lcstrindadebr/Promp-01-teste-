@@ -122,5 +122,18 @@ const tick=async(n=6)=>{for(let i=0;i<n;i++)await new Promise(setImmediate);};
  run('showLogin()');run("authenticated=true;session={access_token:'t',expires_at:Date.now()/1000+3600};currentAccess={role:'admin',active:true};");
  missing=true;await run('loadSimuladores(true)');
  assert.equal(run('amigozAction(window.__digi)'),'');
+ // ...nem na ficha: o antigo "Simular Amigoz" sem conferir a promotora não volta.
+ assert.equal(run("crmSimuladorButtons({cpf:'1',nome:'X'},['amigoz_13']).length"),0);
+
+ // Fase 1b: Amigoz liberado mas sem API na promotora (pronto:false) não aparece; AKI pronta aparece.
+ missing=false;config[0].pronto=false;config[0].pendencia='A API Amigoz não está configurada nesta promotora.';config[1].pronto=true;
+ run('showLogin()');run("authenticated=true;session={access_token:'t',expires_at:Date.now()/1000+3600};currentAccess={role:'partner',active:true};");
+ await run('loadSimuladores(true)');
+ const partnerHtml=run("amigozAction({...window.__digi,convenio:'amigoz_13'})");
+ assert.doesNotMatch(partnerHtml,/Simular Amigoz/);assert.match(partnerHtml,/Simular AKI Capital/);
+ assert.deepEqual(run("crmSimuladorButtons({cpf:'1',nome:'X'},['amigoz_13']).map(b=>b.textContent)"),['Simular AKI Capital']);
+ // Nenhum simulador liberado: nada.
+ config.length=0;await run('loadSimuladores(true)');
+ assert.equal(run("crmSimuladorButtons({cpf:'1',nome:'X'},['amigoz_13']).length"),0);
  console.log('simuladores frontend ok');
 })().catch(error=>{console.error(error);process.exit(1);});

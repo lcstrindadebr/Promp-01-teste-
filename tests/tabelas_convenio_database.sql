@@ -7,6 +7,14 @@ insert into auth.users(id,aud,role,email) select x,'authenticated','authenticate
 insert into apoiarcred_private.user_profiles(user_id,role,name,email) select owner,'partner','P',owner::text||'@tc.invalid' from tc
  union all select adm,'admin','Equipe',adm::text||'@tc.invalid' from tc
  union all select other,'partner','O',other::text||'@tc.invalid' from tc;
+-- Fase 1b: as promotoras de teste têm o Saque complementar, os simuladores e a API Amigoz da ApoiarCred.
+insert into apoiarcred_private.tenant_grants(tenant_id,permission_key)
+ select m.tenant_id,p.key from apoiarcred_private.tenant_members m cross join apoiarcred_private.permissions p
+ where m.user_id in (select owner from tc union select other from tc) and (p.key='modulo.saque' or p.key like 'simulador.%')
+ on conflict do nothing;
+insert into apoiarcred_private.tenant_provedor_api(tenant_id,provedor_id,credencial,configurado,teste_ok)
+ select m.tenant_id,'amigoz','apoiarcred',true,true from apoiarcred_private.tenant_members m
+ where m.user_id in (select owner from tc union select other from tc) on conflict do nothing;
 -- Um cliente do dono com convênio no CRM; outro cliente sem convênio.
 insert into public.crm_cadastros(user_id,cpf,nome,ultima_atividade) select owner,'00000000191','Cliente',now() from tc;
 insert into public.crm_vinculos(user_id,cpf,uf,convenio,matricula,fonte,confirmado_em)

@@ -8,6 +8,14 @@ insert into auth.users(id,aud,role,email) select x,'authenticated','authenticate
 insert into apoiarcred_private.user_profiles(user_id,role,name,email) select owner,'partner','P',owner::text||'@sm.invalid' from sm
  union all select adm,'admin','Equipe',adm::text||'@sm.invalid' from sm
  union all select other,'partner','O',other::text||'@sm.invalid' from sm;
+-- Fase 1b: as promotoras de teste têm o Saque complementar, os simuladores e a API Amigoz da ApoiarCred.
+insert into apoiarcred_private.tenant_grants(tenant_id,permission_key)
+ select m.tenant_id,p.key from apoiarcred_private.tenant_members m cross join apoiarcred_private.permissions p
+ where m.user_id in (select owner from sm union select other from sm) and (p.key='modulo.saque' or p.key like 'simulador.%')
+ on conflict do nothing;
+insert into apoiarcred_private.tenant_provedor_api(tenant_id,provedor_id,credencial,configurado,teste_ok)
+ select m.tenant_id,'amigoz','apoiarcred',true,true from apoiarcred_private.tenant_members m
+ where m.user_id in (select owner from sm union select other from sm) on conflict do nothing;
 alter table public.consulta_jobs disable trigger guard_partner_job;alter table public.consulta_lotes disable trigger guard_partner_lot;
 insert into public.consulta_lotes(id,user_id,nome,tipo) select lot,owner,'Avulsa','individual' from sm union all select other_lot,other,'Outra','individual' from sm;
 insert into public.consulta_jobs(id,lote_id,user_id,nome,cpf,telefone,status,saldo_liquidacao,valor_parcela)

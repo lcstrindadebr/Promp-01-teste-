@@ -60,6 +60,7 @@ begin
 end $$;
 reset role;
 insert into apoiarcred_private.tenant_grants select apoiarcred_private.user_tenant(auth.uid()),key from apoiarcred_private.permissions where service='amigoz' on conflict do nothing;
+insert into apoiarcred_private.tenant_provedor_api(tenant_id,provedor_id,credencial,configurado,teste_ok) values(apoiarcred_private.user_tenant(auth.uid()),'amigoz','apoiarcred',true,true) on conflict do nothing;
 set local role authenticated;
 do $$
 begin
