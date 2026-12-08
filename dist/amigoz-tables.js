@@ -14,7 +14,7 @@ bankTablesPanel.innerHTML = `
     <label>Convênio<select id="bankTableAgreement"></select></label>
    </div>
    <p id="bankTableScope" class="bank-table-note"></p>
-   <div class="bank-table-toolbar" data-admin-only>
+   <div class="bank-table-toolbar" data-admin-only hidden>
     <button id="bankTableAdd" type="button">Adicionar tabela</button>
     <button id="bankTableImport" type="button">Importar planilha</button>
     <input id="bankTableFile" type="file" accept=".xlsx,.xls,.csv" hidden>
@@ -22,11 +22,11 @@ bankTablesPanel.innerHTML = `
    </div>
    <div class="scroll"><table class="bank-table-edit"><thead id="bankTableHead"></thead><tbody id="bankTableRows"></tbody></table></div>
    <details id="bankTableEligibility" class="bank-table-eligibility" hidden><summary>Elegibilidade do convênio (Amigoz)</summary><div></div></details>
-   <div class="bank-table-toolbar" data-admin-only>
+   <div class="bank-table-toolbar" data-admin-only hidden>
     <label>Copiar estas tabelas para<select id="bankTableDestination"></select></label>
     <button id="bankTableCopyAll" type="button">Copiar</button>
    </div>
-   <div class="bank-table-actions" data-admin-only>
+   <div class="bank-table-actions" data-admin-only hidden>
     <button id="bankTableSave" type="button" class="primary">Salvar tabelas</button>
     <button id="bankTableReload" type="button">Descartar alterações</button>
    </div>

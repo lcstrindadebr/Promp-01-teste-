@@ -9,7 +9,7 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert');const {setup}=r
  run("activeCampaign='c1';renderCampaigns();");
  assert.equal(t.get('#pageBreadcrumb').textContent,'Consulta em lote › Servidores SP');
  run("navigate('settings');switchSettings('account');");
- assert.equal(t.get('#pageBreadcrumb').textContent,'Configurações › Conta e diagnóstico');
+ assert.equal(t.get('#pageBreadcrumb').textContent,'Configurações › Minha conta');
  run("navigate('home');");
  assert.equal(t.get('#pageBreadcrumb').textContent,'Consulta individual');
  console.log('breadcrumb frontend ok');

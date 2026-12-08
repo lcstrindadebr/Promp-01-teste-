@@ -1,11 +1,12 @@
 // Settings sections preserve the existing forms and their event handlers.
 let apiTokenEpoch=0,apiCatalog=[],apiTokensLoading=false;
 const settingsRoot=$('#settings');
-// Two groups: day-to-day settings first, administration (admin-only tabs) after a label.
-const settingsGroups=[['operation','Operação'],['tables','Tabelas'],['integrations','Integrações'],['account','Conta e diagnóstico'],['users','Usuários da empresa'],['robots','Robôs e monitoramento'],['digimais-api','Log da API Digi+'],['partners','Parceiros'],['amigoz-api','API Amigoz'],['simuladores','Simuladores'],['minio','Armazenamento MinIO']];
+// Abas agrupadas: Módulos (o que cada módulo precisa), Empresa, Conta; depois Administração (só para quem administra).
+const settingsGroups=[['operation','Meus robôs'],['tables','Tabelas dos simuladores'],['integrations','Integrações e API'],['account','Minha conta'],['users','Usuários da empresa'],['robots','Robôs e monitoramento'],['digimais-api','Log da API Digi+'],['partners','Parceiros'],['amigoz-api','API Amigoz'],['simuladores','Simuladores'],['minio','Armazenamento MinIO']];
 const settingsAdminStart='robots';
-const settingsNav=document.createElement('div');settingsNav.className='settings-tabs';settingsNav.setAttribute('role','tablist');settingsNav.setAttribute('aria-label','Seções das configurações');
-settingsNav.innerHTML='<span class="settings-tabs-group" role="presentation">Minha operação</span>'+settingsGroups.map(([id,label],i)=>(id===settingsAdminStart?'<span class="settings-tabs-group settings-tabs-admin" role="presentation">Administração</span>':'')+`<button type="button" id="settings-tab-${id}" role="tab" aria-controls="settings-${id}" aria-selected="${i===0}" tabindex="${i===0?0:-1}" data-settings-section="${id}">${label}</button>`).join('');
+const settingsNavGroups={operation:['Módulos','personal'],integrations:['Empresa','personal'],account:['Conta','personal'],users:['Administração','admin']};
+const settingsNav=document.createElement('div');settingsNav.className='settings-tabs';settingsNav.setAttribute('role','tablist');settingsNav.setAttribute('aria-label','Seções das configurações');settingsNav.setAttribute('aria-orientation','vertical');
+settingsNav.innerHTML=settingsGroups.map(([id,label],i)=>(settingsNavGroups[id]?`<span class="settings-nav-group" role="presentation" data-nav-group="${settingsNavGroups[id][1]}">${settingsNavGroups[id][0]}</span>`:'')+`<button type="button" id="settings-tab-${id}" role="tab" aria-controls="settings-${id}" aria-selected="${i===0}" tabindex="${i===0?0:-1}" data-settings-section="${id}">${label}</button>`).join('');
 settingsRoot.insertBefore(settingsNav,settingsRoot.querySelector('.portal-card'));
 for(const [id,label] of settingsGroups){const section=document.createElement('section');section.id='settings-'+id;section.className='settings-panel';section.setAttribute('role','tabpanel');section.setAttribute('aria-labelledby','settings-tab-'+id);section.hidden=id!=='operation';settingsRoot.appendChild(section);if(['amigoz-api','minio'].includes(id))$('#settings-tab-'+id).hidden=true;}
 $('#settings-operation').appendChild(settingsRoot.querySelector('.portal-card'));
@@ -18,7 +19,7 @@ function switchSettings(id){
  if(id==='integrations'){loadApiTokens();loadApiDocs();}if(id==='robots')tickMonitoring();if(id==='tables')loadAmigozTables();
 }
 settingsNav.onclick=e=>{const button=e.target.closest('[data-settings-section]');if(button)switchSettings(button.dataset.settingsSection);};
-settingsNav.onkeydown=e=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;const buttons=[...settingsNav.querySelectorAll('button')].filter(b=>!b.hidden),i=buttons.indexOf(document.activeElement);if(i<0)return;e.preventDefault();const next=e.key==='Home'?0:e.key==='End'?buttons.length-1:(i+(e.key==='ArrowRight'?1:-1)+buttons.length)%buttons.length;switchSettings(buttons[next].dataset.settingsSection);buttons[next].focus();};
+settingsNav.onkeydown=e=>{if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(e.key))return;const buttons=[...settingsNav.querySelectorAll('button')].filter(b=>!b.hidden),i=buttons.indexOf(document.activeElement);if(i<0)return;e.preventDefault();const next=e.key==='Home'?0:e.key==='End'?buttons.length-1:(i+(['ArrowRight','ArrowDown'].includes(e.key)?1:-1)+buttons.length)%buttons.length;switchSettings(buttons[next].dataset.settingsSection);buttons[next].focus();};
 async function copyApi(text){try{await navigator.clipboard.writeText(text);toast('Copiado.');}catch{toast('Não foi possível copiar. Selecione e copie o campo.');}}
 $('#copyApiBase').onclick=()=>copyApi($('#apiBase').value);
 function clearNewApiToken(){$('#apiNewToken').value='';$('#apiNewToken').type='password';$('#apiNewTokenPanel').hidden=true;$('#showApiToken').textContent='Mostrar';}
