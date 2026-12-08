@@ -72,10 +72,14 @@ begin
  select * into f from cl;
  update public.consigx_horarios set abre='00:00',fecha='23:59:59.999';
  -- O primeiro robô pega o TJBA com o login do Governo; o segundo, o SUPREV com o login da Previdência.
- select * into j from public.claim_tjba_job_for_robot(1);
- if j.convenio<>'tjba' or j.login_id<>f.a then raise exception 'Primeira reserva errada: % %',j.convenio,j.login_id;end if;
- select * into j from public.claim_tjba_job_for_robot(2);
- if j.convenio<>'suprev' or j.login_id<>f.b then raise exception 'Segunda reserva errada: % %',j.convenio,j.login_id;end if;
+ -- (Os lotes nascem no mesmo instante, então a ordem entre TJBA e SUPREV pode variar.)
+ perform public.claim_tjba_job_for_robot(1);
+ perform public.claim_tjba_job_for_robot(2);
+ if (select count(*) from public.tjba_jobs where tenant_id=f.t and status='processando')<>2
+  or not exists(select 1 from public.tjba_jobs where tenant_id=f.t and status='processando' and convenio='tjba' and login_id=f.a)
+  or not exists(select 1 from public.tjba_jobs where tenant_id=f.t and status='processando' and convenio='suprev' and login_id=f.b)
+ then raise exception 'Reservas erradas';end if;
+ select * into j from public.tjba_jobs where tenant_id=f.t and status='processando' and convenio='suprev';
  -- O login do Governo consulta um CPF por vez: o segundo TJBA espera.
  select count(*) into got from public.claim_tjba_job_for_robot(3);
  if got<>0 then raise exception 'Login usado duas vezes ao mesmo tempo';end if;
