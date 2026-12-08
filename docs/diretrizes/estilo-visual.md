@@ -16,7 +16,7 @@ Estilos descartados:
 - Glassmorphism, neumorfismo e claymorfismo: baixo contraste e desfoque pesado em máquinas simples.
 - Brutalismo e neobrutalismo: passam a impressão de improviso, o oposto da confiança que um sistema financeiro precisa.
 - Y2K, cyberpunk, synthwave e afins: chamam atenção para o visual e não para o dado.
-- Modo escuro não é um estilo, é um tema. O painel segue com claro e escuro.
+- Modo escuro não é um estilo, é um tema. Por decisão, o painel usa **só o tema claro** por enquanto. O preto fica no menu lateral.
 
 ## Regra 1: hierarquia visual
 
