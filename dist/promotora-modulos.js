@@ -30,11 +30,13 @@
  }
  function render(){
   const on=$('#pmSaque').checked;
-  $('#pmSims').innerHTML=state.simuladores.map(s=>{
+  // Só os bancos ativos; a AKI Capital consulta por API, que ainda não existe (aparece sem marcar).
+  $('#pmSims').innerHTML=state.simuladores.filter(s=>s.ativo).map(s=>{
    const p=pendencia(s),kind=s.tipo==='amigoz'?'API':'Simulador por tabela, sem API';
    return `<label class="partner-module-bank"><input type="checkbox" data-pm-sim value="${esc(s.codigo)}"${s.liberado?' checked':''}${on?'':' disabled'}>
    <span><strong>${esc(s.nome)}</strong><small>${esc(kind)}${p?'':' · pronto'}</small>${p?'<small class="partner-module-warn">'+esc(p)+'</small>':''}</span></label>`;
-  }).join('')||'<p class="muted">Nenhum simulador cadastrado.</p>';
+  }).join('')+`<div class="partner-module-bank partner-module-pending"><input type="checkbox" disabled aria-label="AKI Capital (indisponível)">
+   <span><strong>AKI Capital</strong><small>Consulta pela API da AKI Capital</small><small class="partner-module-warn">A ApoiarCred ainda não tem a API da AKI Capital. Fica disponível quando for configurada.</small></span></div>`;
  }
  async function load(id){
   reset();tenant=tenantOf(id);

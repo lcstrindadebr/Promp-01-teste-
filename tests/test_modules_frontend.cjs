@@ -73,7 +73,8 @@ const visibleProviders=doc=>[...doc.querySelectorAll('#individualChoice input[na
   assert.equal(doc.querySelector('#amigozMode').value,'saque');
   assert.equal(doc.querySelector('.amigoz-consult-heading h2').textContent,'Saque complementar');
   assert.equal(doc.querySelector('#amigozConsultForm button[type="submit"]').textContent,'Consultar saque');
-  assert.equal(doc.querySelector('.module-banks').hidden,true,'Saque só com Amigoz: sem escolha de banco');
+  // Amigoz é o único banco pronto; a AKI Capital aparece ao lado, como API ainda não configurada, sem poder ser escolhida.
+  assert.deepEqual([...doc.querySelectorAll('.module-banks input[name="moduleSaqueBank"]')].map(i=>[i.value,i.checked,i.disabled]),[['amigoz',true,false],['aki',false,true]]);
   assert.equal(doc.querySelector('#pageBreadcrumb').textContent,'Saque complementar › Consulta individual');
 
   // Saldo: primeiro só a lista e o botão "Solicitar saldo"; depois o tipo de solicitação (Digi+ ou Master).
@@ -115,7 +116,7 @@ const visibleProviders=doc=>[...doc.querySelectorAll('#individualChoice input[na
 
   // Campanhas dentro do módulo: o caminho mantém o módulo.
   run(`navigate('campaigns')`);await tick(10);
-  assert.match(doc.querySelector('#pageBreadcrumb').textContent,/^Consulta de saldo › Campanhas/);
+  assert.match(doc.querySelector('#pageBreadcrumb').textContent,/^Consulta de saldo › Consulta em lote/);
   run(`navigate('clients')`);await tick(5);
   assert.ok(!items[0].classList.contains('active'),'Fora dos módulos, nenhum módulo marcado');
 
@@ -139,11 +140,11 @@ const visibleProviders=doc=>[...doc.querySelectorAll('#individualChoice input[na
   assert.equal(doc.querySelector('aside nav button[data-page="home"]').hidden,false);
  }
  {
-  // Fase 1b: Saque liberado sem API Amigoz na promotora. Só a AKI (simulador por tabela) está pronta:
-  // ela é o banco, sem escolha e sem o formulário do Amigoz.
+  // Fase 1b: Saque liberado sem API Amigoz na promotora. Só um banco por tabela está pronto: ele é o banco
+  // escolhido, sem o formulário do Amigoz. A AKI Capital aparece como API ainda não configurada.
   const {w,doc,run}=load();
   let sims=[{codigo:'amigoz',nome:'Amigoz',banco:'Amigoz',tipo:'amigoz',ativo:true,pronto:false,pendencia:'A API Amigoz não está configurada nesta promotora.',convenios:['amigoz_13'],tabelas:[]},
-   {codigo:'aki_siape',nome:'AKI Capital · SIAPE',banco:'AKI Capital',tipo:'coeficiente',ativo:true,pronto:true,pendencia:null,convenios:['amigoz_13'],tabelas:[]}];
+   {codigo:'banco_tab',nome:'Banco Tabela · SIAPE',banco:'Banco Tabela',tipo:'coeficiente',ativo:true,pronto:true,pendencia:null,convenios:['amigoz_13'],tabelas:[]}];
   w.fetch=async u=>{u=String(u);if(u.endsWith('/rpc/simuladores_config'))return json(sims);if(u.endsWith('/rpc/painel_resumo'))return json({contagens:[],atencao:[],concluidas_hoje:{},campanhas_ativas:[]});
    if(u.includes('crm_catalogo_importacao'))return json([{uf:'BR',codigo:'amigoz_13',nome:'SIAPE'}]);return json([]);};
   const saque={id:'saque',nome:'Saque complementar',descricao:'',icone:'coin',ordem:4,provedores:[],resultados:[]};
@@ -152,8 +153,8 @@ const visibleProviders=doc=>[...doc.querySelectorAll('#individualChoice input[na
   await run(`openModule('saque')`);await tick(20);
   assert.equal(run('currentPage'),'home','Abre a consulta, não as campanhas');
   assert.equal(doc.querySelector('.coef-request').hidden,false,'Formulário da AKI');
-  assert.match(doc.querySelector('#coefRequestTitle').textContent,/AKI Capital/);
-  assert.ok(doc.querySelector('.module-banks').hidden,'Um banco só: sem escolha');
+  assert.match(doc.querySelector('#coefRequestTitle').textContent,/Banco Tabela/);
+  assert.deepEqual([...doc.querySelectorAll('.module-banks input[name="moduleSaqueBank"]')].map(i=>[i.value,i.checked,i.disabled]),[['banco_tab',true,false],['aki',false,true]],'Banco pronto marcado; AKI sem escolha');
   assert.ok(doc.querySelector('.module-empty-notice').hidden);
   assert.ok(!doc.querySelector('#home').classList.contains('module-empty'));
 
@@ -163,7 +164,8 @@ const visibleProviders=doc=>[...doc.querySelectorAll('#individualChoice input[na
   const notice=doc.querySelector('.module-empty-notice');
   assert.equal(notice.hidden,false);assert.ok(doc.querySelector('#home').classList.contains('module-empty'));
   assert.match(notice.textContent,/Amigoz: A API Amigoz não está configurada/);
-  assert.match(notice.textContent,/AKI Capital: A ApoiarCred ainda não cadastrou/);
+  assert.match(notice.textContent,/Banco Tabela: A ApoiarCred ainda não cadastrou/);
+  assert.match(notice.textContent,/AKI Capital: consulta pela API da AKI Capital, que ainda não está configurada/);
   assert.equal(doc.querySelector('.coef-request').hidden,true);
  }
  console.log('modules ok');

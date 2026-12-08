@@ -32,7 +32,7 @@ function campaignPace(rows,now=Date.now()){
 function campaignEta(campaign, rows, pending, running, now=Date.now(), pace=null){
  pace=pace||campaignPace(rows,now);
  if(!pending)return pace.total?'Campanha finalizada.':'';
- if(campaign.paused)return 'Previsão suspensa enquanto a campanha estiver pausada.';
+ if(campaign.paused)return 'Previsão suspensa enquanto o lote estiver pausado.';
  if(!running)return 'Previsão disponível quando o processamento estiver em andamento.';
  const {count,first,last}=pace;
  if(count<3||last-first<30_000||now-last>2*60_000){
@@ -171,7 +171,7 @@ function actionCell(r){
 setTableHead=function(service,id){const columns=['Cliente','Resultado',...(service==='tjba_margem'?['Empréstimo','Cartão','Vínculo']:['Saldo devedor','Parcela','Consultado em']),'Ação'];$('#'+id).innerHTML='<tr>'+columns.map(x=>`<th>${x}</th>`).join('')+'</tr>';};
 rowsHTML=function(rows){return rows.map(r=>{const margin=r.servico==='tjba_margem';return `<tr><td><strong>${escapeHTML(r.nome)}</strong><span class="cell-sub">${escapeHTML(formatCpf(r.cpf))}</span><span class="cell-sub">${escapeHTML(margin?convenioLabel(r.convenio):r._pedido?'Master'+(r.convenio_nome?' · '+r.convenio_nome:''):'Digi+')}</span></td><td><span class="pill ${statusTone(r.status)}">${escapeHTML(margin&&r.status==='Aguardando'&&consigxHorario(r.convenio)?.aberto===false?'Agendada · começa às '+consigxHorarios[r.convenio].abre:statusLabel(r.status,r))}</span>${r._pedido?'':resultProgress(r)}${(r._pedido?r.message:resultMessage(r))?`<small class="cell-sub">${escapeHTML(r._pedido?r.message:resultMessage(r))}</small>`:''}</td>${margin?`<td class="amount">${moneyTjba(r.emprestimo_disponivel)}</td><td class="amount">${cardTjba(r,r.cartao_disponivel)}</td><td><strong>${escapeHTML(r.matricula||'—')}</strong><span class="cell-sub">${escapeHTML(r.situacao_atual||'—')}</span><span class="cell-sub">${escapeHTML(r.tipo_servidor||'')}</span></td>`:`<td class="amount">${moneyTjba(r.saldo)}</td><td class="amount">${moneyTjba(r.valorParcela)}<span class="cell-sub">${r.parcelas==null?'':escapeHTML(r.parcelas)+' parcelas'}</span></td><td>${r.consultado_em?new Date(r.consultado_em).toLocaleString('pt-BR'):'—'}</td>`}<td>${actionCell(r)}</td></tr>`;}).join('')||'<tr><td colspan="7" class="empty">Nenhum resultado com esses filtros.</td></tr>';};
 const campaignGroups=[
- ['digimais_saldo_parcela','Digi+ · Saldo e parcela'],
+ ['digimais_saldo_parcela','Digi+ · Saldo e parcela'],['master_saldo','Master · Saldo'],
  ['tjba_margem','ConsigX · Margem'],['amigoz','Amigoz']
 ];
 const campaignPhases=[['active','Em andamento'],['paused','Pausadas'],['done','Concluídas']];
@@ -179,11 +179,13 @@ function renderCampaignList(){
  const query=$('#campaignSearch').value.trim().toLowerCase();
  const phase=$('#campaignStatus').value;
  const service=$('#campaignServiceFilter').value;
+ // Dentro de um módulo, só os lotes dele (lotes.js diz quais serviços).
+ const allowed=typeof moduleLoteServices==='function'?moduleLoteServices():null;
  const groups=new Map();
  const list=[...campaigns].sort((a,b)=>new Date(a.created_at)-new Date(b.created_at)||a.id.localeCompare(b.id));
  for(const campaign of list){
   const type=campaign.servico||'digimais_saldo_parcela';
-  if((service&&type!==service)||(query&&!campaign.nome.toLowerCase().includes(query)))continue;
+  if((allowed&&!allowed.includes(type))||(service&&type!==service)||(query&&!campaign.nome.toLowerCase().includes(query)))continue;
   const summary=campaignSummary(campaign),rows=summary.phaseRows;
   const state=campaignPhase(campaign,rows);
   if(phase&&state!==phase)continue;
@@ -198,7 +200,8 @@ function renderCampaignList(){
    <progress max="100" value="${pct}" aria-label="Progresso da campanha"></progress>
    <small>${processed} de ${totals.total} processados · ${totals.errors+totals.review+totals.interrupted} para revisar</small></button>`);
  }
- if(typeof amigozCampaignCards==='function')amigozCampaignCards(groups,{query,phase,service});
+ if(typeof amigozCampaignCards==='function')amigozCampaignCards(groups,{query,phase,service,allowed});
+ if(typeof masterLoteCards==='function')masterLoteCards(groups,{query,phase,service,allowed});
  const sections=campaignGroups.map(([type,title])=>{
   const states=campaignPhases.map(([state,label])=>{
    const cards=groups.get(type+':'+state);
@@ -206,7 +209,7 @@ function renderCampaignList(){
   }).join('');
   return states?`<section class="campaign-group"><h3>${title}</h3>${states}</section>`:'';
  }).join('');
- $('#campaignList').innerHTML=sections||'<p class="empty">Nenhuma campanha encontrada. Crie uma nova campanha ou ajuste os filtros.</p>';
+ $('#campaignList').innerHTML=sections||'<p class="empty">Nenhum lote encontrado. Crie uma nova consulta em lote ou ajuste os filtros.</p>';
 }
 const legacyCampaigns=renderCampaigns;
 renderCampaigns=function(){
@@ -217,10 +220,10 @@ renderCampaigns=function(){
  const summary=campaignSummary(c),n=summary.n,pct=n.total?Math.round(100*(n.total-n.waiting)/n.total):0;
  $('#campaignState').textContent=queryDescription(c)+' · '+campaignPhaseLabel(c,summary.phaseRows);
  $('#campaignProgress').innerHTML=`<div><strong>${pct}% processado</strong><span>${n.total-n.waiting} de ${n.total} clientes</span></div><progress max="100" value="${pct}" aria-label="Progresso total da campanha"></progress>`;
- const running=summary.running,runningCount=summary.runningCount;$('#campaignLive').textContent=c.auto_paused?'Pausa automática após 10 erros ou pedidos de revisão consecutivos. '+(runningCount?'As consultas em andamento vão terminar. ':'')+'Retome a campanha após conferir o log.':runningCount?running.map(r=>'Consultando: '+r.nome+' · '+r.cpf).join(' | '):c.paused?'Campanha pausada. Retome para continuar pelos clientes pendentes.':n.waiting?'Aguardando sua vez na fila. Campanhas anteriores são processadas primeiro.':'Processamento finalizado. Confira os resultados ou repita apenas erros e revisões.';
+ const running=summary.running,runningCount=summary.runningCount;$('#campaignLive').textContent=c.auto_paused?'Pausa automática após 10 erros ou pedidos de revisão consecutivos. '+(runningCount?'As consultas em andamento vão terminar. ':'')+'Retome o lote após conferir o log.':runningCount?running.map(r=>'Consultando: '+r.nome+' · '+r.cpf).join(' | '):c.paused?'Campanha pausada. Retome para continuar pelos clientes pendentes.':n.waiting?'Aguardando sua vez na fila. Campanhas anteriores são processadas primeiro.':'Processamento finalizado. Confira os resultados ou repita apenas erros e revisões.';
  const eta=campaignEta(c,summary.rows||[],n.waiting,runningCount,Date.now(),summary.pace);
  if($('#campaignEta').textContent!==eta)$('#campaignEta').textContent=eta;
- $('#pauseCampaign').disabled=changingCampaign||(c.paused&&runningCount>0)||(!n.waiting&&!runningCount&&!c.paused);$('#pauseCampaign').textContent=c.paused?(runningCount?'Pausando…':'Retomar campanha'):'Pausar campanha';
+ $('#pauseCampaign').disabled=changingCampaign||(c.paused&&runningCount>0)||(!n.waiting&&!runningCount&&!c.paused);$('#pauseCampaign').textContent=c.paused?(runningCount?'Pausando…':'Retomar lote'):'Pausar lote';
  const search=$('#campaignClientSearch').value.trim().toLowerCase(),filter=$('#campaignClientStatus').value;
  const key=JSON.stringify([c.id,search,filter]);
  if(key!==campaignPageKey){campaignPage=1;campaignPageKey=key;}
@@ -236,7 +239,7 @@ renderCampaigns=function(){
  setTableHead(c.servico,'campaignHead');
  let index=0;
  $('#campaignRows').innerHTML=rowsHTML(visible.map(item=>item.row))
-  .replace(/<button data-retry="[^"]+">Tentar novamente<\/button>/g,'<span class="cell-sub">Use “Repetir consultas com falha” da campanha.</span>')
+  .replace(/<button data-retry="[^"]+">Tentar novamente<\/button>/g,'<span class="cell-sub">Use “Repetir consultas com falha” do lote.</span>')
   .replace(/<tr><td>/g,()=>'<tr><td><span class="row-number">'+visible[index++].rank+'</span>');
 };
 const refreshCampaignsButton=$('#refreshCampaigns');
@@ -279,7 +282,7 @@ updateServiceCopy();syncQueryContext();render();
 const creationPanel=$('#newCampaignPanel'),creationContent=creationPanel.querySelector(':scope > div');
 const contextAnchor=document.createElement('div');$('#serviceContext').before(contextAnchor);
 const originalCreationNodes=[...creationContent.childNodes];
-creationContent.innerHTML='<div class="wizard-steps" aria-label="Etapas da campanha"><button type="button" data-step="1">1 <span>Consulta</span></button><button type="button" data-step="2">2 <span>Planilha</span></button><button type="button" data-step="3">3 <span>Conferir</span></button></div><div id="campaignStep1" class="wizard-stage"><h3>Defina o contexto da campanha</h3><p>Selecione a consulta disponível. Para margem, confira o estado e o convênio antes de enviar a planilha.</p></div><div id="campaignStep2" class="wizard-stage" hidden><h3>Nomeie a campanha e envie os clientes</h3></div><div id="campaignStep3" class="wizard-stage" hidden><h3>Confira antes de iniciar</h3><div id="campaignConfirmation"></div></div><p id="wizardFeedback" class="wizard-feedback" role="status"></p><div class="wizard-navigation"><button id="wizardBack" type="button">Voltar</button><button id="wizardNext" type="button" class="primary">Continuar →</button></div>';
+creationContent.innerHTML='<div class="wizard-steps" aria-label="Etapas do lote"><button type="button" data-step="1">1 <span>Consulta</span></button><button type="button" data-step="2">2 <span>Planilha</span></button><button type="button" data-step="3">3 <span>Conferir</span></button></div><div id="campaignStep1" class="wizard-stage"><h3>Defina o tipo de consulta</h3><p>Selecione a consulta disponível. Para margem, confira o estado e o convênio antes de enviar a planilha.</p></div><div id="campaignStep2" class="wizard-stage" hidden><h3>Nomeie o lote e envie os clientes</h3></div><div id="campaignStep3" class="wizard-stage" hidden><h3>Confira antes de iniciar</h3><div id="campaignConfirmation"></div></div><p id="wizardFeedback" class="wizard-feedback" role="status"></p><div class="wizard-navigation"><button id="wizardBack" type="button">Voltar</button><button id="wizardNext" type="button" class="primary">Continuar →</button></div>';
 for(const node of originalCreationNodes){const lastStep=['import'].includes(node.id);$('#campaignStep'+(lastStep?'3':'2')).appendChild(node);}
 let creationStep=1;
 function drawCreationStep(moveFocus=false){
@@ -292,12 +295,12 @@ function drawCreationStep(moveFocus=false){
  for(let i=1;i<=3;i++)$('#campaignStep'+i).hidden=i!==creationStep;
  creationContent.querySelectorAll('[data-step]').forEach(b=>{b.classList.toggle('current',Number(b.dataset.step)===creationStep);b.disabled=Number(b.dataset.step)>creationStep;b.setAttribute('aria-current',Number(b.dataset.step)===creationStep?'step':'false');});
  $('#wizardBack').hidden=creationStep===1;$('#wizardNext').hidden=creationStep===3;
- if(creationStep===3)$('#campaignConfirmation').innerHTML=`<div class="confirmation-title"><strong>${escapeHTML($('#campaignName').value)}</strong><span>${escapeHTML(queryDescription({servico:selectedService(),convenio:selectedConvenio()}))}</span></div><div class="confirmation-count">${pending.length}<small>clientes válidos na fila</small></div><p>Os clientes começam na ordem da planilha. Você pode pausar e retomar pelo painel da campanha.</p><p class="muted">${pending.slice(0,4).map(r=>escapeHTML(r.nome)+' · '+escapeHTML(formatCpf(r.cpf))).join('<br>')}</p>`;
+ if(creationStep===3)$('#campaignConfirmation').innerHTML=`<div class="confirmation-title"><strong>${escapeHTML($('#campaignName').value)}</strong><span>${escapeHTML(queryDescription({servico:selectedService(),convenio:selectedConvenio()}))}</span></div><div class="confirmation-count">${pending.length}<small>clientes válidos na fila</small></div><p>Os clientes começam na ordem da planilha. Você pode pausar e retomar pelo painel do lote.</p><p class="muted">${pending.slice(0,4).map(r=>escapeHTML(r.nome)+' · '+escapeHTML(formatCpf(r.cpf))).join('<br>')}</p>`;
 }
 function moveQueryContext(){if(currentPage==='campaigns')$('#campaignStep1').appendChild($('#serviceContext'));else if(currentPage==='home'&&$('#individualServiceContext'))$('#individualServiceContext').appendChild($('#serviceContext'));else contextAnchor.after($('#serviceContext'));syncQueryContext();}
 const workspaceNavigate=navigate;navigate=function(page){workspaceNavigate(page);moveQueryContext();};
 creationPanel.ontoggle=()=>{if(!creationPanel.open){creationStep=1;drawCreationStep();}moveQueryContext();};
-$('#wizardNext').onclick=()=>{if(creationStep===2){if(!$('#campaignName').value.trim()){$('#wizardFeedback').textContent='Informe o nome da campanha.';$('#campaignName').focus();return;}const quotaError=typeof campaignImportError==='function'?campaignImportError(pending.length):'';if(readingImport||!pending.length||importError||quotaError){$('#wizardFeedback').textContent=quotaError||importError||(readingImport?'Aguarde a leitura da planilha.':'Envie uma planilha válida antes de continuar.');return;}}creationStep=Math.min(3,creationStep+1);drawCreationStep(true);};
+$('#wizardNext').onclick=()=>{if(creationStep===2){if(!$('#campaignName').value.trim()){$('#wizardFeedback').textContent='Informe o nome do lote.';$('#campaignName').focus();return;}const quotaError=typeof campaignImportError==='function'?campaignImportError(pending.length):'';if(readingImport||!pending.length||importError||quotaError){$('#wizardFeedback').textContent=quotaError||importError||(readingImport?'Aguarde a leitura da planilha.':'Envie uma planilha válida antes de continuar.');return;}}creationStep=Math.min(3,creationStep+1);drawCreationStep(true);};
 $('#wizardBack').onclick=()=>{creationStep=Math.max(1,creationStep-1);drawCreationStep(true);};
 creationContent.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>{creationStep=Number(b.dataset.step);drawCreationStep(true);});
 drawCreationStep();moveQueryContext();
@@ -313,7 +316,7 @@ simplifyMarginForm();
 // title and a Cancel button, added after the wizard took over the panel's content div.
 {
  const head=document.createElement('div');head.className='new-campaign-head';
- head.innerHTML='<h2>Nova campanha</h2><button type="button" id="closeNewCampaign">Cancelar</button>';
+ head.innerHTML='<h2>Nova consulta em lote</h2><button type="button" id="closeNewCampaign">Cancelar</button>';
  creationPanel.querySelector(':scope > summary').after(head);
  $('#closeNewCampaign').onclick=()=>{creationPanel.open=false;};
 }

@@ -84,7 +84,7 @@
  individualRecords=function(...args){
   const rows=baseIndividual(...args);
   if(!saldoModule()||selectedService()!=='digimais_saldo_parcela')return rows;
-  const master=pedidos.filter(p=>p.modulo==='saldo'&&p.provedor==='master').map(masterRow);
+  const master=pedidos.filter(p=>p.modulo==='saldo'&&p.provedor==='master'&&!p.lote_id).map(masterRow);
   if(!master.length)return rows;
   // Ordem de solicitação: o pedido mais recente primeiro, consultas Digi+ e pedidos Master juntos.
   return rows.concat(master).sort((a,b)=>String(b.created_at||b.date).localeCompare(String(a.created_at||a.date)));

@@ -20,7 +20,7 @@
  groups.querySelector('.campaign-group-action').append($('#retryCampaign'));
 
  const danger=document.createElement('section');danger.className='campaign-danger';danger.setAttribute('aria-labelledby','campaignDangerTitle');
- danger.innerHTML='<div><h3 id="campaignDangerTitle">Excluir campanha</h3><p id="campaignDangerText">Apaga a campanha e todas as consultas e resultados dela. Não há como recuperar.</p></div>';
+ danger.innerHTML='<div><h3 id="campaignDangerTitle">Excluir lote</h3><p id="campaignDangerText">Apaga o lote e todas as consultas e resultados dela. Não há como recuperar.</p></div>';
  danger.append($('#deleteCampaign'));detail.append(danger);
 
  const fmt=new Intl.NumberFormat('pt-BR');

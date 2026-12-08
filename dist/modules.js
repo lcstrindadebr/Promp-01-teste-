@@ -135,6 +135,8 @@ function commonStateOf(moduleId,codigo){return moduleResult(moduleId,codigo)?.es
  // Bancos por tabela prontos na promotora (simuladores.js devolve só os liberados para ela).
  const simOk=x=>typeof simPronto==='function'?simPronto(x):x.ativo;
  const coefBanks=()=>typeof simConfig!=='undefined'&&Array.isArray(simConfig)?simConfig.filter(x=>x.tipo==='coeficiente'&&simOk(x)&&x.convenios.length):[];
+ // Bancos do Saque complementar que consultam por API ainda não disponível (aparecem, sem escolha).
+ const saquePending=[{id:'aki',nome:'AKI Capital',sub:'Consulta pela API da AKI Capital · API ainda não configurada'}];
  // Saque complementar sem nenhum banco pronto: o que falta, em vez de um formulário que falha.
  const saqueNotice=document.createElement('section');saqueNotice.className='card module-empty-notice';saqueNotice.hidden=true;
  saqueNotice.setAttribute('role','status');
@@ -142,9 +144,10 @@ function commonStateOf(moduleId,codigo){return moduleResult(moduleId,codigo)?.es
  function fillSaqueNotice(){
   const pend=(typeof simConfig!=='undefined'&&Array.isArray(simConfig)?simConfig:[]).filter(x=>!simOk(x)&&x.pendencia);
   const key=pend.map(x=>x.codigo+':'+x.pendencia).join('|');if(saqueNotice.dataset.key===key)return;saqueNotice.dataset.key=key;
+  const aki=saquePending.map(x=>`<li><strong>${esc(x.nome)}</strong>: consulta pela API da AKI Capital, que ainda não está configurada.</li>`).join('');
   saqueNotice.innerHTML=`<h2>Nenhum banco pronto no Saque complementar</h2>`+(pend.length
-   ?`<p>O módulo está liberado, mas os bancos ainda não podem simular:</p><ul>${pend.map(x=>`<li><strong>${esc(x.banco)}</strong>: ${esc(x.pendencia)}</li>`).join('')}</ul>`
-   :`<p>Nenhum banco foi liberado para a sua promotora. Fale com a ApoiarCred para liberar o Amigoz ou um banco por tabela.</p>`);
+   ?`<p>O módulo está liberado, mas os bancos ainda não podem consultar:</p><ul>${pend.map(x=>`<li><strong>${esc(x.banco)}</strong>: ${esc(x.pendencia)}</li>`).join('')}${aki}</ul>`
+   :`<p>Nenhum banco foi liberado para a sua promotora. Fale com a ApoiarCred para liberar o Amigoz.</p><ul>${aki}</ul>`);
  }
  function fillCoefPanel(){
   const sim=coefBanks().find(x=>x.codigo===bankChoice.saque);if(!sim)return;
@@ -206,12 +209,13 @@ function commonStateOf(moduleId,codigo){return moduleResult(moduleId,codigo)?.es
   const modeField=$('#amigozMode')?.closest('div');if(modeField)modeField.hidden=open;
   const agreement=$('#amigozConsultForm .amigoz-form-group');if(agreement)agreement.hidden=open&&m.id==='margem';
   relabel(open?m:null);
-  box.hidden=!open||(m.id==='saldo'&&!requestOpen)||(m.id==='saque'&&saqueBanks.length<2);
+  box.hidden=!open||(m.id==='saldo'&&!requestOpen)||(m.id==='saque'&&saqueEmpty);
   if(box.hidden){box.dataset.key='';return;}
   const card=(name,value,checked,title,sub)=>`<label><input type="radio" name="${name}" value="${esc(value)}"${checked?' checked':''}><span><strong>${esc(title)}</strong><small>${esc(sub)}</small></span></label>`;
   if(m.id==='saque'){
    const key='saque:'+bankChoice.saque+':'+saqueBanks.map(b=>b.id).join('+');if(box.dataset.key===key)return;box.dataset.key=key;
-   box.innerHTML=`<fieldset class="consultation-options"><legend>Banco</legend><div class="consultation-options-grid">${saqueBanks.map(b=>card('moduleSaqueBank',b.id,bankChoice.saque===b.id,b.nome,b.sub)).join('')}</div></fieldset>`;
+   const pending=saquePending.map(b=>`<label class="bank-pending"><input type="radio" name="moduleSaqueBank" value="${esc(b.id)}" disabled><span><strong>${esc(b.nome)}</strong><small>${esc(b.sub)}</small></span></label>`).join('');
+   box.innerHTML=`<fieldset class="consultation-options"><legend>Banco</legend><div class="consultation-options-grid">${saqueBanks.map(b=>card('moduleSaqueBank',b.id,bankChoice.saque===b.id,b.nome,b.sub)).join('')}${pending}</div></fieldset>`;
    return;
   }
   if(m.id==='saldo'){
@@ -284,8 +288,8 @@ function commonStateOf(moduleId,codigo){return moduleResult(moduleId,codigo)?.es
  function updateCrumb(){
   const m=currentModule&&moduleById(currentModule),crumb=$('#pageBreadcrumb');
   if(!m||!onModulePage()||!crumb)return;
-  // Campanhas: breadcrumb.js já escreveu "Campanhas › nome da campanha"; o módulo vem antes.
-  const rest=currentPage==='campaigns'?(crumb.textContent.match(/Campanhas.*$/)?.[0]||'Campanhas'):'Consulta individual';
+  // Em lote: breadcrumb.js já escreveu "Consulta em lote › nome do lote"; o módulo vem antes.
+  const rest=currentPage==='campaigns'?(crumb.textContent.match(/Consulta em lote.*$/)?.[0]||'Consulta em lote'):'Consulta individual';
   crumb.textContent=m.nome+' › '+rest;
  }
  // Sem módulo escolhido (ex.: aberto pelo Início), o módulo vem do serviço selecionado.
@@ -295,7 +299,8 @@ function commonStateOf(moduleId,codigo){return moduleResult(moduleId,codigo)?.es
   const amigoz=document.querySelector('#individualChoice input[name="consultationProvider"][value="amigoz"]')?.checked;
   const service=amigoz&&currentPage==='home'?'amigoz':$('#serviceSelect')?.value;
   const has=id=>mods.some(m=>m.id===id&&m.provedores.some(p=>p.servico===service));
-  if(currentModule&&has(currentModule))return;
+  // Na consulta em lote, o módulo aberto manda (a lista e a criação são só dele).
+  if(currentModule&&(currentPage==='campaigns'&&mods.some(x=>x.id===currentModule)||has(currentModule)))return;
   const guess=moduleForService(service);
   currentModule=has(guess)?guess:(mods.find(m=>m.provedores.some(p=>p.servico===service))||mods[0]).id;
  }

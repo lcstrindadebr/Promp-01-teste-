@@ -22,7 +22,7 @@ $('#deleteCampaign').onclick=async()=>{
  // Números do banco (campaignSummary): as consultas da campanha não ficam todas no navegador.
  const summary=campaignSummary(campaign),rows=campaignRecords(campaign.id);
  const running=summary.runningCount?' O atendimento já iniciado no banco pode continuar até encerrar.':'';
- if(!(await askConfirm(`Todas as ${summary.n.total} consultas, resultados e simulações desta campanha serão apagados definitivamente.${running}`,{title:`Excluir a campanha "${campaign.nome}"?`,confirmLabel:'Excluir campanha',danger:true,typed:'EXCLUIR'})))return;
+ if(!(await askConfirm(`Todas as ${summary.n.total} consultas, resultados e simulações deste lote serão apagados definitivamente.${running}`,{title:`Excluir o lote "${campaign.nome}"?`,confirmLabel:'Excluir lote',danger:true,typed:'EXCLUIR'})))return;
  if(deletionBusy||!authenticated||activeCampaign!==campaign.id)return;
  deletionBusy=true;$('#deleteCampaign').disabled=true;const epoch=authEpoch;
  try{

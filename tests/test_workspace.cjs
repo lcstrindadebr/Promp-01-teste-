@@ -43,7 +43,7 @@ const {setup,response}=require('./test_frontend.cjs');
   ];
  })()`,t.ctx);
  assert.match(eta[0],/Conclusão estimada em 4 min/);
- assert.match(eta[1],/pausada/);
+ assert.match(eta[1],/pausado/);
  assert.match(eta[2],/processamento estiver em andamento/);
  assert.match(eta[3],/Calculando/);
  assert.match(eta[4],/Calculando/);

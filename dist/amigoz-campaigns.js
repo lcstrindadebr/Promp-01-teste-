@@ -4,9 +4,10 @@ campaignFeedback.className='muted';
 campaignFeedback.setAttribute('role','status');
 $('#campaignList').before(campaignFeedback);
 
-function amigozCampaignCards(groups,{query,phase,service}){
+function amigozCampaignCards(groups,{query,phase,service,allowed}){
  if(amigozCampaignEpoch!==authEpoch||(service&&service!=='amigoz'))return;
  for(const row of amigozCampaignRows){
+  if(allowed&&!(row.modo==='ambos'?allowed.some(x=>x.startsWith('amigoz_')):allowed.includes('amigoz_'+(row.modo||'saque'))))continue;
   const state=row.pendentes?'active':'done';
   if((phase&&phase!==state)||(query&&!row.nome.toLowerCase().includes(query)))continue;
   const key='amigoz:'+state;
@@ -46,31 +47,41 @@ async function refreshAmigozCampaignList(){
 }
 
 $('#campaignServiceFilter').add(new Option('Amigoz','amigoz'));
+// Nova consulta em lote: só os bancos do módulo aberto (lotes.js diz quais); fora de um módulo, todos os liberados.
 const newCampaign=document.createElement('button');
-newCampaign.type='button';newCampaign.className='primary';newCampaign.textContent='Nova campanha';
+newCampaign.type='button';newCampaign.className='primary';newCampaign.textContent='Nova consulta em lote';newCampaign.dataset.newLote='';
 const choices=document.createElement('div');
 choices.className='actions';choices.hidden=true;
-for(const [label,service] of [['Digi+','digimais_saldo_parcela'],['ConsigX','tjba_margem'],['Amigoz','amigoz']]){
+const loteChoices=[['Digi+','digimais_saldo_parcela'],['Master','master_saldo'],['ConsigX','tjba_margem'],['Amigoz · margem','amigoz_margem'],['Amigoz · saque','amigoz_saque']];
+function openLoteChoice(service){
+ choices.hidden=true;newCampaign.setAttribute('aria-expanded','false');
+ if(service==='amigoz_margem'||service==='amigoz_saque'){crmOpenClientImport(true,service);return;}
+ if(service==='master_saldo'){if(typeof openMasterLote==='function')openMasterLote();return;}
+ const select=$('#serviceSelect');
+ select.value=service;select.onchange?.();
+ const panel=$('#newCampaignPanel');
+ panel.open=true;panel.scrollIntoView({block:'nearest'});
+}
+function loteChoiceAllowed(service){
+ const inModule=typeof moduleLoteChoices==='function'?moduleLoteChoices():null;
+ if(inModule)return inModule.includes(service);
+ if(service.startsWith('amigoz_'))return !!(currentAccess?.active&&(currentAccess.role==='admin'||(currentAccess.allow_amigoz&&!currentAccess.trial_expired)));
+ if(service==='master_saldo')return !!moduleById('saldo')?.provedores.some(p=>p.id==='master'&&p.lote);
+ return [...$('#serviceSelect').options].some(option=>option.value===service&&!option.disabled);
+}
+for(const [label,service] of loteChoices){
  const choice=document.createElement('button');
- choice.type='button';choice.textContent=label;
- choice.onclick=()=>{
-  choices.hidden=true;newCampaign.setAttribute('aria-expanded','false');
-  if(service==='amigoz'){crmOpenClientImport(true);return;}
-  const select=$('#serviceSelect');
-  select.value=service;select.onchange?.();
-  const panel=$('#newCampaignPanel');
-  panel.open=true;panel.scrollIntoView({block:'nearest'});
- };
+ choice.type='button';choice.textContent=label;choice.dataset.loteChoice=service;
+ choice.onclick=()=>openLoteChoice(service);
  choices.append(choice);
 }
 newCampaign.setAttribute('aria-expanded','false');
 newCampaign.onclick=()=>{
- for(const [index,choice] of [...choices.children].entries()){
-  const service=['digimais_saldo_parcela','tjba_margem','amigoz'][index];
-  choice.hidden=service==='amigoz'
-   ?!(currentAccess?.active&&(currentAccess.role==='admin'||(currentAccess.allow_amigoz&&!currentAccess.trial_expired)))
-   :![...$('#serviceSelect').options].some(option=>option.value===service&&!option.disabled);
- }
+ const visible=[];
+ for(const choice of choices.children){choice.hidden=!loteChoiceAllowed(choice.dataset.loteChoice);if(!choice.hidden)visible.push(choice.dataset.loteChoice);}
+ // Um só banco no módulo: abre direto.
+ if(visible.length===1&&choices.hidden){openLoteChoice(visible[0]);return;}
+ if(!visible.length){toast('Nenhum banco deste módulo tem consulta em lote liberada.');return;}
  choices.hidden=!choices.hidden;
  newCampaign.setAttribute('aria-expanded',String(!choices.hidden));
 };

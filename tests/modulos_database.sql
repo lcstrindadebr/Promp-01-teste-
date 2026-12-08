@@ -33,13 +33,14 @@ begin
   where not exists(select 1 from apoiarcred_private.modulo_resultados r where r.modulo_id='saldo' and r.codigo=s))
  then raise exception 'Status Digi+ sem resultado no módulo de saldo';end if;
 
- -- Só Digi+ em campanha: só o módulo de saldo, com Digi+ em lote e sem consulta individual.
+ -- Só Digi+ em campanha: só o módulo de saldo, com Digi+ e Master em lote e sem consulta individual.
  a:=apoiarcred_private.access_for(f.saldo);mods:=a->'modulos';
  if a->'services' is null then raise exception 'services sumiu de my_access';end if;
  select string_agg(m->>'id',',' order by (m->>'ordem')::int) into ids from jsonb_array_elements(mods) m;
  if ids is distinct from 'saldo' then raise exception 'Empresa saldo vê módulos %',ids;end if;
  if mods->0->'provedores'->0->>'id'<>'digimais' or (mods->0->'provedores'->0->>'lote')::boolean is not true
-  or (mods->0->'provedores'->0->>'individual')::boolean is not false or jsonb_array_length(mods->0->'provedores')<>1
+  or (mods->0->'provedores'->0->>'individual')::boolean is not false or jsonb_array_length(mods->0->'provedores')<>2
+  or mods->0->'provedores'->1->>'id'<>'master' or (mods->0->'provedores'->1->>'individual')::boolean
  then raise exception 'Bancos do saldo errados: %',mods->0->'provedores';end if;
  if mods->0->'resultados'->2->>'estado'<>'positivo' then raise exception 'Resultados fora de ordem';end if;
 
@@ -68,7 +69,10 @@ begin
   where m.user_id=f.saldo and g.tenant_id=m.tenant_id and g.permission_key='consulta.digimais.individual';
  select string_agg(p->>'id',',') into banks from jsonb_array_elements(apoiarcred_private.access_for(f.saldo)->'modulos') m,
   jsonb_array_elements(m->'provedores') p;
- if banks is distinct from 'digimais' then raise exception 'Master não saiu com o Digi+: %',banks;end if;
+ -- Sem o individual, o Master continua só para o lote (acompanha o lote Digi+).
+ if banks is distinct from 'digimais,master' then raise exception 'Master sumiu do lote: %',banks;end if;
+ if exists(select 1 from jsonb_array_elements(apoiarcred_private.access_for(f.saldo)->'modulos') m,jsonb_array_elements(m->'provedores') p
+   where p->>'id'='master' and ((p->>'individual')::boolean or not (p->>'lote')::boolean)) then raise exception 'Master individual não saiu com o Digi+';end if;
 end $$;
 
 -- O catálogo não é lido direto pelo painel: só por my_access.

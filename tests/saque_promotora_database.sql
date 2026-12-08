@@ -1,5 +1,7 @@
 -- Fase 1b: Saque complementar e simuladores liberados por promotora; Amigoz só com a API pronta na promotora.
 begin;
+-- O simulador por tabela continua existindo; a AKI foi desligada em produção (agora é consulta por API).
+update public.simuladores set ativo=true where codigo='aki_siape';
 create temporary table sp as select gen_random_uuid() dono,gen_random_uuid() colega,gen_random_uuid() adm,null::uuid t;
 grant select on sp to authenticated;
 insert into auth.users(id,aud,role,email) select x,'authenticated','authenticated',x::text||'@sp.invalid' from sp,unnest(array[dono,colega,adm]) x;

@@ -435,3 +435,14 @@ td:has(>.row-action){width:1%;white-space:nowrap}
 .partner-module-bank span{display:grid;gap:2px;min-width:0}
 .partner-module-bank small{color:var(--c-text-3)}
 .partner-module-bank .partner-module-warn{color:var(--c-warning-800)}
+/* Banco que consulta por API ainda indisponível (AKI Capital no Saque complementar) */
+.consultation-options-grid label.bank-pending{cursor:not-allowed}
+.consultation-options-grid label.bank-pending > span{background:transparent;border-style:dashed;color:var(--c-text-3)}
+.consultation-options-grid label.bank-pending strong{color:var(--c-text-2)}
+.partner-module-pending{border-style:dashed}
+/* Lote do Master: limite do dia e erros da planilha */
+.master-lote-dialog form{display:grid;gap:8px}
+.master-lote-cota{padding:8px 12px;border-left:3px solid var(--c-brand-500);background:var(--c-surface-2,transparent);font-variant-numeric:tabular-nums}
+.master-lote-errors{margin:4px 0 0;padding-left:18px;color:var(--c-warning-800)}
+.master-lote-warn{color:var(--c-warning-800);font-weight:600}
+.master-lote-dialog footer{display:flex;gap:8px;justify-content:flex-end;margin-top:8px}
