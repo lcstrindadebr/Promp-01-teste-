@@ -7,7 +7,7 @@ let dashboardTimer=0,dashboardLastRender=0;
 const dashboardSection=document.createElement('section');
 dashboardSection.id='dashboard';dashboardSection.className='hide';dashboardSection.setAttribute('aria-labelledby','dashboardTitle');
 // Swiss design (docs/diretrizes/estilo-visual.md): a página se lê na ordem
-// onde estou → 01 o que exige ação → 02 os números → 03 o que está andando → 04 os detalhes.
+// onde estou → 01 o que exige ação → 02 a carteira (CRM) → 03 o que está andando → 04 o desempenho (gráficos).
 dashboardSection.innerHTML=`<header class="dashboard-header page-head"><div><h1 id="dashboardTitle">Início</h1><p id="dashboardDate"></p></div>
 <div class="dashboard-actions page-actions"><button type="button" data-dashboard-go="clients">Importar clientes</button><button type="button" data-dashboard-go="campaign">Nova campanha</button><button type="button" class="primary" data-dashboard-go="individual">Nova consulta individual</button></div></header>
 <div id="dashboardQuota" class="dashboard-quota" hidden></div>
@@ -17,18 +17,17 @@ dashboardSection.innerHTML=`<header class="dashboard-header page-head"><div><h1 
   <div class="sw-alerts">
    <div class="sw-alert" data-tone="warn" id="dashReviewCard"><span class="st st-warn"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>Revisão</span><strong class="sw-num" id="dashReview">0</strong><p>consultas precisam de conferência manual.</p><button type="button" class="sw-link" data-dashboard-go="review">Revisar agora<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
    <div class="sw-alert" data-tone="warn" id="dashErrorsCard"><span class="st st-warn"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/></svg>Erro</span><strong class="sw-num" id="dashErrors">0</strong><p>consultas com erro ou interrompidas podem ser refeitas.</p><button type="button" class="sw-link" data-dashboard-go="errors">Ver e refazer<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
-   <div class="sw-alert" data-dashboard-tile="opportunities"><span class="st st-ok"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Oportunidades</span><strong class="sw-num" id="dashOpportunities">—</strong><p>oportunidades abertas no funil · <span id="dashOpportunitiesSub">No funil do CRM</span></p><button type="button" class="sw-link" data-dashboard-go="opportunities">Ver oportunidades<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
   </div>
  </div>
 </section>
 <section class="sw-sec" aria-labelledby="dashNumbersTitle">
- <div class="sw-sec-head"><span class="sw-idx">02</span><h2 id="dashNumbersTitle">Números da operação</h2><p>Todas as consultas<span data-dashboard-tile="clients"> · <button type="button" class="sw-inline-link" data-dashboard-go="clients"><b id="dashClients">—</b> clientes no CRM</button></span></p></div>
+ <div class="sw-sec-head"><span class="sw-idx">02</span><h2 id="dashNumbersTitle">Sua carteira</h2><p>Clientes e oportunidades do CRM</p></div>
  <div class="sw-sec-body">
   <div class="sw-kpis">
-   <div class="sw-kpi" data-dashboard-tile="queue"><span>Na fila</span><strong class="sw-num" id="dashQueue">0</strong><small id="dashQueueSub">Nenhuma consulta aguardando</small></div>
-   <div class="sw-kpi" data-dashboard-tile="today"><span>Clientes</span><strong class="sw-num" id="dashFound">0</strong><small><b id="dashToday">0</b> concluídas hoje</small></div>
-   <div class="sw-kpi"><span>Saldo indisponível</span><strong class="sw-num" id="dashSemSaldo">0</strong><small>orientar o cliente pelo SAC</small></div>
-   <div class="sw-kpi"><span>Inadimplência</span><strong class="sw-num" id="dashInad">0</strong><small>bloqueados para venda</small></div>
+   <div class="sw-kpi" data-dashboard-tile="clients"><span>Clientes na base</span><strong class="sw-num" id="dashClients">—</strong><button type="button" class="sw-link" data-dashboard-go="clients">Ver clientes<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
+   <div class="sw-kpi" data-dashboard-tile="opportunities"><span>Oportunidades abertas</span><strong class="sw-num" id="dashOpportunities">—</strong><small id="dashOpportunitiesSub">No funil do CRM</small><button type="button" class="sw-link" data-dashboard-go="opportunities">Ver oportunidades<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
+   <div class="sw-kpi"><span>Novas oportunidades</span><strong class="sw-num" id="dashNewOps">—</strong><small>nos últimos 7 dias</small></div>
+   <div class="sw-kpi"><span>Negócios ganhos</span><strong class="sw-num" id="dashWon">—</strong><small id="dashWonSub">no funil do CRM</small></div>
   </div>
  </div>
 </section>
@@ -36,9 +35,12 @@ dashboardSection.innerHTML=`<header class="dashboard-header page-head"><div><h1 
  <div class="sw-sec-head"><span class="sw-idx">03</span><h2 id="dashCampaignsTitle">Em andamento</h2><p><b id="dashCampaigns">0</b> campanha(s) · <span id="dashCampaignsSub">Nenhuma consultando agora</span></p></div>
  <div class="sw-sec-body" id="dashCampaignList"></div>
 </section>
-<section class="sw-sec" aria-labelledby="dashLatestTitle">
- <div class="sw-sec-head"><span class="sw-idx">04</span><h2 id="dashLatestTitle">Precisam de atenção</h2><p>As mais recentes, para abrir e resolver</p></div>
- <div class="sw-sec-body"><div class="sw-table" id="dashAttentionList"></div></div>
+<section class="sw-sec" aria-labelledby="dashChartsTitle">
+ <div class="sw-sec-head"><span class="sw-idx">04</span><h2 id="dashChartsTitle">Desempenho</h2><p>Resultados das consultas e andamento do funil</p></div>
+ <div class="sw-sec-body sw-charts">
+  <figure class="sw-card sw-chart"><figcaption><h3>Consultas por dia</h3><p>Terminadas nos últimos 14 dias, em todos os módulos</p></figcaption><div id="dashChartConsultas"><div class="sw-empty"><b>Carregando…</b></div></div></figure>
+  <figure class="sw-card sw-chart"><figcaption><h3>Funil de oportunidades</h3><p>Abertas, por etapa</p></figcaption><div id="dashChartFunil"><div class="sw-empty"><b>Carregando…</b></div></div></figure>
+ </div>
 </section>`;
 $('#home').before(dashboardSection);
 
@@ -79,11 +81,8 @@ function renderDashboard(){
  const s=dashboardSummary();
  const day=new Date().toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long',timeZone:'America/Sao_Paulo'});
  $('#dashboardDate').textContent=day.charAt(0).toUpperCase()+day.slice(1);
- $('#dashQueue').textContent=dashboardNumber.format(s.queue);
- $('#dashQueueSub').textContent=s.queue?`${dashboardNumber.format(s.running)} consultando agora`:'Nenhuma consulta aguardando';
  $('#dashAttention').textContent=dashboardNumber.format(s.attentionCount);
  $('[data-dashboard-tile="attention"]').classList.toggle('has-items',s.attentionCount>0);
- $('#dashToday').textContent=dashboardNumber.format(s.doneToday);
  $('#dashCampaigns').textContent=dashboardNumber.format(s.active.length);
  if(typeof renderCrmTotais==='function')renderCrmTotais();
  $('#dashCampaignsSub').textContent=s.active.length?`${dashboardNumber.format(s.active.filter(x=>x.c.paused).length)} pausada(s)`:'Nenhuma consultando agora';
@@ -97,14 +96,11 @@ function renderDashboard(){
    quota.innerHTML=`<div><strong>${dashboardNumber.format(a.remaining??0)} de ${dashboardNumber.format(a.daily_limit)} consultas disponíveis hoje</strong><small>A cota é da empresa e renova à meia-noite, no horário de Brasília.</small></div><progress max="100" value="${pct}" aria-label="Cota usada hoje: ${pct}%"></progress>`;
   }
  }
- // 01 e 02: contadores por status (do banco quando disponíveis, senão das consultas carregadas).
+ // 01: contadores por status (do banco quando disponíveis, senão das consultas carregadas).
  const k=s.counts||{};
  $('#dashReview').textContent=dashboardNumber.format(k.review||0);
  $('#dashErrors').textContent=dashboardNumber.format(k.errors||0);
  $('#dashReviewCard').dataset.empty=String(!k.review);$('#dashErrorsCard').dataset.empty=String(!k.errors);
- $('#dashFound').textContent=dashboardNumber.format(k.clients||0);
- $('#dashSemSaldo').textContent=dashboardNumber.format(k.semSaldo||0);
- $('#dashInad').textContent=dashboardNumber.format(k.inad||0);
  // 03: a campanha da vez em destaque e as próximas ao lado.
  const fmt=n=>dashboardNumber.format(n),[first,...next]=s.active;
  if(!first)$('#dashCampaignList').innerHTML='<div class="sw-empty"><b>Nenhuma campanha consultando agora</b>Use "Nova campanha" para enviar uma lista.</div>';
@@ -122,14 +118,6 @@ function renderDashboard(){
     :'<p class="sw-meta">Nenhuma outra campanha na fila.</p>'}
   </div></div>`;
  }
- // 04: tabela com o cliente na primeira coluna e o status do dicionário único.
- const tag=st=>typeof statusTag==='function'?statusTag(st):`<span class="pill err">${escapeHTML(st)}</span>`;
- const cpf=v=>typeof maskCpf==='function'?maskCpf(v):escapeHTML(v||'');
- $('#dashAttentionList').innerHTML=s.attention.length?`<table><thead><tr><th>Cliente</th><th>Status</th><th>Consulta</th><th>Data</th><th><span class="sr-only">Ação</span></th></tr></thead><tbody>${s.attention.map(r=>`<tr>
-  <td class="sw-who"><b>${escapeHTML(r.nome||'Cliente')}</b><small>CPF ${cpf(r.cpf)}</small></td><td>${tag(r.status)}</td><td>${escapeHTML(serviceLabel(r.servico))}</td>
-  <td>${escapeHTML(new Date(r.date).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}))}</td>
-  <td class="sw-act"><button type="button" class="sw-link" data-dashboard-record="${escapeHTML(r.id)}">Abrir<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></td></tr>`).join('')}</tbody></table>`
-  :'<div class="sw-empty"><b>Nada pendente agora</b>Consultas com erro, interrompidas ou em revisão aparecem aqui.</div>';
 }
 // O painel chama render() a cada sincronização; o Início acompanha sem recalcular a cada evento.
 function scheduleDashboard(){

@@ -20,23 +20,23 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert');const {setup}=r
   {id:'r4',lote_id:'c2',status:'Concluída',servico:'digimais_saldo_parcela',nome:'D',cpf:'4',date:'${old}'},
   {id:'r5',lote_id:'solo',status:'Erro',servico:'digimais_saldo_parcela',nome:'Cliente com erro',cpf:'00000000191',date:'${now}'}];
  renderDashboard();`);
- assert.equal(t.get('#dashQueue').textContent,'2');assert.match(t.get('#dashQueueSub').textContent,/1 consultando/);
+ assert.equal(run('dashboardSummary().queue'),2);assert.equal(run('dashboardSummary().running'),1);
  assert.equal(t.get('#dashAttention').textContent,'1');
- assert.equal(t.get('#dashToday').textContent,'1','Only today counts');
+ assert.equal(run('dashboardSummary().doneToday'),1,'Only today counts');
  assert.equal(t.get('#dashCampaigns').textContent,'1','Finished campaigns are not in progress');
  assert.match(t.get('#dashCampaignList').textContent,/Servidores SP/);assert.match(t.get('#dashCampaignList').textContent,/1 de 3/);
  assert.doesNotMatch(t.get('#dashCampaignList').textContent,/Lista antiga/);
  assert.match(t.get('#dashboardQuota').textContent,/40 de 100 consultas disponíveis hoje/);
- assert.match(t.get('#dashAttentionList').textContent,/Cliente com erro/);
- // Swiss design: seções numeradas, contadores por status e tabela com status do dicionário.
+ // Swiss design: seções numeradas; 02 é a carteira do CRM e 04 os gráficos (sem tabela repetindo o 01).
  assert.deepEqual([...t.window.document.querySelectorAll('#dashboard .sw-idx')].map(e=>e.textContent),['01','02','03','04']);
  assert.equal(t.get('#dashErrors').textContent,'1');assert.equal(t.get('#dashReview').textContent,'0');
- assert.equal(t.get('#dashFound').textContent,'2','Clientes = consultas concluídas');
+ assert.equal(t.get('#dashNumbersTitle').textContent,'Sua carteira');assert.equal(t.get('#dashChartsTitle').textContent,'Desempenho');
+ assert.equal(t.window.document.querySelector('#dashAttentionList'),null,'Sem a lista repetida de atenção');
+ assert.equal(t.window.document.querySelector('#dashSemSaldo'),null,'Saldo indisponível é do módulo, não do Início');
  assert.equal(t.window.document.querySelectorAll('#dashboard .page-actions .primary').length,1,'Uma só ação verde');
- assert.match(t.get('#dashAttentionList').querySelector('td').textContent,/Cliente com erro/,'Cliente na primeira coluna');
 
  // A record that needs attention opens the individual list filtered on it.
- t.get('[data-dashboard-record="r5"]').click();
+ run("openRecordFromDashboard('r5')");
  assert.equal(run('currentPage'),'home');assert.equal(t.get('#filter').value,'Erro');assert.equal(t.get('#search').value,'00000000191');
  assert.match(t.get('#rows').textContent,/Cliente com erro/);
  assert.equal(t.get('#dashboard').classList.contains('hide'),true);

@@ -78,27 +78,40 @@ document.addEventListener('visibilitychange',()=>{if(painelResumoVisible())refre
 setInterval(()=>{if(painelResumoVisible())refreshPainelResumo();},15000);
 window.painelResumoState=()=>({ready:painelResumoReady(),off:painelResumoOff,data:painelResumo});
 
-// Início: clientes cadastrados e oportunidades do CRM (public.painel_crm_totais).
+// Início: carteira do CRM e gráficos (public.painel_inicio). Enquanto o banco não tem essa função,
+// usa public.painel_crm_totais (só os números da carteira) e os gráficos avisam que falta atualizar.
 // Contar a base inteira custa mais que os contadores da fila, então busca ao abrir o Início e no máximo a cada minuto.
-let crmTotais=null,crmTotaisEpoch=-1,crmTotaisAt=0,crmTotaisBusy=false,crmTotaisOff=false;
+let crmTotais=null,crmTotaisEpoch=-1,crmTotaisAt=0,crmTotaisBusy=false,crmTotaisOff=false,inicioOff=false;
 function crmTotaisVisible(){return document.visibilityState!=='hidden'&&currentPage==='dashboard';}
 async function refreshCrmTotais(force){
  if(!authenticated||crmTotaisOff||crmTotaisBusy)return;
  if(!force&&crmTotaisEpoch===authEpoch&&Date.now()-crmTotaisAt<60000)return;
  crmTotaisBusy=true;const epoch=authEpoch;
  try{
-  const data=await sbRequest('/rest/v1/rpc/painel_crm_totais',{method:'POST',body:'{}'});
+  let data=null;
+  if(!inicioOff){
+   try{data=await sbRequest('/rest/v1/rpc/painel_inicio',{method:'POST',body:JSON.stringify({p_dias:14})});}
+   catch(e){if(e?.status===404)inicioOff=true;else throw e;}
+  }
+  if(!data){
+   const t=await sbRequest('/rest/v1/rpc/painel_crm_totais',{method:'POST',body:'{}'});
+   data={carteira:{clientes:t?.clientes,...(t?.oportunidades||{})},funil:null,consultas_por_dia:null};
+  }
   if(epoch!==authEpoch)return;
   crmTotais=data;crmTotaisEpoch=epoch;crmTotaisAt=Date.now();renderCrmTotais();
  }catch(e){if(e?.status===404&&epoch===authEpoch){crmTotaisOff=true;renderCrmTotais();}}
  finally{crmTotaisBusy=false;}
 }
 function renderCrmTotais(){
- const ready=!!crmTotais&&crmTotaisEpoch===authEpoch,o=ready?crmTotais.oportunidades||{}:{},f=n=>dashboardNumber.format(Number(n||0));
+ const ready=!!crmTotais&&crmTotaisEpoch===authEpoch,c=ready?crmTotais.carteira||{}:{},f=n=>n==null?'—':dashboardNumber.format(Number(n||0));
  $('[data-dashboard-tile="clients"]').hidden=$('[data-dashboard-tile="opportunities"]').hidden=crmTotaisOff;
- $('#dashClients').textContent=ready?f(crmTotais.clientes):'—';
- $('#dashOpportunities').textContent=ready?f(o.abertas):'—';
- $('#dashOpportunitiesSub').textContent=ready?`${f(o.ganhas)} ganha${Number(o.ganhas)===1?'':'s'} · ${f(o.total)} no total`:'No funil do CRM';
+ $('#dashClients').textContent=ready?f(c.clientes):'—';
+ $('#dashOpportunities').textContent=ready?f(c.abertas):'—';
+ $('#dashOpportunitiesSub').textContent=ready?`${f(c.total)} no total`:'No funil do CRM';
+ $('#dashNewOps').textContent=ready?f(c.novas_7d):'—';
+ $('#dashWon').textContent=ready?f(c.ganhas):'—';
+ $('#dashWonSub').textContent=ready&&c.perdidas!=null?`${f(c.perdidas)} perdida${Number(c.perdidas)===1?'':'s'}`:'no funil do CRM';
+ if(typeof renderInicioGraficos==='function'&&(ready||crmTotaisOff))renderInicioGraficos(ready?crmTotais:null);
 }
 {
  const baseRender=render;

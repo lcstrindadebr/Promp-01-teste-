@@ -177,9 +177,9 @@ O Início responde a uma pergunta: **"o que está acontecendo na minha empresa a
 | Seção | Conteúdo | O que sai dele |
 |---|---|---|
 | **01 Exige sua atenção** | Soma do estado *atenção* de todos os módulos, um cartão por tipo (erros, revisões, banco sem acesso). Cada cartão leva ao módulo certo. | — |
-| **02 Números da empresa** | Só números que valem para qualquer módulo: clientes na base · oportunidades abertas · consultas hoje (e cota restante) · em andamento agora. | "Saldo indisponível", "Inadimplência" e similares vão para os módulos |
-| **03 Seus módulos** | Um cartão por módulo ativo: ícone, nome, o número positivo principal (ex.: "312 com saldo"), o que está rodando e o link para o módulo. | — |
-| **04 Lotes em andamento** | Lotes rodando em qualquer módulo, com módulo, banco, barra e previsão. | A lista "Precisam de atenção" fica dentro de cada módulo |
+| **02 Sua carteira** | Números do CRM: clientes na base · oportunidades abertas · novas nos últimos 7 dias · negócios ganhos. | Números de operação de um módulo ("Saldo indisponível", "Inadimplência") vão para os módulos |
+| **03 Em andamento** | Lotes rodando em qualquer módulo, com barra e previsão. | — |
+| **04 Desempenho** | Gráficos: consultas terminadas por dia (14 dias) pelos estados comuns, e funil de oportunidades por etapa. Fonte: `painel_inicio`. | A lista "Precisam de atenção" (repetia o 01) |
 
 O botão verde do Início passa a ser **Nova consulta**, com escolha do módulo. Quando só há um módulo, vai direto para ele.
 

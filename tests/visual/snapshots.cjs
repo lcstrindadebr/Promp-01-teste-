@@ -32,6 +32,13 @@ const seen=new Set();
   await page.evaluate(p=>navigate(p),p);await page.waitForTimeout(700);
   await page.screenshot({path:path.join(out,p+'.png'),fullPage:true});
  }
+ // Módulos (pelo menu): saldo com Digi+ e Master, margem com estado e convênio, saque direto no Amigoz.
+ for(const [id,file,after] of [['saldo','module-saldo',null],['saldo','module-saldo-master','master'],['margem','module-margem',null],['saque','module-saque',null]]){
+  if(!await page.$(`aside nav [data-module="${id}"]`))continue;
+  await page.click(`aside nav [data-module="${id}"]`);await page.waitForTimeout(900);
+  if(after){await page.click(`.module-banks input[value="${after}"]`);await page.waitForTimeout(300);}
+  await page.screenshot({path:path.join(out,file+'.png'),fullPage:false});
+ }
  // Menu de conta aberto (quando existir).
  if(await page.$('#accountMenuButton')){await page.click('#accountMenuButton');await page.waitForTimeout(200);
   await page.screenshot({path:path.join(out,'account-menu.png'),clip:{x:Math.max(0,Number(process.env.W||1440)-540),y:0,width:Math.min(540,Number(process.env.W||1440)),height:260}});await page.keyboard.press('Escape');}

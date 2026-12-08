@@ -24,33 +24,72 @@ const services=[{id:'digimais_saldo_parcela',enabled:true,allow_individual:true,
 const saldoResults=[{codigo:'aguardando',rotulo:'Aguardando',curto:'Na fila',estado:'fila',icone:'clock'},{codigo:'concluida',rotulo:'Cliente com saldo',curto:'Cliente',estado:'positivo',icone:'ok'},{codigo:'erro',rotulo:'Erro',curto:'Erro',estado:'atencao',icone:'redo'}];
 const modulos=[
  {id:'saldo',nome:'Consulta de saldo',descricao:'',icone:'wallet',ordem:1,provedores:[{id:'digimais',nome:'Digi+',tipo:'api_robo',servico:'digimais_saldo_parcela',individual:true,lote:true}],resultados:saldoResults},
- {id:'margem',nome:'Consulta de margem',descricao:'',icone:'gauge',ordem:3,provedores:[{id:'consigx',nome:'ConsigX',tipo:'robo',servico:'tjba_margem',individual:true,lote:true},{id:'amigoz',nome:'Amigoz',tipo:'api',servico:'amigoz',individual:true,lote:true}],resultados:[]}
+ {id:'margem',nome:'Consulta de margem',descricao:'',icone:'gauge',ordem:3,provedores:[{id:'consigx',nome:'ConsigX',tipo:'robo',servico:'tjba_margem',individual:true,lote:true},{id:'amigoz',nome:'Amigoz',tipo:'api',servico:'amigoz',individual:true,lote:true}],resultados:[]},
+ {id:'saque',nome:'Saque complementar',descricao:'',icone:'coin',ordem:4,provedores:[{id:'amigoz',nome:'Amigoz',tipo:'api',servico:'amigoz',individual:true,lote:true}],resultados:[]}
 ];
 const login=(run,access)=>run(`authenticated=true;session={access_token:'t',expires_at:Date.now()/1000+3600,user:{id:'u1',email:'operador@exemplo.com'}};currentAccess=${JSON.stringify(access)};applyAccessUi();navigate('dashboard');`);
 const visibleProviders=doc=>[...doc.querySelectorAll('#individualChoice input[name="consultationProvider"]')].filter(r=>!r.closest('label').hidden).map(r=>r.value);
 (async()=>{
  {
-  const {doc,run}=load();
+  const {w,doc,run}=load();
   login(run,{role:'partner',active:true,allow_amigoz:true,services,modulos});await tick(20);
   const groups=[...doc.querySelectorAll('aside nav .nav-group')].map(g=>g.textContent);
   assert.deepEqual(groups,['Comercial','Módulos','Sistema'],'Grupo Módulos no lugar de Operação');
   const items=[...doc.querySelectorAll('aside nav [data-module]')];
-  assert.deepEqual(items.map(b=>b.dataset.module),['saldo','margem'],'Um item por módulo liberado, na ordem');
+  assert.deepEqual(items.map(b=>b.dataset.module),['saldo','margem','saque'],'Um item por módulo liberado, na ordem');
   assert.equal(items[0].textContent.trim(),'Consulta de saldo');
   assert.equal(doc.querySelector('aside nav button[data-page="home"]').hidden,true,'"Consultas" dá lugar aos módulos');
+  const home=doc.querySelector('#home'),amigozCard=doc.querySelector('.amigoz-consult-card'),standard=doc.querySelector('.standard-consult-card');
 
-  items[1].click();await tick(10);
+  // Margem: sem escolha de banco; só Estado e Convênio. ConsigX atende a Bahia.
+  items[1].click();await tick(30);
   assert.equal(run('currentPage'),'home');
-  assert.deepEqual(visibleProviders(doc),['tjba_margem','amigoz'],'Margem mostra só ConsigX e Amigoz');
+  assert.ok(home.classList.contains('module-open')&&home.classList.contains('module-margem'),'Margem aberta como módulo');
+  assert.equal(doc.querySelector('.module-banks input[name="moduleBank"]'),null,'Margem não mostra ConsigX/Amigoz para escolher');
+  const uf=doc.querySelector('#moduleUf'),conv=()=>doc.querySelector('#moduleConvenio');
+  assert.equal(uf.value,'BA','Bahia primeiro');
+  assert.ok([...uf.options].some(o=>o.value==='AM'),'Estados do Amigoz também aparecem');
+  assert.equal(conv().value,'consigx:tjba');
+  assert.ok(!/ConsigX|Amigoz/.test(doc.querySelector('.module-banks').textContent),'Nenhum nome de banco na margem');
+  assert.equal(doc.querySelector('#consultationSummaryTitle').textContent,'Resumo da margem');
+  assert.ok(!/ConsigX/.test(doc.querySelector('#singleServiceLabel').textContent),'Rótulo do botão sem o nome do banco');
   assert.equal(doc.querySelector('#serviceSelect').value,'tjba_margem');
   assert.equal(doc.querySelector('#pageBreadcrumb').textContent,'Consulta de margem › Consulta individual');
   assert.ok(items[1].classList.contains('active')&&!items[0].classList.contains('active'),'Módulo aberto marcado no menu');
   assert.equal(items[1].getAttribute('aria-current'),'page');
+  // Outro estado: o convênio é do Amigoz, aberto já em margem.
+  uf.value='AM';uf.dispatchEvent(new w.Event('change',{bubbles:true}));await tick(30);
+  assert.match(conv().value,/^amigoz:/);
+  assert.equal(amigozCard.hidden,false,'Convênio do Amigoz abre o formulário Amigoz');
+  assert.equal(doc.querySelector('#amigozMode').value,'margem');
+  assert.equal(doc.querySelector('#amigozConvenio').value,conv().value.split(':')[1]);
+  assert.ok(items[1].classList.contains('active'),'Continua na margem');
 
-  items[0].click();await tick(10);
-  assert.deepEqual(visibleProviders(doc),['digimais_saldo_parcela'],'Saldo mostra só o Digi+');
+  // Saque complementar: abre o Amigoz em saque, não a tela do Digi+.
+  items[2].click();await tick(30);
+  assert.ok(items[2].classList.contains('active'),'Saque marcado no menu');
+  assert.equal(amigozCard.hidden,false,'Saque abre o formulário Amigoz');
+  assert.equal(standard.hidden,true,'Formulário Digi+ escondido');
+  assert.equal(doc.querySelector('#amigozMode').value,'saque');
+  assert.equal(doc.querySelector('.amigoz-consult-heading h2').textContent,'Saque complementar');
+  assert.equal(doc.querySelector('#amigozConsultForm button[type="submit"]').textContent,'Consultar saque');
+  assert.equal(doc.querySelector('.module-banks').hidden,true,'Saque sem escolha de banco');
+  assert.equal(doc.querySelector('#pageBreadcrumb').textContent,'Saque complementar › Consulta individual');
+
+  // Saldo: Digi+ ou Master.
+  items[0].click();await tick(30);
+  const banks=[...doc.querySelectorAll('.module-banks input[name="moduleBank"]')];
+  assert.deepEqual(banks.map(r=>r.value),['digimais','master'],'Saldo com Digi+ e Master');
+  assert.equal(banks[0].checked,true);
+  assert.equal(amigozCard.hidden,true);assert.equal(standard.hidden,false);
   assert.equal(doc.querySelector('#serviceSelect').value,'digimais_saldo_parcela');
   assert.ok(items[0].classList.contains('active'));
+  banks[1].checked=true;banks[1].dispatchEvent(new w.Event('change',{bubbles:true}));await tick(10);
+  assert.ok(home.classList.contains('module-master'),'Master escolhido');
+  assert.equal(doc.querySelector('.master-panel').hidden,false,'Pedido ao Master aparece');
+  doc.querySelector('.module-banks input[value="digimais"]').click();await tick(10);
+  assert.ok(!home.classList.contains('module-master'));
+  assert.equal(doc.querySelector('.master-panel').hidden,true);
 
   // Campanhas dentro do módulo: o caminho mantém o módulo.
   run(`navigate('campaigns')`);await tick(10);

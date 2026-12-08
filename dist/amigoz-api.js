@@ -185,12 +185,29 @@ amigozPicker.onchange=async e=>{
  try{
   const list=await loadAmigozCatalog();
   if(epoch!==authEpoch)return;
-  amigozCatalog=list;
-  const states=[...new Set(list.map(row=>row.uf))].map(uf=>[uf,stateLabelsAmigoz[uf]||uf]).sort((a,b)=>a[1].localeCompare(b[1],'pt-BR'));
-  optionsAmigoz($('#amigozState'),'Selecione o estado',states);
+  useAmigozCatalog(list);
   $('#amigozConsultStatus').textContent='';
  }catch(error){if(epoch===authEpoch)$('#amigozConsultStatus').textContent=error.message;}
 };
+function useAmigozCatalog(list){
+ amigozCatalog=list;
+ const states=[...new Set(list.map(row=>row.uf))].map(uf=>[uf,stateLabelsAmigoz[uf]||uf]).sort((a,b)=>a[1].localeCompare(b[1],'pt-BR'));
+ optionsAmigoz($('#amigozState'),'Selecione o estado',states);
+}
+// Módulos (modules.js): o catálogo para montar Estado/Convênio da margem, e a consulta Amigoz aberta
+// já no modo, estado e convênio escolhidos (ou fechada, voltando ao formulário padrão).
+window.amigozCatalogRows=async()=>{if(!amigozCatalog.length)useAmigozCatalog(await loadAmigozCatalog());return amigozCatalog;};
+window.amigozStateLabel=uf=>stateLabelsAmigoz[uf]||uf;
+window.amigozOpen=async({modo='saque',uf='',convenio=''}={})=>{
+ individualProvider='amigoz';
+ try{await window.amigozCatalogRows();}catch(error){$('#amigozConsultStatus').textContent=error.message;}
+ $('#amigozMode').value=modo;
+ if(uf&&$('#amigozState').value!==uf){$('#amigozState').value=uf;$('#amigozState').onchange();}
+ if(convenio!==''){$('#amigozConvenio').value=String(convenio);$('#amigozConvenio').onchange();}
+ else updateAmigozConvenio();
+ updateAmigozPanel();
+};
+window.amigozClose=()=>{individualProvider='existing';updateAmigozPanel();};
 function showAmigozResult(result){
  const output=$('#amigozConsultResults');output.replaceChildren();
  for(const [key,title] of [['saque','Saque complementar'],['margem','Consulta de margem']]){
