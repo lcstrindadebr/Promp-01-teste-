@@ -136,7 +136,7 @@
     ${field('boleto_data_nascimento','Data de nascimento','required type="date"')}
     ${field('boleto_telefone','Telefone','required inputmode="tel" maxlength="20" placeholder="(71) 99999-9999"',origem.telefone?phone(origem.telefone):'')}
    </div></fieldset>
-   <fieldset class="boleto-bloco boleto-contrato"><legend>Dados do contrato Digi+</legend>
+   <fieldset class="boleto-bloco boleto-contrato"><legend><span class="boleto-contrato-titulo"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></svg>Dados do contrato Digi+</span><span class="boleto-contrato-selo">Obrigatório no Digi+</span></legend>
     <p class="boleto-aviso">Devem ser iguais aos do contrato no Digi+. Confira no extrato de consignação ou no contracheque do cliente.</p>
     <div class="boleto-grid">
     ${field('boleto_email','E-mail usado no contrato','required type="email" maxlength="160" autocomplete="off"')}
@@ -154,7 +154,7 @@
     <div class="boleto-field"><span class="field">CPF</span><p class="boleto-fixo">${esc(cpfText(origem.cpf))}</p></div>
     ${field('boleto_convenio','Convênio','required maxlength="120" list="masterConvenios"',origem.convenio)}
    </div></fieldset>
-   ${enq?`<fieldset class="boleto-bloco boleto-contrato"><legend>Fatura enquadrada</legend>
+   ${enq?`<fieldset class="boleto-bloco boleto-contrato"><legend><span class="boleto-contrato-titulo"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></svg>Fatura enquadrada</span><span class="boleto-contrato-selo">Protocolo obrigatório</span></legend>
     <p class="boleto-aviso">A fatura deste cliente está enquadrada. Ligue para o 0800 Master (<a href="tel:08008810011">0800 88 10011</a>) e informe o número do protocolo.</p>
     ${field('boleto_protocolo','Número do protocolo do 0800 Master','required maxlength="40" autocomplete="off"')}</fieldset>`:''}`;
   dialog.innerHTML=`<form method="dialog" novalidate><h2 id="boletoDialogTitle">Solicitar boleto de quitação · ${esc(bankName(origem.banco))}</h2>
