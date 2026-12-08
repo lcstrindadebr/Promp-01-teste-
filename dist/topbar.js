@@ -13,7 +13,7 @@
 
  // Onde estou: o caminho sai do topo e fica logo acima do título de cada página (grupo do menu / página).
  const crumb=top.querySelector(':scope > span');
- const groupOf={dashboard:'Visão geral',clients:'Comercial',opportunities:'Comercial',home:'Operação',campaigns:'Operação',settings:'Sistema'};
+ const groupOf={dashboard:'Visão geral',clients:'Comercial',opportunities:'Comercial',home:'Módulos',campaigns:'Módulos',settings:'Sistema'};
  const headingOf={dashboard:'#dashboardTitle',clients:'#clientsTitle',opportunities:'#crmOpportunitiesTitle',home:'#consultationTitle',campaigns:'#campaigns h1',settings:'#settings > h1'};
  let groupLabel=null;
  if(crumb){
