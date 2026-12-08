@@ -10,9 +10,14 @@ function showLogin(message=''){
  $('#consultationLogPanel').open=false;$('#consultationLogRobot').value='';authStore.clear();$('#appShell').hidden=true;$('#loginPage').hidden=false;
  $('#loginStatus').textContent='';$('#loginError').textContent=message;$('#preview').classList.add('hide');$('#file').value='';$('#import').disabled=true;renderLogs();render(); // renderLogs clears the previous account's log text.
 }
+// "Manter conectado": marcado guarda a sessão no navegador (localStorage); desmarcado, só nesta aba (sessionStorage).
+let rememberLogin=(()=>{try{return !sessionStorage.getItem(storageKey)}catch{return true}})();
 const authStore={
  get(){try{return localStorage.getItem(storageKey)||sessionStorage.getItem(storageKey)}catch{return null}},
- set(value){try{localStorage.setItem(storageKey,value);sessionStorage.removeItem(storageKey)}catch{try{sessionStorage.setItem(storageKey,value)}catch{}}},
+ set(value){
+  if(rememberLogin){try{localStorage.setItem(storageKey,value);sessionStorage.removeItem(storageKey);return}catch{}}
+  try{sessionStorage.setItem(storageKey,value)}catch{}try{localStorage.removeItem(storageKey)}catch{}
+ },
  clear(){try{localStorage.removeItem(storageKey)}catch{}try{sessionStorage.removeItem(storageKey)}catch{}}
 };
 function saveSession(data){session={...data,expires_at:data.expires_at||Math.floor(Date.now()/1000)+data.expires_in};authStore.set(JSON.stringify(session))}
@@ -370,6 +375,7 @@ $('#login').onsubmit=async event=>{
    const data=await raw('/auth/v1/token?grant_type=password',{method:'POST',body:JSON.stringify({email:$('#email').value.trim(),password:$('#password').value})});
    if(!data?.access_token||!data?.user)throw Error('Resposta de autenticação inválida.');
    authEpoch++;
+   rememberLogin=$('#rememberMe')?.checked!==false;
    saveSession(data);
    $('#password').value='';
    $('#password').required=false;
@@ -416,9 +422,66 @@ if(typeof window.addEventListener==='function')window.addEventListener('storage'
  if(!event.newValue&&authenticated)showLogin('Você saiu da conta em outra aba.');
  else if(event.newValue&&authenticated){try{session=JSON.parse(event.newValue)}catch{}}
 });
+// Esqueci a senha: o Supabase envia um link; ao voltar por ele, a pessoa cria a nova senha aqui.
+function showLoginView(view){
+ for(const id of ['loginView','forgotView','resetView'])$('#'+id).hidden=id!==view;
+ const title={forgotView:'#forgotTitle',resetView:'#resetTitle'}[view];
+ if(title)$(title).focus();
+}
+function setLoginNote(selector,text,tone=''){const el=$(selector);el.textContent=text;if(tone)el.dataset.tone=tone;else delete el.dataset.tone;}
+$('#forgotPassword').onclick=()=>{$('#forgotEmail').value=$('#email').value.trim();setLoginNote('#forgotStatus','');showLoginView('forgotView');};
+$('#forgotBack').onclick=()=>{showLoginView('loginView');$('#email').focus();};
+$('#forgotForm').onsubmit=async event=>{
+ event.preventDefault();
+ const button=$('#forgotSubmit'),email=$('#forgotEmail').value.trim();
+ if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){setLoginNote('#forgotStatus','Informe um e-mail válido.','error');$('#forgotEmail').focus();return;}
+ button.disabled=true;button.classList.add('is-loading');setLoginNote('#forgotStatus','');
+ try{
+  const back=location.origin+location.pathname;
+  await raw('/auth/v1/recover?redirect_to='+encodeURIComponent(back),{method:'POST',body:JSON.stringify({email})});
+  setLoginNote('#forgotStatus','Se o e-mail estiver cadastrado, você vai receber um link para criar uma nova senha. Confira também a caixa de spam.','ok');
+ }catch(error){
+  setLoginNote('#forgotStatus',error.status===429?'Muitos pedidos seguidos. Aguarde alguns minutos e tente de novo.':'Não foi possível enviar o link agora. Tente de novo em instantes ou fale com o administrador.','error');
+ }finally{button.disabled=false;button.classList.remove('is-loading');}
+};
+let recoverySession=null;
+function readRecoveryLink(){
+ const params=new URLSearchParams((location.hash||'').replace(/^#/,''));
+ if(!params.get('type')&&!params.get('error_description'))return false;
+ try{history.replaceState(null,'',location.pathname+location.search)}catch{}
+ if(params.get('error_description')){
+  $('#loginError').textContent='O link para criar a senha expirou ou já foi usado. Peça um novo em "Esqueci a senha".';
+  return false;
+ }
+ if(params.get('type')!=='recovery'||!params.get('access_token'))return false;
+ recoverySession={access_token:params.get('access_token'),refresh_token:params.get('refresh_token'),
+  expires_at:Number(params.get('expires_at'))||Math.floor(Date.now()/1000)+Number(params.get('expires_in')||3600)};
+ authStore.clear();
+ $('#loginPage').hidden=false;$('#appShell').hidden=true;
+ showLoginView('resetView');
+ raw('/auth/v1/user',{headers:{Authorization:'Bearer '+recoverySession.access_token}}).then(user=>{recoverySession.user=user;$('#resetEmail').textContent=user.email;}).catch(()=>{});
+ return true;
+}
+$('#resetForm').onsubmit=async event=>{
+ event.preventDefault();
+ const button=$('#resetSubmit'),password=$('#newPassword').value;
+ if(password.length<8){setLoginNote('#resetStatus','A senha precisa ter pelo menos 8 caracteres.','error');$('#newPassword').focus();return;}
+ if(password!==$('#newPassword2').value){setLoginNote('#resetStatus','As duas senhas não são iguais.','error');$('#newPassword2').focus();return;}
+ button.disabled=true;button.classList.add('is-loading');setLoginNote('#resetStatus','');
+ try{
+  const user=await raw('/auth/v1/user',{method:'PUT',headers:{Authorization:'Bearer '+recoverySession.access_token},body:JSON.stringify({password})});
+  authEpoch++;rememberLogin=true;
+  saveSession({...recoverySession,user:user||recoverySession.user});recoverySession=null;
+  $('#newPassword').value=$('#newPassword2').value='';
+  showLoginView('loginView');
+  await openPanel();
+ }catch(error){
+  setLoginNote('#resetStatus',error.code==='same_password'?'Escolha uma senha diferente da anterior.':error.code==='weak_password'?'Senha fraca. Use letras e números, com pelo menos 8 caracteres.':[401,403].includes(error.status)?'O link expirou. Peça um novo em "Esqueci a senha".':'Não foi possível salvar a nova senha. Tente de novo.','error');
+ }finally{button.disabled=false;button.classList.remove('is-loading');}
+};
 // Discard credentials from versions that did not distinguish Supabase projects.
 sessionStorage.removeItem('sb-session');
-restoreSession();
+if(!readRecoveryLink())restoreSession();
 setInterval(()=>{if(cloudSyncVisible()&&!loadingCloud)loadCloud();},5000);
 document.addEventListener('visibilitychange',()=>{if(cloudSyncVisible())loadCloud();});
 
