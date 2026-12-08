@@ -87,21 +87,117 @@ function commonStateOf(moduleId,codigo){return moduleResult(moduleId,codigo)?.es
    if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
   }
  }
- // Bancos do módulo aberto: os outros somem da escolha da consulta individual.
- function filterProviders(){
-  const picker=document.querySelector('#individualChoice .consultation-picker');
-  const m=currentModule&&moduleById(currentModule);
-  if(!picker||!m||currentPage!=='home')return;
-  const allowed=m.provedores.filter(p=>p.individual).map(p=>p.servico);
-  const legend=picker.querySelector('legend');if(legend)legend.textContent=m.provedores.length>1?'Banco':'Banco do módulo';
-  let checked=null,first=null;
-  for(const radio of picker.querySelectorAll('input[name="consultationProvider"]')){
-   if(!allowed.includes(radio.value)){radio.disabled=true;radio.closest('label').hidden=true;}
-   if(!radio.disabled&&!first)first=radio;
-   if(radio.checked&&!radio.disabled)checked=radio;
-  }
-  if(!checked&&first){first.checked=true;first.dispatchEvent(new Event('change',{bubbles:true}));}
+ // Escolha do banco dentro do módulo (substitui a antiga escolha Digi+ / ConsigX / Amigoz):
+ // - Consulta de saldo: Digi+ ou Master;
+ // - Consulta de margem: só Estado e Convênio; o banco é o que atende aquele convênio;
+ // - Saque complementar: direto no formulário Amigoz, sem escolha.
+ const home=$('#home');
+ const bankChoice={saldo:'digimais',margem:''};
+ let margemUf='',amigozMargem=[],opening=false;
+ const box=document.createElement('section');box.className='module-banks';box.hidden=true;
+ $('#individualChoice')?.prepend(box);
+ const masterPanel=document.createElement('section');masterPanel.className='card master-panel';masterPanel.hidden=true;
+ masterPanel.innerHTML=`<div class="form-title"><div><h2>Pedido ao Master</h2><p>A consulta no Master é manual: você envia o pedido e um atendente consulta no banco e devolve aqui o saldo e a parcela.</p></div></div>
+ <form id="masterRequest"><label class="field" for="masterNome">Nome completo</label><input id="masterNome" maxlength="160" disabled>
+ <div class="two"><div><label class="field" for="masterCpf">CPF</label><input id="masterCpf" inputmode="numeric" placeholder="000.000.000-00" disabled></div>
+ <div><label class="field" for="masterTelefone">Telefone com DDD</label><input id="masterTelefone" placeholder="(11) 99999-9999" disabled></div></div>
+ <div class="actions"><button type="submit" class="primary" disabled>Enviar pedido ao Master</button><p id="masterStatus" class="muted" role="status">Os pedidos ao Master são liberados na próxima atualização do sistema.</p></div></form>`;
+ const standardCard=$('#single')?.closest('.card');standardCard?.classList.add('standard-consult-card');
+ standardCard?.before(masterPanel);
+ masterPanel.querySelector('form').onsubmit=e=>e.preventDefault();
+
+ const esc=v=>typeof escapeHTML==='function'?escapeHTML(v):String(v);
+ const stateName=uf=>uf==='BA'?'Bahia':typeof amigozStateLabel==='function'?amigozStateLabel(uf):uf;
+ const hasProvider=(m,id)=>m.provedores.some(p=>p.id===id&&p.individual);
+ // Convênios da margem: os do ConsigX (Bahia) e os do Amigoz que informam a averbadora.
+ function margemOptions(){
+  const m=moduleById('margem');if(!m)return [];
+  const rows=[];
+  if(hasProvider(m,'consigx'))for(const o of $('#convenioSelect')?.options||[])rows.push({value:'consigx:'+o.value,uf:'BA',nome:o.textContent});
+  if(hasProvider(m,'amigoz'))for(const r of amigozMargem)rows.push({value:'amigoz:'+r.id,uf:r.uf,nome:r.nome});
+  return rows;
  }
+ async function loadAmigozMargem(){
+  const m=moduleById('margem');
+  if(!m||!hasProvider(m,'amigoz')||amigozMargem.length||typeof amigozCatalogRows!=='function')return;
+  try{amigozMargem=(await amigozCatalogRows()).filter(r=>r.averbadora!=null);}catch{amigozMargem=[];}
+ }
+ function renderBanks(){
+  const m=currentModule&&moduleById(currentModule),open=!!m&&currentPage==='home';
+  home.classList.toggle('module-open',open);
+  for(const id of ['saldo','margem','saque'])home.classList.toggle('module-'+id,open&&m.id===id);
+  const master=open&&m.id==='saldo'&&bankChoice.saldo==='master';
+  home.classList.toggle('module-master',master);masterPanel.hidden=!master;
+  if(master&&$('#results'))$('#results').hidden=true;
+  // No Amigoz, o modo vem do módulo; na margem, estado e convênio já foram escolhidos acima.
+  const modeField=$('#amigozMode')?.closest('div');if(modeField)modeField.hidden=open;
+  const agreement=$('#amigozConsultForm .amigoz-form-group');if(agreement)agreement.hidden=open&&m.id==='margem';
+  relabel(open?m:null);
+  box.hidden=!open||m.id==='saque';
+  if(box.hidden){box.dataset.key='';return;}
+  if(m.id==='saldo'){
+   const key='saldo:'+bankChoice.saldo+':'+hasProvider(m,'digimais');if(box.dataset.key===key)return;box.dataset.key=key;
+   const card=(value,title,sub)=>`<label><input type="radio" name="moduleBank" value="${value}"${bankChoice.saldo===value?' checked':''}><span><strong>${title}</strong><small>${sub}</small></span></label>`;
+   box.innerHTML=`<fieldset class="consultation-options"><legend>Banco</legend><div class="consultation-options-grid">`
+    +(hasProvider(m,'digimais')?card('digimais','Digi+','Saldo devedor e parcela · resposta automática'):'')
+    +card('master','Master','Saldo devedor e parcela · atendimento manual')+`</div></fieldset>`;
+   return;
+  }
+  const rows=margemOptions(),states=[...new Set(rows.map(r=>r.uf))].sort((a,b)=>a==='BA'?-1:b==='BA'?1:stateName(a).localeCompare(stateName(b),'pt-BR'));
+  if(!states.includes(margemUf))margemUf=states[0]||'';
+  const inState=rows.filter(r=>r.uf===margemUf);
+  if(!inState.some(r=>r.value===bankChoice.margem))bankChoice.margem=inState[0]?.value||'';
+  const key='margem:'+rows.length+':'+margemUf+':'+bankChoice.margem;if(box.dataset.key===key)return;box.dataset.key=key;
+  box.innerHTML=`<fieldset class="consultation-options module-agreement"><legend>Convênio</legend><div class="module-agreement-fields">
+   <div><label class="field" for="moduleUf">Estado</label><select id="moduleUf">${states.map(uf=>`<option value="${esc(uf)}"${uf===margemUf?' selected':''}>${esc(stateName(uf))} (${esc(uf)})</option>`).join('')}</select></div>
+   <div><label class="field" for="moduleConvenio">Convênio</label><select id="moduleConvenio"${inState.length?'':' disabled'}>${inState.length?inState.map(r=>`<option value="${esc(r.value)}"${r.value===bankChoice.margem?' selected':''}>${esc(r.nome)}</option>`).join(''):'<option value="">Nenhum convênio disponível</option>'}</select></div>
+  </div></fieldset>`;
+ }
+ // Dentro de um módulo, os textos falam da função, não do banco (o banco é escolhido pelo convênio).
+ const amigozTexts=(()=>{const h=$('.amigoz-consult-heading h2'),p=$('.amigoz-consult-heading p'),
+  legend=$('#amigozConsultForm .amigoz-form-group legend'),button=$('#amigozConsultForm button[type="submit"]');
+  return {h,p,legend,button,orig:[h?.textContent,p?.textContent,legend?.textContent,button?.textContent]};})();
+ function relabel(m){
+  const t=amigozTexts,[h0,p0,l0,b0]=t.orig,set=(el,v)=>{if(el&&el.textContent!==v)el.textContent=v;};
+  if(!m){set(t.h,h0);set(t.p,p0);set(t.legend,l0);set(t.button,b0);return;}
+  if(m.id==='saque'){set(t.h,'Saque complementar');set(t.p,'Escolha o estado e o convênio e informe o CPF do cliente.');set(t.legend,'Convênio');set(t.button,'Consultar saque');}
+  if(m.id==='margem'){set(t.h,'Consulta de margem');set(t.p,'Informe o CPF do cliente.');set(t.button,'Consultar margem');}
+  if(m.id==='margem'){
+   const conv=$('#moduleConvenio')?.selectedOptions?.[0]?.textContent;
+   set($('#consultationSummaryTitle'),'Resumo da margem');
+   if(conv)set($('#singleServiceLabel'),'Margem · '+conv);
+  }else if(m.id==='saldo')set($('#consultationSummaryTitle'),'Resumo do saldo');
+ }
+ function useStandard(servico){
+  if(typeof amigozClose==='function')amigozClose();
+  if(typeof chooseService==='function')chooseService(servico);
+ }
+ // Liga o banco escolhido ao formulário que já existe (Digi+/ConsigX no formulário padrão, Amigoz no dele).
+ async function applyBank(){
+  const m=currentModule&&moduleById(currentModule);if(!m||currentPage!=='home')return;
+  if(m.id==='saldo'){
+   if(bankChoice.saldo==='master'){if(typeof amigozClose==='function')amigozClose();}
+   else useStandard('digimais_saldo_parcela');
+  }else if(m.id==='saque'){
+   if(typeof amigozOpen==='function')await amigozOpen({modo:'saque'});
+  }else if(m.id==='margem'){
+   const [bank,code]=bankChoice.margem.split(':');
+   if(bank==='amigoz'&&typeof amigozOpen==='function')await amigozOpen({modo:'margem',uf:margemUf,convenio:code});
+   else if(bank==='consigx'){
+    useStandard('tjba_margem');
+    const select=$('#convenioSelect');if(select&&select.value!==code){select.value=code;select.onchange?.();}
+   }
+  }
+  renderBanks();relabel(m);
+ }
+ box.addEventListener('change',e=>{
+  const t=e.target;
+  if(t.name==='moduleBank')bankChoice.saldo=t.value;
+  else if(t.id==='moduleUf'){margemUf=t.value;bankChoice.margem='';}
+  else if(t.id==='moduleConvenio')bankChoice.margem=t.value;
+  else return;
+  renderBanks();applyBank();
+ });
  function updateCrumb(){
   const m=currentModule&&moduleById(currentModule),crumb=$('#pageBreadcrumb');
   if(!m||!onModulePage()||!crumb)return;
@@ -111,7 +207,7 @@ function commonStateOf(moduleId,codigo){return moduleResult(moduleId,codigo)?.es
  }
  // Sem módulo escolhido (ex.: aberto pelo Início), o módulo vem do serviço selecionado.
  function inferModule(){
-  if(!onModulePage())return;
+  if(!onModulePage()||opening)return;
   const mods=activeModules();if(!mods.length){currentModule=null;return;}
   const amigoz=document.querySelector('#individualChoice input[name="consultationProvider"][value="amigoz"]')?.checked;
   const service=amigoz&&currentPage==='home'?'amigoz':$('#serviceSelect')?.value;
@@ -120,21 +216,24 @@ function commonStateOf(moduleId,codigo){return moduleResult(moduleId,codigo)?.es
   const guess=moduleForService(service);
   currentModule=has(guess)?guess:(mods.find(m=>m.provedores.some(p=>p.servico===service))||mods[0]).id;
  }
- function sync(){inferModule();renderMenu();filterProviders();updateCrumb();}
+ function sync(){inferModule();renderMenu();renderBanks();updateCrumb();}
 
- window.openModule=function(id){
+ window.openModule=async function(id){
   const m=moduleById(id);if(!m)return;
   currentModule=id;
-  const individual=m.provedores.find(p=>p.individual);
-  if(!individual){
+  if(!m.provedores.some(p=>p.individual)){
    const lote=m.provedores.find(p=>p.lote);
    if(lote&&lote.servico!=='amigoz'&&typeof chooseService==='function')chooseService(lote.servico);
    navigate('campaigns');return;
   }
-  navigate('home');
-  const radio=document.querySelector(`#individualChoice input[name="consultationProvider"][value="${individual.servico}"]`);
-  if(radio&&!radio.checked){radio.checked=true;radio.dispatchEvent(new Event('change',{bubbles:true}));}
-  else if(individual.servico!=='amigoz'&&typeof chooseService==='function')chooseService(individual.servico);
+  // Enquanto o banco do módulo é ligado (o catálogo Amigoz pode demorar), o módulo não é adivinhado.
+  opening=true;
+  try{
+   navigate('home');
+   if(id==='margem'){renderBanks();await loadAmigozMargem();}
+   renderBanks();
+   await applyBank();
+  }finally{opening=false;}
   sync();
  };
 

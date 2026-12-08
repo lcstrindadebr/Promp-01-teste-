@@ -16,7 +16,7 @@ const tick=()=>new Promise(setImmediate);
  let calls=0;
  t.handler(async url=>{if(String(url).includes('painel_resumo')){calls++;return json({message:'not found'},404);}return json([]);});
  run("navigate('dashboard')");await tick();await tick();
- assert.equal(calls,1);assert.equal(t.get('#dashQueue').textContent,'1','Local count while the function is missing');
+ assert.equal(calls,1);assert.equal(run('dashboardSummary().queue'),1,'Local count while the function is missing');
  assert.equal(run('painelResumoState().off'),true);
  run("navigate('home');navigate('dashboard')");await tick();
  assert.equal(calls,1,'No more calls after a 404');
@@ -39,17 +39,17 @@ const tick=()=>new Promise(setImmediate);
  t.handler(async url=>{if(String(url).includes('painel_resumo')){calls++;return json(resumo);}return json([]);});
  run("navigate('dashboard')");await tick();await tick();
  assert.equal(calls,1);
- assert.equal(t.get('#dashQueue').textContent,'4.026','Campaigns and individual');assert.match(t.get('#dashQueueSub').textContent,/25 consultando/);
+ assert.equal(run('dashboardSummary().queue'),4026,'Campaigns and individual');assert.equal(run('dashboardSummary().running'),25);
  assert.equal(t.get('#dashAttention').textContent,'32');
- assert.equal(t.get('#dashToday').textContent,'305');
+ assert.equal(run('dashboardSummary().doneToday'),305);
  assert.match(t.get('#dashCampaignList').textContent,/9.000 de 13.025/);
- assert.match(t.get('#dashAttentionList').textContent,/Fora da lista/);
+ assert.equal(run('dashboardSummary().attention[0].nome'),'Fora da lista');
 
  // Throttled: a sync right after does not ask again.
  run('render()');await tick();assert.equal(calls,1,'At most one call every 5 seconds');
 
  // An attention item that is not loaded in the browser still opens the filtered list.
- t.get('[data-dashboard-record="far"]').click();await tick();
+ run("openRecordFromDashboard('far')");await tick();
  assert.equal(run('currentPage'),'home');assert.equal(t.get('#filter').value,'Erro');assert.equal(t.get('#search').value,'00000000191');
 
  // Individual counters: only individual consultations of the chosen service.

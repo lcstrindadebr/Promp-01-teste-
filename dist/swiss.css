@@ -248,3 +248,57 @@ th{font-size:12px;font-weight:var(--weight-semibold);text-transform:uppercase;le
 
 /* Plataforma modular · fase 1: os módulos liberados entram no menu como itens comuns, no grupo "Módulos". */
 aside nav .nav-modules{display:contents}
+
+/* Módulos: a escolha do banco é do módulo (Digi+ / Master no saldo; Estado e Convênio na margem). */
+#home.module-open #individualChoice .consultation-picker{display:none}
+#home.module-open #serviceContext .service-main{display:none}
+#home.module-master .standard-consult-card{display:none}
+.module-banks{margin:0 0 20px}
+.module-agreement-fields{display:grid;grid-template-columns:minmax(0,220px) minmax(0,1fr);gap:16px;max-width:760px}
+.module-agreement-fields select{width:100%}
+@media (max-width:640px){.module-agreement-fields{grid-template-columns:1fr}}
+.master-panel .actions{align-items:center;flex-wrap:wrap}
+#home.module-master .consultation-summary{display:none}
+#home.module-master .consultation-workspace{grid-template-columns:minmax(0,1fr)}
+
+/* Início · 04 Desempenho: gráficos. Cores dos estados comuns (validadas: separação para daltonismo ≥ 15 ΔE);
+   o cinza neutro tem pouco contraste com o fundo, por isso a legenda, a dica e a tabela levam sempre os números. */
+:root{--ch-positivo:#0d7a4e;--ch-neutro:#adb3af;--ch-atencao:#c4870f;--ch-bloqueio:#b23b3b;--ch-funil:#3d4440;--ch-grid:var(--c-line)}
+.sw-charts{display:grid;grid-template-columns:1.5fr 1fr;gap:16px}
+.sw-chart{margin:0;display:flex;flex-direction:column;gap:12px;min-width:0}
+.sw-chart figcaption h3{margin:0;font-size:16px}
+.sw-chart figcaption p{margin:2px 0 0;color:var(--c-text-2);font-size:13px}
+.ch-legend{display:flex;flex-wrap:wrap;gap:6px 18px;list-style:none;margin:0;padding:0;font-size:13px;color:var(--c-text-2)}
+.ch-legend li{display:flex;align-items:center;gap:6px}
+.ch-legend b{color:var(--c-text);font-variant-numeric:tabular-nums}
+.ch-key{display:inline-block;width:10px;height:10px;border-radius:2px;flex:none}
+.ch-key.ch-positivo,.ch-seg.ch-positivo{background:var(--ch-positivo)}
+.ch-key.ch-neutro,.ch-seg.ch-neutro{background:var(--ch-neutro)}
+.ch-key.ch-atencao,.ch-seg.ch-atencao{background:var(--ch-atencao)}
+.ch-key.ch-bloqueio,.ch-seg.ch-bloqueio{background:var(--ch-bloqueio)}
+.ch-plot{position:relative;display:grid;grid-template-columns:auto 1fr;gap:8px;height:210px;padding:10px 0 22px}
+.ch-y{position:relative;width:34px;font-size:12px;color:var(--c-text-2);font-variant-numeric:tabular-nums}
+.ch-y span{position:absolute;right:0;transform:translateY(50%)}
+.ch-cols{position:relative;display:flex;align-items:stretch;gap:2px;border-bottom:1px solid var(--c-line-strong);
+ background:linear-gradient(var(--ch-grid),var(--ch-grid)) 0 0/100% 1px no-repeat,linear-gradient(var(--ch-grid),var(--ch-grid)) 0 50%/100% 1px no-repeat}
+.ch-col{position:relative;flex:1;display:flex;justify-content:center;min-width:0;border-radius:4px;outline-offset:2px;cursor:default}
+.ch-col.is-on,.ch-col:hover{background:var(--c-surface-2)}
+.ch-stack{display:flex;flex-direction:column-reverse;justify-content:flex-start;gap:2px;width:min(24px,70%);height:100%}
+.ch-seg{display:block;flex:none;min-height:2px}
+.ch-stack .ch-seg:last-child{border-radius:4px 4px 0 0}
+.ch-x{position:absolute;bottom:-20px;font-size:11px;color:var(--c-text-2);white-space:nowrap;font-variant-numeric:tabular-nums}
+.ch-tip{position:absolute;top:0;transform:translateX(-50%);z-index:5;min-width:170px;padding:10px 12px;background:var(--c-surface);border:1px solid var(--c-line-strong);
+ border-radius:var(--radius-md);box-shadow:var(--shadow-md);font-size:13px;display:grid;gap:4px;pointer-events:none}
+.ch-tip span{display:flex;align-items:center;gap:6px;color:var(--c-text-2)}
+.ch-tip span b{margin-left:auto;color:var(--c-text);font-variant-numeric:tabular-nums}
+.ch-tip .ch-tip-total{border-top:1px solid var(--c-line);padding-top:4px;color:var(--c-text)}
+.ch-table summary{font-size:13px;color:var(--c-text-2);cursor:pointer}
+.ch-table table{margin-top:8px;font-size:13px}
+.ch-funnel{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.ch-funnel li{display:grid;grid-template-columns:minmax(80px,46%) 1fr;align-items:center;gap:10px;font-size:13px}
+.ch-f-label{color:var(--c-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ch-f-track{display:flex;align-items:center;gap:8px;min-width:0}
+.ch-f-track i{display:block;height:20px;background:var(--ch-funil);border-radius:0 4px 4px 0}
+.ch-f-track b{font-variant-numeric:tabular-nums;color:var(--c-text)}
+@media (max-width:1180px){.sw-charts{grid-template-columns:1fr}}
+.ch-x-minor{display:none}

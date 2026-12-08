@@ -15,6 +15,14 @@ module.exports=(pathname)=>{
  if(pathname.startsWith('/auth/v1/user'))return {id:'00000000-0000-0000-0000-000000000001',email:'operador@exemplo.com'};
  if(pathname.endsWith('/rpc/my_access'))return {role:'admin',active:true,name:'Operador',daily_limit:null,remaining:null,
   services:['digimais_saldo_parcela','tjba_margem','amigoz_margem'],tenant_id:'t1',tenant_name:'ApoiarCred'};
+ if(pathname.endsWith('/rpc/painel_inicio')){
+  const base=Date.UTC(2026,11,8,12),dias=[];
+  for(let i=13;i>=0;i--){const d=new Date(base-i*864e5).toISOString().slice(0,10),w=(13-i)%7;
+   dias.push({dia:d,positivo:w>4?40+i*3:180+((i*37)%90),neutro:w>4?30:120+((i*53)%70),atencao:w>4?4:10+((i*17)%25),bloqueio:w>4?2:12+((i*11)%15)});}
+  return {dias:14,carteira:{clientes:82927,abertas:17668,ganhas:12,perdidas:3,total:17683,novas_7d:1240},
+   funil:[{etapa:'Novo',n:12480},{etapa:'Em contato',n:3120},{etapa:'Simulação enviada',n:1460},{etapa:'Boleto solicitado',n:420},{etapa:'Aguardando pagamento',n:188}],
+   consultas_por_dia:dias};
+ }
  if(pathname.endsWith('/rpc/painel_crm_totais'))return {clientes:82927,oportunidades:{abertas:17668,ganhas:12,perdidas:3,total:17683}};
  if(pathname.endsWith('/rpc/painel_consultas_sync'))return {snapshot:iso(0),next:null,rows:[...campaigns,...jobs]};
  if(pathname.endsWith('/rpc/painel_resumo'))return {contagens:[{status:'aguardando',n:1505},{status:'processando',n:80},{status:'concluida',n:2565,hoje:true},
