@@ -488,3 +488,12 @@ td:has(>.row-action){width:1%;white-space:nowrap}
 .boleto-contrato input,.boleto-contrato select{background:#fff;border-color:var(--c-warning-200)}
 .boleto-contrato .field{color:var(--c-warning-800)}
 @media (max-width:420px){.boleto-contrato > legend{flex-wrap:wrap}}
+/* Entrega do boleto: PDFs anexados (Master) e aviso do envio por e-mail (Digi+) */
+.boleto-pdfs{display:flex;flex-wrap:wrap;gap:6px}
+.boleto-pdf{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:6px 10px;max-width:260px;font-size:var(--text-sm)}
+.boleto-pdf span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.boleto-pdf svg{flex:none;color:var(--c-text-muted,currentColor)}
+.atendimento-resposta input[type="file"]{width:100%;min-height:44px;padding:8px;border:1px dashed var(--c-line);border-radius:var(--radius-md);background:var(--c-bg)}
+.atendimento-resposta input[type="file"][aria-invalid="true"]{border-color:var(--c-danger-600,#b42318)}
+.boleto-entrega{margin:12px 0}
+.boleto-entrega strong{overflow-wrap:anywhere}

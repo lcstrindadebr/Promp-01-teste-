@@ -113,4 +113,50 @@ do $$ declare f bc; p public.pedidos; begin
  if p.dados<>'{"fatura_enquadrada":false,"saldo_credor":true}'::jsonb then raise exception 'Boleto Master sem protocolo errado: %',p.dados;end if;
 end $$;
 reset role;
+
+-- Entrega do boleto (upgrade_boleto_entrega.sql): Digi+ por e-mail, Master com PDFs anexados.
+create temporary table be as select
+ (select id from public.pedidos where modulo='boleto' and provedor='digimais') digi,
+ (select id from public.pedidos where modulo='boleto' and provedor='master' and nome='Ana Lima') ana,
+ (select id from public.pedidos where modulo='boleto' and provedor='master' and nome='Bia') bia,
+ gen_random_uuid() arq;
+grant select on be to authenticated;
+set local role authenticated;
+do $$ declare f bc; e be; p public.pedidos; caminho text; begin
+ select * into f from bc;select * into e from be;
+ caminho:=e.ana::text||'/'||e.arq::text||'.pdf';
+ -- Só a equipe envia PDF, e só na pasta de um boleto Master aberto.
+ perform set_config('request.jwt.claim.sub',f.colega::text,true);
+ begin insert into storage.objects(bucket_id,name) values('boletos',caminho);raise exception 'Operador enviou PDF';
+ exception when insufficient_privilege then null;end;
+ perform set_config('request.jwt.claim.sub',f.admin::text,true);
+ begin insert into storage.objects(bucket_id,name) values('boletos',e.digi::text||'/'||gen_random_uuid()||'.pdf');raise exception 'PDF em boleto Digi+ passou';
+ exception when insufficient_privilege then null;end;
+ insert into storage.objects(bucket_id,name) values('boletos',caminho);
+ -- Digi+: o boleto vai para o e-mail do contrato; basta confirmar.
+ p:=public.atendimento_responder(e.digi,'emitido','{}');
+ if p.resultado<>'{"enviado_para":"maria@exemplo.com"}'::jsonb then raise exception 'Boleto Digi+ emitido errado: %',p.resultado;end if;
+ -- Master: sem PDF, caminho fora da pasta ou arquivo que não subiu são recusados.
+ begin perform public.atendimento_responder(e.ana,'emitido','{"linha_digitavel":"23793381286000000000300000000400184340000012345"}');raise exception 'Master sem PDF passou';
+ exception when invalid_parameter_value then null;end;
+ begin perform public.atendimento_responder(e.ana,'emitido',jsonb_build_object('arquivos',jsonb_build_array(jsonb_build_object('path',e.bia::text||'/'||e.arq::text||'.pdf'))));
+  raise exception 'PDF de outro pedido passou';
+ exception when invalid_parameter_value then null;end;
+ begin perform public.atendimento_responder(e.ana,'emitido',jsonb_build_object('arquivos',jsonb_build_array(jsonb_build_object('path',e.ana::text||'/'||gen_random_uuid()||'.pdf'))));
+  raise exception 'PDF que não subiu passou';
+ exception when invalid_parameter_value then null;end;
+ p:=public.atendimento_responder(e.ana,'emitido',jsonb_build_object('valor','8000.4','arquivos',jsonb_build_array(
+  jsonb_build_object('path',caminho,'nome','<b>Boleto Ana</b>.pdf'),jsonb_build_object('path',caminho,'nome','repetido.pdf'))));
+ if p.resultado<>jsonb_build_object('arquivos',jsonb_build_array(jsonb_build_object('path',caminho,'nome','bBoleto Anab.pdf')),'valor',8000.40)
+ then raise exception 'Boleto Master emitido errado: %',p.resultado;end if;
+ -- Depois de emitido, ninguém mais envia PDF para esse pedido.
+ begin insert into storage.objects(bucket_id,name) values('boletos',e.ana::text||'/'||gen_random_uuid()||'.pdf');raise exception 'PDF depois de emitido passou';
+ exception when insufficient_privilege then null;end;
+ -- Quem pediu baixa o PDF; outra empresa não vê.
+ perform set_config('request.jwt.claim.sub',f.colega::text,true);
+ if (select count(*) from storage.objects where bucket_id='boletos')<>1 then raise exception 'Operador não vê o PDF';end if;
+ perform set_config('request.jwt.claim.sub',f.outro::text,true);
+ if exists(select 1 from storage.objects where bucket_id='boletos') then raise exception 'Outra empresa viu o PDF';end if;
+end $$;
+reset role;
 rollback;

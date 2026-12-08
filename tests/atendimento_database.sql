@@ -99,11 +99,9 @@ do $$ declare f at; p public.pedidos; fila jsonb; begin
  then raise exception 'Resposta Master errada: %',p.resultado;end if;
  begin perform public.atendimento_responder(f.master,'erro');raise exception 'Responder de novo passou';
  exception when invalid_parameter_value then null;end;
- -- Boleto Digi+: linha digitável, valor e vencimento obrigatórios.
- begin perform public.atendimento_responder(f.boleto,'emitido','{"valor":"12345.67","vencimento":"2026-12-20"}');raise exception 'Boleto sem linha passou';
- exception when invalid_parameter_value then null;end;
- p:=public.atendimento_responder(f.boleto,'emitido','{"linha_digitavel":"23793.38128 60000.000003 00000.000400 1 84340000012345","valor":"12345.67","vencimento":"2026-12-20","link":"javascript:alert(1)"}');
- if p.status<>'emitido' or p.resultado->>'linha_digitavel'<>'23793381286000000000300000000400184340000012345' or p.resultado ? 'link'
+ -- Boleto Digi+: enviado pelo Digi+ ao e-mail do contrato; valor e vencimento são opcionais.
+ p:=public.atendimento_responder(f.boleto,'emitido','{"valor":"12345.67","vencimento":"2026-12-20","link":"javascript:alert(1)"}');
+ if p.status<>'emitido' or p.resultado<>'{"enviado_para":"ana@exemplo.com","valor":12345.67,"vencimento":"2026-12-20"}'::jsonb
  then raise exception 'Boleto emitido errado: %',p.resultado;end if;
 end $$;
 
