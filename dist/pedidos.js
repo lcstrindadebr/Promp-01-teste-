@@ -316,11 +316,18 @@
  const badge=navButton.querySelector('.nav-badge');
 
  const page=document.createElement('section');page.id='atendimento';page.className='hide';page.setAttribute('aria-labelledby','atendimentoTitle');
- page.innerHTML=`<header class="page-head"><div><h1 id="atendimentoTitle">Atendimento</h1><p>Pedidos de saldo no Master e de boleto. Pegue o próximo da fila, consulte no banco e lance o resultado.</p></div>
- <div class="page-actions"><div class="segmented" role="group" aria-label="Pedidos"><button type="button" data-at-view="abertos" aria-pressed="true">Abertos <b id="atendimentoAbertos">0</b></button><button type="button" data-at-view="respondidos" aria-pressed="false">Respondidos (30 dias)</button></div><button type="button" data-at-refresh>Atualizar</button></div></header>
- <p id="atendimentoStatus" class="muted" role="status"></p><div id="atendimentoLista" class="atendimento-lista"></div>`;
+ page.innerHTML=`<header class="page-head"><div><h1 id="atendimentoTitle">Atendimento</h1><p>Pedidos de saldo no Master e de boleto. Assuma o mais antigo da fila, resolva no banco e lance o resultado.</p></div>
+ <div class="page-actions"><button type="button" data-at-refresh>Atualizar</button></div></header>
+ <div id="atResumo" class="at-resumo" aria-label="Resumo do atendimento"></div>
+ <div class="at-toolbar"><div class="segmented" role="group" aria-label="Tipo de pedido"><button type="button" data-at-tipo="" aria-pressed="true">Todos</button><button type="button" data-at-tipo="saldo" aria-pressed="false">Saldo</button><button type="button" data-at-tipo="boleto" aria-pressed="false">Boleto</button></div>
+  <input id="atBusca" type="search" placeholder="Buscar cliente, CPF ou promotora" aria-label="Buscar pedido" autocomplete="off"></div>
+ <p id="atendimentoStatus" class="muted" role="status"></p>
+ <div id="atendimentoBoard" class="at-board"></div>`;
  $('#settings')?.before(page);
- let view='abertos',fila=[],busyAt=false,filaLoaded=false;
+ // Detalhe do pedido: abre por cima do quadro, com os dados para o banco e a resposta.
+ const drawer=document.createElement('dialog');drawer.className='at-drawer';drawer.setAttribute('aria-labelledby','atDrawerTitle');
+ document.body.append(drawer);
+ let abertos=[],respondidos=[],fila=[],busyAt=false,filaLoaded=false,tipo='',busca='',maisRespondidos=false,drawerId=null;
  const finals={saldo:['concluida','saldo_indisponivel','nao_cliente','ja_vendeu','inadimplencia_administrativa','inadimplencia_juridica','erro'],
   boleto:['emitido','recusado','erro']};
  function waited(v){const m=Math.max(0,Math.round((Date.now()-new Date(v))/60000));return m<60?m+' min':m<1440?Math.floor(m/60)+' h '+(m%60)+' min':Math.floor(m/1440)+' dia(s)';}
@@ -352,14 +359,63 @@
   return item('Nascimento',d.data_nascimento?dateOnly(d.data_nascimento):'')+item('E-mail do contrato (recebe o boleto)',d.email)
    +item('Endereço do contrato',end.trim())+item('CEP',d.cep?String(d.cep).replace(/^(\d{5})(\d{3})$/,'$1-$2'):'');
  }
+ const espera=v=>{const m=(Date.now()-new Date(v))/60000;return m<30?'neu':m<120?'warn':'err';};
+ const columns=[
+  {id:'fila',titulo:'Na fila',dica:'O mais antigo primeiro',test:p=>p.status==='aguardando'},
+  {id:'andamento',titulo:'Em atendimento',dica:'Assumidos pela equipe',test:p=>open(p)&&p.status!=='aguardando'},
+  {id:'respondidos',titulo:'Respondidos',dica:'Últimos 30 dias',test:p=>!open(p)}];
+ function chave(p){
+  if(p.modulo==='saldo')return [p.convenio,p.valor_parcela!=null?'Parcela '+money(p.valor_parcela):''].filter(Boolean).join(' · ');
+  return [p.saldo_referencia!=null?'Saldo '+money(p.saldo_referencia):'',p.produto?produtoNome(p.produto):''].filter(Boolean).join(' · ');
+ }
+ function card(p,col,i){
+  const wait=open(p)?`<span class="at-espera ${espera(p.created_at)}" title="Recebido em ${esc(day(p.created_at))}"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>${esc(waited(p.created_at))}</span>`:pill(p);
+  const acao=col==='fila'?`<button type="button"${i===0?' class="primary"':''} data-at-take="${esc(p.id)}">Assumir</button>`
+   :col==='andamento'?`<button type="button" class="primary" data-at-open="${esc(p.id)}">Responder</button>`
+   :`<button type="button" data-at-open="${esc(p.id)}">Ver</button>`;
+  return `<article class="at-card atendimento-item at-${esc(p.modulo)}${col==='fila'&&i===0?' is-next':''}" data-at-item="${esc(p.id)}">
+   <div class="at-card-top"><span class="at-tag">${esc(kind(p))}</span>${wait}</div>
+   ${col==='fila'&&i===0?'<span class="at-next">Próximo da fila</span>':''}
+   <h3><button type="button" class="at-card-link" data-at-open="${esc(p.id)}">${esc(p.nome)}</button></h3>
+   <p class="at-cpf">${esc(cpfText(p.cpf))}</p>
+   ${chave(p)?`<p class="at-chave">${esc(chave(p))}</p>`:''}
+   <div class="at-card-foot"><span class="at-meta">${esc(p.empresa||'—')}${p.atendente&&col!=='fila'?' · '+esc(p.atendente):''}</span>${acao}</div>
+  </article>`;
+ }
+ function visiveis(rows){
+  const q=busca.trim().toLowerCase(),d=q.replace(/\D/g,'');
+  return rows.filter(p=>(!tipo||p.modulo===tipo)&&(!q||[p.nome,p.empresa,p.solicitante].some(v=>String(v||'').toLowerCase().includes(q))||(d.length>=3&&String(p.cpf||'').includes(d))));
+ }
+ function renderResumo(){
+  const naFila=abertos.filter(p=>p.status==='aguardando'),andamento=abertos.filter(p=>p.status!=='aguardando');
+  const antigo=naFila.reduce((a,p)=>!a||p.created_at<a.created_at?p:a,null);
+  const hoje=new Date().toDateString(),feitos=respondidos.filter(p=>p.respondido_em&&new Date(p.respondido_em).toDateString()===hoje).length;
+  $('#atResumo').innerHTML=[
+   ['Na fila',naFila.length,naFila.length?`${naFila.filter(p=>p.modulo==='saldo').length} saldo · ${naFila.filter(p=>p.modulo==='boleto').length} boleto`:'Nenhum esperando',''],
+   ['Espera mais longa',antigo?waited(antigo.created_at):'—',antigo?esc(antigo.nome):'Fila vazia',antigo?espera(antigo.created_at):''],
+   ['Em atendimento',andamento.length,andamento.length?'Aguardando resposta':'Ninguém em atendimento',''],
+   ['Respondidos hoje',feitos,`${respondidos.length} nos últimos 30 dias`,'']
+  ].map(([t,v,s,tone])=>`<div class="at-kpi${tone?' '+tone:''}"><span>${t}</span><strong>${esc(v)}</strong><small>${s}</small></div>`).join('');
+ }
  function renderFila(){
-  const list=$('#atendimentoLista'),abertos=fila.filter(open);
-  if(view==='abertos')$('#atendimentoAbertos').textContent=abertos.length;
-  const rows=view==='abertos'?abertos:fila;
-  list.innerHTML=rows.map(p=>`<article class="card atendimento-item" data-at-item="${esc(p.id)}">
-   <header><div><span class="section-kicker">${esc(kind(p))}</span><h2>${esc(p.nome)} <small>${esc(cpfText(p.cpf))}</small></h2></div>${pill(p)}</header>
-   <dl class="atendimento-dados">
-    <div><dt>Empresa</dt><dd>${esc(p.empresa||'—')}</dd></div><div><dt>Pedido por</dt><dd>${esc(p.solicitante||'—')}</dd></div>
+  fila=[...abertos,...respondidos];
+  renderResumo();
+  $('#atendimentoBoard').innerHTML=columns.map(c=>{
+   let rows=visiveis(fila.filter(c.test));
+   if(c.id==='respondidos')rows.sort((a,b)=>String(b.respondido_em).localeCompare(String(a.respondido_em)));
+   else rows.sort((a,b)=>String(a.created_at).localeCompare(String(b.created_at)));
+   const total=rows.length,limite=c.id==='respondidos'&&!maisRespondidos?20:Infinity;rows=rows.slice(0,limite);
+   const vazio={fila:'Nenhum pedido esperando. Os novos aparecem aqui.',andamento:'Nenhum pedido em atendimento.',respondidos:'Nenhum pedido respondido nos últimos 30 dias.'}[c.id];
+   return `<section class="at-col at-col-${c.id}" aria-labelledby="atCol-${c.id}">
+    <header class="at-col-head"><h2 id="atCol-${c.id}">${c.titulo} <b>${total}</b></h2><small>${c.dica}</small></header>
+    <div class="at-col-body">${rows.map((p,i)=>card(p,c.id,i)).join('')||`<p class="at-vazio">${busca||tipo?'Nada com esse filtro.':vazio}</p>`}
+    ${total>rows.length?`<button type="button" class="at-mais" data-at-mais>Mostrar mais ${total-rows.length}</button>`:''}</div></section>`;
+  }).join('');
+  if(drawer.open&&drawerId)renderDrawer(drawerId,true);
+ }
+ function detalhes(p){
+  return `<dl class="atendimento-dados">
+    <div><dt>Promotora</dt><dd>${esc(p.empresa||'—')}</dd></div><div><dt>Pedido por</dt><dd>${esc(p.solicitante||'—')}</dd></div>
     <div><dt>Recebido</dt><dd>${esc(day(p.created_at))}${open(p)?' · há '+esc(waited(p.created_at)):''}</dd></div>
     ${p.telefone?`<div><dt>Telefone</dt><dd>${esc(phone(p.telefone))}</dd></div>`:''}
     ${p.convenio?`<div><dt>Convênio</dt><dd>${esc(p.convenio)}</dd></div>`:''}
@@ -368,37 +424,59 @@
     ${p.produto?`<div><dt>Produto</dt><dd>${esc(produtoNome(p.produto))}</dd></div>`:''}
     ${dadosBoleto(p)}
     ${p.atendente?`<div><dt>Atendente</dt><dd>${esc(p.atendente)}</dd></div>`:''}
-   </dl>
-   ${p.observacao?`<p class="atendimento-obs"><b>Observação:</b> ${esc(p.observacao)}</p>`:''}
-   ${open(p)?(p.status==='aguardando'?`<div class="actions"><button type="button" class="primary" data-at-take="${esc(p.id)}">Assumir pedido</button></div>`:answerForm(p))
-    :`<div class="atendimento-final">${resultCell(p)}</div>`}
-  </article>`).join('')||`<div class="sw-empty"><b>${view==='abertos'?'Nenhum pedido esperando':'Nenhum pedido respondido nos últimos 30 dias'}</b>${view==='abertos'?'Os pedidos novos aparecem aqui.':''}</div>`;
+   </dl>`;
  }
+ function renderDrawer(id,refresh){
+  const p=fila.find(x=>x.id===id);if(!p){if(drawer.open)closeDrawer();return;}
+  // Não apaga o que o atendente está digitando numa atualização automática.
+  if(refresh&&drawer.querySelector('form[data-at-answer]')&&open(p)&&p.status!=='aguardando')return;
+  drawerId=id;
+  drawer.innerHTML=`<header class="at-drawer-head"><div><span class="at-tag">${esc(kind(p))}</span><h2 id="atDrawerTitle">${esc(p.nome)}</h2><p class="at-cpf">${esc(cpfText(p.cpf))}</p></div>
+   <div class="at-drawer-state">${pill(p)}<button type="button" class="at-close" data-at-close aria-label="Fechar">×</button></div></header>
+   <div class="at-drawer-body">${detalhes(p)}
+   ${p.observacao?`<p class="atendimento-obs"><b>Observação:</b> ${esc(p.observacao)}</p>`:''}
+   ${open(p)?(p.status==='aguardando'?`<div class="actions"><button type="button" class="primary" data-at-take="${esc(p.id)}">Assumir pedido</button><span class="muted">Assuma para responder.</span></div>`:answerForm(p))
+    :`<div class="atendimento-final">${resultCell(p)}</div>`}</div>`;
+  if(!drawer.open){if(typeof drawer.showModal==='function')drawer.showModal();else drawer.open=true;}
+ }
+ function closeDrawer(){drawerId=null;if(drawer.open)drawer.close();}
+ drawer.addEventListener('close',()=>{drawerId=null;});
+ drawer.addEventListener('click',e=>{if(e.target===drawer)closeDrawer();});
+ async function listar(abertosOnly){const data=await rpc('atendimento_listar',{p_abertos:abertosOnly});return Array.isArray(data)?data:[];}
  async function loadFila(){
   if(!isAdmin()||busyAt)return;
   busyAt=true;const at=authEpoch;
   try{
-   const data=await rpc('atendimento_listar',{p_abertos:view==='abertos'});
+   const [a,r]=await Promise.all([listar(true),listar(false)]);
    if(at!==authEpoch)return;
-   fila=Array.isArray(data)?data:[];filaLoaded=true;
-   if(view==='abertos')setBadge(fila.filter(open).length);
+   abertos=a;respondidos=r;filaLoaded=true;
+   setBadge(abertos.filter(p=>p.status==='aguardando').length);
    $('#atendimentoStatus').textContent='';
    if(currentPage==='atendimento')renderFila();
   }catch(error){if(at===authEpoch)$('#atendimentoStatus').textContent=error.status===404?'Atualize o banco de dados para usar o atendimento.':(error.message||'Não foi possível carregar a fila.');}
   finally{busyAt=false;}
  }
  function setBadge(n){badge.hidden=!n;badge.textContent=n>99?'99+':String(n);navButton.setAttribute('aria-label',n?`Atendimento, ${n} pedido(s) esperando`:'Atendimento');}
+ async function assumir(t){
+  const id=t.dataset.atTake;t.disabled=true;
+  try{await rpc('atendimento_assumir',{p_id:id});await loadFila();renderDrawer(id);drawer.querySelector('select[name="status"]')?.focus();}
+  catch(error){$('#atendimentoStatus').textContent=error.message||'Não foi possível assumir o pedido.';t.disabled=false;}
+ }
  page.addEventListener('click',async e=>{
   const t=e.target.closest('button');if(!t)return;
-  if(t.dataset.atView){view=t.dataset.atView;for(const b of page.querySelectorAll('[data-at-view]'))b.setAttribute('aria-pressed',String(b===t));fila=[];renderFila();loadFila();}
+  if('atTipo' in t.dataset){tipo=t.dataset.atTipo;for(const b of page.querySelectorAll('[data-at-tipo]'))b.setAttribute('aria-pressed',String(b===t));renderFila();}
   else if(t.matches('[data-at-refresh]'))loadFila();
-  else if(t.dataset.atTake){
-   t.disabled=true;
-   try{await rpc('atendimento_assumir',{p_id:t.dataset.atTake});await loadFila();}
-   catch(error){$('#atendimentoStatus').textContent=error.message||'Não foi possível assumir o pedido.';t.disabled=false;}
-  }
+  else if(t.matches('[data-at-mais]')){maisRespondidos=true;renderFila();}
+  else if(t.dataset.atTake)assumir(t);
+  else if(t.dataset.atOpen)renderDrawer(t.dataset.atOpen);
  });
- page.addEventListener('submit',async e=>{
+ page.addEventListener('input',e=>{if(e.target.id==='atBusca'){busca=e.target.value;renderFila();}});
+ drawer.addEventListener('click',e=>{
+  const t=e.target.closest('button');if(!t)return;
+  if(t.matches('[data-at-close]'))closeDrawer();
+  else if(t.dataset.atTake)assumir(t);
+ });
+ drawer.addEventListener('submit',async e=>{
   const f=e.target.closest('[data-at-answer]');if(!f)return;
   e.preventDefault();
   const data=Object.fromEntries(new FormData(f)),status=f.querySelector('[role="status"]'),button=f.querySelector('button[type="submit"]');
@@ -432,7 +510,7 @@
     status.textContent='Enviando…';
    }
    await rpc('atendimento_responder',{p_id:f.dataset.atAnswer,p_status:data.status,p_resultado:resultado,p_resposta:data.resposta?.trim()||null});
-   toast('Resposta enviada.');await loadFila();
+   toast('Resposta enviada.');closeDrawer();await loadFila();
   }catch(error){status.textContent=error.message||'Não foi possível responder.';button.disabled=false;}
  });
 

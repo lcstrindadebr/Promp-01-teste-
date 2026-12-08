@@ -34,9 +34,9 @@ function load(state){
    state.pedidos=[p,...state.pedidos];return json(p);
   }
   if(rpc==='pedido_boleto')return json({id:'b-new'});
-  if(rpc==='atendimento_listar')return json(state.fila||[]);
+  if(rpc==='atendimento_listar')return json(body.p_abertos===false?(state.respondidos||[]):(state.fila||[]));
   if(rpc==='atendimento_assumir'){state.fila=state.fila.map(p=>p.id===body.p_id?{...p,status:'solicitado'}:p);return json({});}
-  if(rpc==='atendimento_responder'){state.fila=state.fila.filter(p=>p.id!==body.p_id);return json({});}
+  if(rpc==='atendimento_responder'){const p=state.fila.find(x=>x.id===body.p_id);state.fila=state.fila.filter(x=>x.id!==body.p_id);(state.respondidos=state.respondidos||[]).push({...p,status:body.p_status,resultado:body.p_resultado,respondido_em:new Date().toISOString()});return json({});}
   if(rpc==='painel_resumo')return json({contagens:[],atencao:[],concluidas_hoje:{},campanhas_ativas:[]});
   return json([]);
  };
@@ -175,7 +175,7 @@ const now=new Date().toISOString();
  {
   // Equipe ApoiarCred: fila de atendimento.
   const state={calls:{},pedidos:[],fila:[
-   {id:'a1',modulo:'saldo',provedor:'master',nome:'Ana',cpf:'00000000353',convenio:'Governo da Bahia',valor_parcela:321.5,status:'aguardando',empresa:'Promotora X',solicitante:'Carla',observacao:'Urgente',created_at:now,resultado:{}},
+   {id:'a1',modulo:'saldo',provedor:'master',nome:'Ana',cpf:'00000000353',convenio:'Governo da Bahia',valor_parcela:321.5,status:'aguardando',empresa:'Promotora X',solicitante:'Carla',observacao:'Urgente',created_at:new Date(Date.now()-3*3600000).toISOString(),resultado:{}},
    {id:'a2',modulo:'boleto',provedor:'digimais',nome:'Maria',cpf:'00000000191',saldo_referencia:12345.67,status:'aguardando',empresa:'Promotora Y',solicitante:'Rui',created_at:now,resultado:{},
     produto:'cartao_consignado',valor_parcela:350.9,dados:{data_nascimento:'1970-05-10',email:'maria@exemplo.com',cep:'40000000',logradouro:'Rua A',numero:'10',bairro:'Centro',cidade:'Salvador',uf:'BA'}},
    {id:'a3',modulo:'boleto',provedor:'master',nome:'Bia',cpf:'00000000434',saldo_referencia:5000,status:'solicitado',empresa:'Promotora Y',solicitante:'Rui',created_at:now,resultado:{},
@@ -185,16 +185,36 @@ const now=new Date().toISOString();
   login(run,{role:'admin',active:true,services,modulos});await tick(20);
   const nav=doc.querySelector('aside nav button[data-page="atendimento"]');
   assert.equal(nav.hidden,false,'Equipe vê o Atendimento');
-  assert.equal(nav.querySelector('.nav-badge').textContent,'3','Contador de pedidos esperando');
+  assert.equal(nav.querySelector('.nav-badge').textContent,'2','Contador de pedidos na fila');
   nav.click();await tick(20);
   assert.equal(doc.querySelector('#atendimento').classList.contains('hide'),false);
   assert.equal(doc.querySelector('#home').classList.contains('hide'),true);
-  let items=[...doc.querySelectorAll('.atendimento-item')];
-  assert.equal(items.length,3);
-  assert.match(items[0].textContent,/Saldo · Master.*Ana.*Promotora X.*Carla.*Governo da Bahia.*Urgente/s);
-  assert.match(items[1].textContent,/Parcela do cartão.*R\$\s?350,90.*Produto.*Cartão consignado.*Nascimento.*10\/05\/1970.*maria@exemplo\.com.*Rua A, 10, Centro · Salvador\/BA.*40000-000/s,'Dados do boleto para o atendente');
+  // Quadro: na fila (o mais antigo primeiro), em atendimento e respondidos.
+  const col=id=>[...doc.querySelectorAll(`.at-col-${id} .atendimento-item`)];
+  assert.deepEqual(col('fila').map(c=>c.dataset.atItem),['a1','a2'],'Fila: o mais antigo primeiro');
+  assert.deepEqual(col('andamento').map(c=>c.dataset.atItem),['a3']);
+  assert.ok(col('fila')[0].classList.contains('is-next'),'Próximo da fila em destaque');
+  assert.match(col('fila')[0].textContent,/Saldo · Master.*Ana.*Governo da Bahia · Parcela R\$\s?321,50.*Promotora X/s);
+  assert.ok(col('fila')[0].querySelector('.at-espera.err'),'Espera de 3 h em vermelho');
+  assert.match(doc.querySelector('#atResumo').textContent,/Na fila\s*2\s*1 saldo · 1 boleto.*Espera mais longa\s*3 h.*Em atendimento\s*1/s);
+  // Filtro por tipo e busca.
+  doc.querySelector('[data-at-tipo="boleto"]').click();await tick();
+  assert.deepEqual(col('fila').map(c=>c.dataset.atItem),['a2']);
+  doc.querySelector('[data-at-tipo=""]').click();
+  const busca=doc.querySelector('#atBusca');busca.value='promotora x';busca.dispatchEvent(new w.Event('input',{bubbles:true}));await tick();
+  assert.deepEqual([...doc.querySelectorAll('.atendimento-item')].map(c=>c.dataset.atItem),['a1']);
+  busca.value='';busca.dispatchEvent(new w.Event('input',{bubbles:true}));await tick();
+  // Detalhe no painel lateral: todos os dados; na fila, assume antes de responder.
+  col('fila')[1].querySelector('[data-at-open="a2"]').click();await tick();
+  const drawer=doc.querySelector('.at-drawer');
+  assert.ok(drawer.open,'Detalhe aberto');
+  assert.match(drawer.textContent,/Parcela do cartão.*R\$\s?350,90.*Produto.*Cartão consignado.*Nascimento.*10\/05\/1970.*maria@exemplo\.com.*Rua A, 10, Centro · Salvador\/BA.*40000-000/s,'Dados do boleto para o atendente');
+  assert.equal(drawer.querySelector('form[data-at-answer]'),null,'Na fila: sem formulário');
+  drawer.querySelector('[data-at-close]').click();assert.equal(drawer.open,false);
   // Saldo Master: "Fatura enquadrada" e "Saldo credor" obrigatórios com saldo encontrado.
-  items[0].querySelector('[data-at-take="a1"]').click();await tick(20);
+  col('fila')[0].querySelector('[data-at-take="a1"]').click();await tick(20);
+  assert.ok(drawer.open,'Assumir abre o detalhe para responder');
+  assert.match(drawer.textContent,/Carla.*Urgente/s);
   let master=doc.querySelector('form[data-at-answer="a1"]');
   master.querySelector('[name="saldo_liquidacao"]').value='8.000,40';
   master.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await tick(10);
@@ -203,8 +223,8 @@ const now=new Date().toISOString();
   master.querySelector('[name="fatura_enquadrada"][value="sim"]').checked=true;master.querySelector('[name="saldo_credor"][value="nao"]').checked=true;
   master.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await tick(20);
   assert.deepEqual(state.calls.atendimento_responder.shift(),{p_id:'a1',p_status:'concluida',p_resultado:{saldo_liquidacao:8000.4,valor_parcela:321.5,fatura_enquadrada:true,saldo_credor:false},p_resposta:null});
-  items=[...doc.querySelectorAll('.atendimento-item')];
-  items[0].querySelector('[data-at-take="a2"]').click();await tick(20);
+  assert.equal(drawer.open,false,'Respondido: o detalhe fecha');
+  col('fila')[0].querySelector('[data-at-take="a2"]').click();await tick(20);
   assert.deepEqual(state.calls.atendimento_assumir.at(-1),{p_id:'a2'});
   const answer=doc.querySelector('form[data-at-answer="a2"]');
   assert.ok(answer,'Pedido assumido: formulário de resposta');
@@ -218,6 +238,7 @@ const now=new Date().toISOString();
   assert.deepEqual(state.calls.atendimento_responder[0],{p_id:'a2',p_status:'emitido',
    p_resultado:{valor:12345.67,vencimento:'2026-12-20'},p_resposta:'Boleto enviado'});
   // Boleto Master: anexar o PDF é obrigatório; ele sobe para o Storage antes da resposta.
+  doc.querySelector('.at-col-andamento [data-at-open="a3"]').click();await tick();
   const pdf=doc.querySelector('form[data-at-answer="a3"]');
   pdf.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await tick(10);
   assert.equal(pdf.querySelector('[role="status"]').textContent,'Anexe o PDF do boleto.');
@@ -235,7 +256,8 @@ const now=new Date().toISOString();
   assert.equal(sentPdf.p_resultado.arquivos[0].path,state.uploads[0].url.split('/boletos/')[1]);
   assert.deepEqual({...sentPdf,p_resultado:{...sentPdf.p_resultado,arquivos:sentPdf.p_resultado.arquivos.map(a=>a.nome)}},
    {p_id:'a3',p_status:'emitido',p_resultado:{valor:5000,arquivos:['Boleto Bia.pdf']},p_resposta:null});
-  assert.equal(doc.querySelectorAll('.atendimento-item').length,0,'Respondidos saem da fila');
+  assert.equal(col('fila').length+col('andamento').length,0,'Respondidos saem da fila');
+  assert.deepEqual(col('respondidos').map(c=>c.dataset.atItem).sort(),['a1','a2','a3'],'E vão para Respondidos');
   assert.equal(doc.querySelector('#pageBreadcrumb').textContent,'Atendimento');
  }
  console.log('pedidos ok');

@@ -56,6 +56,23 @@ class WorkerRouteTests(unittest.IsolatedAsyncioTestCase):
    result=await worker.process_tjba({'id':'j','user_id':'u','cpf':'123'},Adapter())
   self.assertEqual(result['status'],'concluida');self.assertTrue(any(p=='tjba_jobs?id=eq.j' for p,_,_ in calls));self.assertFalse(any('consulta_jobs' in p for p,_,_ in calls));self.assertNotIn('FAKE',str(result))
 
+ async def test_tjba_job_with_login_uses_that_login_credentials(self):
+  import importlib.util,os
+  with patch.dict(os.environ,{'SUPABASE_URL':'https://test.invalid','SUPABASE_SERVICE_ROLE_KEY':'sb_secret_fake','ROBOT_MODE':'live'}):
+   spec=importlib.util.spec_from_file_location('worker_tjba_login_test',ROOT/'vps/worker.py');worker=importlib.util.module_from_spec(spec);spec.loader.exec_module(worker)
+  calls=[];seen={}
+  def request(path,payload=None,method='POST',timeout=30):
+   calls.append((path,payload,method))
+   if path=='rpc/get_consigx_job_credentials':return {'enabled':True,'revision':'r2','username':'PREV','password':'FAKE'}
+  class Adapter:
+   async def run(self,job,credentials,on_progress):
+    seen.update(credentials);return {'status':'concluida'}
+  with patch.object(worker,'request',side_effect=request):
+   await worker.process_tjba({'id':'j2','user_id':'u','cpf':'123','robot_slot':2,'login_id':'l1'},Adapter())
+  self.assertIn(('rpc/get_consigx_job_credentials',{'p_job':'j2'},'POST'),calls)
+  self.assertFalse(any(p in ('rpc/get_tjba_credentials','rpc/get_tjba_robot_credentials') for p,_,_ in calls))
+  self.assertEqual(seen.get('username'),'PREV')
+
 class RecoveryTests(unittest.IsolatedAsyncioTestCase):
  async def test_retry_only_before_submission_and_keep_diagnostics(self):
   import os
