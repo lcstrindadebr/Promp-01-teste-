@@ -60,7 +60,7 @@ do $$ declare f at; p public.pedidos; begin
  begin perform public.pedido_boleto(p_consulta=>(select id from public.consulta_jobs where cpf='00000000272' and user_id=f.colega));
   raise exception 'Boleto sem saldo passou';
  exception when invalid_parameter_value then null;end;
- p:=public.pedido_boleto(p_consulta=>f.job);
+ p:=public.pedido_boleto(p_consulta=>f.job,p_produto=>'cartao_consignado',p_dados=>'{"nome":"Ana Souza","convenio":"Governo da Bahia","data_nascimento":"1970-05-10","telefone":"71988887777","email":"ana@exemplo.com","cep":"40000-000","logradouro":"Rua A","numero":"10","bairro":"Centro","cidade":"Salvador","uf":"ba","valor_parcela":"350,00"}');
  if p.modulo<>'boleto' or p.provedor<>'digimais' or p.saldo_referencia<>12345.67 or p.cpf<>'00000000191' then raise exception 'Boleto Digi+ errado: %',to_jsonb(p);end if;
  update at set boleto=p.id;
  begin perform public.pedido_boleto(p_consulta=>f.job);raise exception 'Boleto repetido passou';
@@ -92,8 +92,10 @@ do $$ declare f at; p public.pedidos; fila jsonb; begin
  exception when invalid_parameter_value then null;end;
  begin perform public.atendimento_responder(f.master,'processando');raise exception 'Resultado não final passou';
  exception when invalid_parameter_value then null;end;
- p:=public.atendimento_responder(f.master,'concluida','{"saldo_liquidacao":"8000.4","total_parcelas":"72","lixo":"x"}','Saldo confirmado no Master');
- if p.resultado<>'{"saldo_liquidacao":8000.40,"valor_parcela":321.50,"total_parcelas":72}'::jsonb or p.respondido_em is null
+ begin perform public.atendimento_responder(f.master,'concluida','{"saldo_liquidacao":"8000.4"}');raise exception 'Master sem as caixas passou';
+ exception when invalid_parameter_value then null;end;
+ p:=public.atendimento_responder(f.master,'concluida','{"saldo_liquidacao":"8000.4","total_parcelas":"72","lixo":"x","fatura_enquadrada":false,"saldo_credor":true}','Saldo confirmado no Master');
+ if p.resultado<>'{"saldo_liquidacao":8000.40,"valor_parcela":321.50,"total_parcelas":72,"fatura_enquadrada":false,"saldo_credor":true}'::jsonb or p.respondido_em is null
  then raise exception 'Resposta Master errada: %',p.resultado;end if;
  begin perform public.atendimento_responder(f.master,'erro');raise exception 'Responder de novo passou';
  exception when invalid_parameter_value then null;end;
@@ -109,7 +111,7 @@ end $$;
 do $$ declare f at; p public.pedidos; begin
  select * into f from at;
  perform set_config('request.jwt.claim.sub',f.colega::text,true);
- p:=public.pedido_boleto(p_pedido=>f.master,p_observacao=>'Enviar ao cliente');
+ p:=public.pedido_boleto(p_pedido=>f.master,p_observacao=>'Enviar ao cliente',p_produto=>'cartao_beneficio');
  if p.provedor<>'master' or p.saldo_referencia<>8000.40 or p.convenio<>'Governo da Bahia' or p.valor_parcela<>321.50
  then raise exception 'Boleto Master errado: %',to_jsonb(p);end if;
  perform public.pedido_cancelar(p.id);

@@ -48,7 +48,7 @@ const now=new Date().toISOString();
  {
   const state={calls:{},pedidos:[
    {id:'m1',modulo:'saldo',provedor:'master',nome:'Ana Souza',cpf:'00000000353',convenio:'Governo da Bahia',valor_parcela:321.5,status:'concluida',
-    resultado:{saldo_liquidacao:8000.4,valor_parcela:321.5,total_parcelas:72},resposta:'Saldo confirmado',created_at:now,respondido_em:now},
+    resultado:{saldo_liquidacao:8000.4,valor_parcela:321.5,total_parcelas:72,fatura_enquadrada:true,saldo_credor:false},resposta:'Saldo confirmado',created_at:now,respondido_em:now},
    {id:'b1',modulo:'boleto',provedor:'digimais',nome:'Maria',cpf:'00000000191',origem_consulta:'job-1',status:'emitido',saldo_referencia:12345.67,
     resultado:{linha_digitavel:'23793381286000000000300000000400184340000012345',valor:12345.67,vencimento:'2026-12-20',link:'https://banco.test/b.pdf'},created_at:now,respondido_em:now}
   ]};
@@ -90,6 +90,7 @@ const now=new Date().toISOString();
   assert.match(rows[0].textContent,/Master · Prefeitura de Salvador.*Aguardando|Master · Prefeitura de Salvador.*fila/s);
   assert.ok(rows[0].querySelector('.row-action > [data-pedido-cancel="p-new"]'),'Pedido na fila: Cancelar é a ação');
   assert.match(rows[1].textContent,/Saldo confirmado.*R\$\s?8\.000,40.*72 parcelas/s);
+  assert.match(rows[1].textContent,/Fatura enquadrada: sim · Saldo credor: não/,'Caixas do saldo Master no resultado');
   const row=id=>doc.querySelector(`#rows [data-actions="${id}"]`)?.closest('tr')||[...doc.querySelectorAll('#rows tr')].find(r=>r.innerHTML.includes(id));
   // Boleto emitido: a ação da linha é copiar a linha digitável; o PDF fica em "Mais".
   const emitted=row('job-1');
@@ -102,21 +103,52 @@ const now=new Date().toISOString();
   assert.equal(row('job-3').querySelector('[data-boleto-consulta]'),null,'Sem saldo: sem boleto');
   assert.equal(row('job-3').querySelector('[data-simulate],[data-simulate-coef]'),null,'Sem convênio: sem simulação');
 
-  // Boleto depois do saldo do Master.
+  // Boleto depois do saldo do Master: primeiro o produto; com a fatura enquadrada, o protocolo do 0800 é obrigatório.
   rows[1].querySelector('.row-action > [data-boleto-pedido="m1"]').click();await tick(5);
   let dialog=doc.querySelector('.boleto-dialog');
   assert.ok(dialog?.open,'Diálogo do boleto aberto');
-  assert.match(dialog.textContent,/Ana Souza.*Master.*R\$\s?8\.000,40/s);
+  assert.match(dialog.textContent,/Ana Souza.*R\$\s?8\.000,40.*Fatura enquadrada.*Sim.*Saldo credor.*Não/s);
+  const confirm=()=>dialog.querySelector('[data-confirm]');
+  assert.equal(confirm().disabled,true,'Sem produto, não envia');
+  assert.equal(dialog.querySelector('.boleto-campos').hidden,true,'Campos só depois do produto');
+  const pick=v=>{const r=dialog.querySelector(`[name="produto"][value="${v}"]`);r.checked=true;r.dispatchEvent(new w.Event('change',{bubbles:true}));};
+  pick('cartao_beneficio');
+  assert.equal(dialog.querySelector('.boleto-campos').hidden,false);
+  assert.equal(dialog.querySelector('[name="convenio"]').value,'Governo da Bahia');
+  assert.match(dialog.textContent,/0800 88 10011/);
+  confirm().click();await tick(5);
+  assert.match(dialog.querySelector('.boleto-status').textContent,/protocolo do 0800 Master/);
+  assert.equal(state.calls.pedido_boleto,undefined,'Nada enviado sem o protocolo');
+  dialog.querySelector('[name="protocolo"]').value='2026120812345';
   dialog.querySelector('textarea').value='Enviar por WhatsApp';
-  dialog.querySelector('[data-confirm]').click();await tick(20);
-  assert.deepEqual(state.calls.pedido_boleto[0],{p_pedido:'m1',p_observacao:'Enviar por WhatsApp'});
+  confirm().click();await tick(20);
+  assert.deepEqual(state.calls.pedido_boleto[0],{p_pedido:'m1',p_observacao:'Enviar por WhatsApp',p_produto:'cartao_beneficio',
+   p_dados:{nome:'Ana Souza',convenio:'Governo da Bahia',protocolo:'2026120812345'}});
   assert.equal(doc.querySelector('.boleto-dialog'),null,'Diálogo fechado depois do pedido');
 
+  // Digi+: dados do cliente e do contrato, todos obrigatórios.
   row('job-2').querySelector('[data-boleto-consulta]').click();await tick(5);
   dialog=doc.querySelector('.boleto-dialog');
-  assert.match(dialog.textContent,/Pedro.*Digi\+.*R\$\s?5\.000,00/s);
-  dialog.querySelector('[data-confirm]').click();await tick(20);
-  assert.deepEqual(state.calls.pedido_boleto[1],{p_consulta:'job-2',p_observacao:null});
+  assert.match(dialog.textContent,/Pedro.*R\$\s?5\.000,00/s);
+  pick('cartao_consignado');
+  assert.match(dialog.textContent,/Dados do contrato Digi\+.*Devem ser iguais aos do contrato no Digi\+\. Confira no extrato de consignação ou no contracheque do cliente\./s);
+  const set=(k,v)=>{dialog.querySelector(`[name="${k}"]`).value=v;};
+  confirm().click();await tick(5);
+  assert.equal(dialog.querySelector('.boleto-status').textContent,'Informe o nome completo do cliente.');
+  assert.equal(dialog.querySelector('[name="nome"]').getAttribute('aria-invalid'),'true');
+  set('nome','Pedro Alves  Lima');set('convenio','INSS');set('data_nascimento','1965-03-02');set('telefone','(71) 99999-0000');
+  confirm().click();await tick(5);
+  assert.match(dialog.querySelector('.boleto-status').textContent,/e-mail usado no contrato/);
+  set('email','pedro@exemplo.com');set('valor_parcela','420,50');
+  const cep=dialog.querySelector('[name="cep"]');cep.value='40010000';cep.dispatchEvent(new w.Event('input'));
+  assert.equal(cep.value,'40010-000','CEP com máscara');
+  confirm().click();await tick(5);
+  assert.match(dialog.querySelector('.boleto-status').textContent,/rua/);
+  set('logradouro','Av. Sete');set('numero','100');set('bairro','Centro');set('cidade','Salvador');set('uf','BA');
+  confirm().click();await tick(20);
+  assert.deepEqual(state.calls.pedido_boleto[1],{p_consulta:'job-2',p_observacao:null,p_produto:'cartao_consignado',
+   p_dados:{nome:'Pedro Alves Lima',convenio:'INSS',data_nascimento:'1965-03-02',email:'pedro@exemplo.com',cep:'40010-000',logradouro:'Av. Sete',
+    numero:'100',bairro:'Centro',cidade:'Salvador',uf:'BA',telefone:'71999990000',valor_parcela:420.5}});
 
   // Cancelar pedido na fila.
   doc.querySelector('#rows [data-pedido-cancel="p-new"]').click();await tick(10);
@@ -130,7 +162,8 @@ const now=new Date().toISOString();
   // Equipe ApoiarCred: fila de atendimento.
   const state={calls:{},pedidos:[],fila:[
    {id:'a1',modulo:'saldo',provedor:'master',nome:'Ana',cpf:'00000000353',convenio:'Governo da Bahia',valor_parcela:321.5,status:'aguardando',empresa:'Promotora X',solicitante:'Carla',observacao:'Urgente',created_at:now,resultado:{}},
-   {id:'a2',modulo:'boleto',provedor:'digimais',nome:'Maria',cpf:'00000000191',saldo_referencia:12345.67,status:'aguardando',empresa:'Promotora Y',solicitante:'Rui',created_at:now,resultado:{}}
+   {id:'a2',modulo:'boleto',provedor:'digimais',nome:'Maria',cpf:'00000000191',saldo_referencia:12345.67,status:'aguardando',empresa:'Promotora Y',solicitante:'Rui',created_at:now,resultado:{},
+    produto:'cartao_consignado',valor_parcela:350.9,dados:{data_nascimento:'1970-05-10',email:'maria@exemplo.com',cep:'40000000',logradouro:'Rua A',numero:'10',bairro:'Centro',cidade:'Salvador',uf:'BA'}}
   ]};
   const {w,doc,run}=load(state);
   login(run,{role:'admin',active:true,services,modulos});await tick(20);
@@ -143,10 +176,21 @@ const now=new Date().toISOString();
   let items=[...doc.querySelectorAll('.atendimento-item')];
   assert.equal(items.length,2);
   assert.match(items[0].textContent,/Saldo · Master.*Ana.*Promotora X.*Carla.*Governo da Bahia.*Urgente/s);
-  items[1].querySelector('[data-at-take="a2"]').click();await tick(20);
-  assert.deepEqual(state.calls.atendimento_assumir[0],{p_id:'a2'});
+  assert.match(items[1].textContent,/Parcela do cartão.*R\$\s?350,90.*Produto.*Cartão consignado.*Nascimento.*10\/05\/1970.*maria@exemplo\.com.*Rua A, 10, Centro · Salvador\/BA.*40000-000/s,'Dados do boleto para o atendente');
+  // Saldo Master: "Fatura enquadrada" e "Saldo credor" obrigatórios com saldo encontrado.
+  items[0].querySelector('[data-at-take="a1"]').click();await tick(20);
+  let master=doc.querySelector('form[data-at-answer="a1"]');
+  master.querySelector('[name="saldo_liquidacao"]').value='8.000,40';
+  master.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await tick(10);
+  assert.match(master.querySelector('[role="status"]').textContent,/fatura está enquadrada/);
+  assert.equal(state.calls.atendimento_responder,undefined,'Sem as caixas, não envia');
+  master.querySelector('[name="fatura_enquadrada"][value="sim"]').checked=true;master.querySelector('[name="saldo_credor"][value="nao"]').checked=true;
+  master.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await tick(20);
+  assert.deepEqual(state.calls.atendimento_responder.shift(),{p_id:'a1',p_status:'concluida',p_resultado:{saldo_liquidacao:8000.4,valor_parcela:321.5,fatura_enquadrada:true,saldo_credor:false},p_resposta:null});
   items=[...doc.querySelectorAll('.atendimento-item')];
-  const answer=items[1].querySelector('form[data-at-answer="a2"]');
+  items[0].querySelector('[data-at-take="a2"]').click();await tick(20);
+  assert.deepEqual(state.calls.atendimento_assumir.at(-1),{p_id:'a2'});
+  const answer=doc.querySelector('form[data-at-answer="a2"]');
   assert.ok(answer,'Pedido assumido: formulário de resposta');
   assert.equal(answer.querySelector('[name="valor"]').value,'12345,67','Valor vem do saldo da consulta');
   answer.querySelector('[name="linha_digitavel"]').value='23793.38128 60000.000003 00000.000400 1 84340000012345';
@@ -155,7 +199,7 @@ const now=new Date().toISOString();
   answer.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await tick(20);
   assert.deepEqual(state.calls.atendimento_responder[0],{p_id:'a2',p_status:'emitido',
    p_resultado:{valor:12345.67,linha_digitavel:'23793.38128 60000.000003 00000.000400 1 84340000012345',vencimento:'2026-12-20'},p_resposta:'Boleto enviado'});
-  assert.equal(doc.querySelectorAll('.atendimento-item').length,1,'Respondido sai da fila');
+  assert.equal(doc.querySelectorAll('.atendimento-item').length,0,'Respondidos saem da fila');
   assert.equal(doc.querySelector('#pageBreadcrumb').textContent,'Atendimento');
  }
  console.log('pedidos ok');

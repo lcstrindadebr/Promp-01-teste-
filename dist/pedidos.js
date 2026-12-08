@@ -60,9 +60,11 @@
  }
  const visible=()=>authenticated&&document.visibilityState!=='hidden'&&['home','campaigns'].includes(currentPage);
 
+ // Saldo Master: "Fatura enquadrada" e "Saldo credor", informados pelo atendente.
+ const caixas=r=>typeof r?.fatura_enquadrada==='boolean'?`<span class="cell-sub">Fatura enquadrada: ${r.fatura_enquadrada?'sim':'não'} · Saldo credor: ${r.saldo_credor?'sim':'não'}</span>`:'';
  function resultCell(p){
   const r=p.resultado||{},parts=[];
-  if(p.modulo==='saldo'&&p.status==='concluida')parts.push(`<strong>${money(r.saldo_liquidacao)}</strong><span class="cell-sub">Parcela ${money(r.valor_parcela)}${r.total_parcelas?' · '+esc(r.total_parcelas)+' parcelas':''}</span>`);
+  if(p.modulo==='saldo'&&p.status==='concluida')parts.push(`<strong>${money(r.saldo_liquidacao)}</strong><span class="cell-sub">Parcela ${money(r.valor_parcela)}${r.total_parcelas?' · '+esc(r.total_parcelas)+' parcelas':''}</span>${caixas(r)}`);
   else if(p.modulo==='boleto'&&p.status==='emitido')parts.push(`<code class="boleto-linha">${esc(linhaText(r.linha_digitavel))}</code><span class="cell-sub">${money(r.valor)} · vence em ${esc(dateOnly(r.vencimento))}</span>`);
   else if(open(p))parts.push(`<span class="cell-sub">${p.modulo==='saldo'?'Convênio '+esc(p.convenio||'—')+' · parcela '+money(p.valor_parcela):'Saldo de referência '+money(p.saldo_referencia)}</span>`);
   if(p.resposta)parts.push(`<span class="cell-sub">Atendente: ${esc(p.resposta)}</span>`);
@@ -78,7 +80,8 @@
    saldo:done&&r.saldo_liquidacao!=null?Number(r.saldo_liquidacao):null,
    valorParcela:done&&r.valor_parcela!=null?Number(r.valor_parcela):(p.valor_parcela==null?null:Number(p.valor_parcela)),
    parcelas:done?r.total_parcelas??null:null,
-   message:[open(p)?'Atendimento manual':'',p.resposta?'Atendente: '+p.resposta:''].filter(Boolean).join(' · ')};
+   message:[open(p)?'Atendimento manual':'',typeof r.fatura_enquadrada==='boolean'?`Fatura enquadrada: ${r.fatura_enquadrada?'sim':'não'} · Saldo credor: ${r.saldo_credor?'sim':'não'}`:'',
+    p.resposta?'Atendente: '+p.resposta:''].filter(Boolean).join(' · ')};
  }
  const baseIndividual=individualRecords;
  individualRecords=function(...args){
@@ -117,29 +120,107 @@
  window.boletoAction=r=>{const primary=[],more=[];boletoRowActions(r,primary,more);return primary.concat(more).join('');};
  window.boletoBadge=()=>'';
 
- // Diálogo de confirmação do boleto.
+ // Formulário do pedido de boleto (seção 3.2): primeiro o produto; depois os campos de cada banco.
+ const UFS=['AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG','PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO'];
+ const produtoNome=v=>({cartao_consignado:'Cartão consignado',cartao_beneficio:'Cartão benefício'})[v]||'—';
+ const simNao=v=>v===true?'Sim':v===false?'Não':'—';
+ const moneyInput=v=>v==null||v===''?'':Number(v).toFixed(2).replace('.',',');
+ const field=(id,label,attrs='',value='',hint='')=>`<div class="boleto-field"><label class="field" for="${id}">${label}</label><input id="${id}" name="${id.replace(/^boleto_/,'')}" value="${esc(value??'')}" ${attrs}>${hint?`<small class="muted">${hint}</small>`:''}</div>`;
  function boletoDialog(origem){
+  const master=origem.banco==='master',enq=origem.fatura_enquadrada;
   const dialog=document.createElement('dialog');dialog.className='boleto-dialog';dialog.setAttribute('aria-labelledby','boletoDialogTitle');
-  dialog.innerHTML=`<form method="dialog"><h2 id="boletoDialogTitle">Solicitar boleto de quitação</h2>
-  <p class="muted">O pedido vai para um atendente, que emite o boleto no ${esc(bankName(origem.banco))} e devolve aqui a linha digitável.</p>
+  const digiFields=`<fieldset class="boleto-bloco"><legend>Dados do cliente</legend><div class="boleto-grid">
+    ${field('boleto_nome','Nome completo','required maxlength="160" autocomplete="off"',origem.nome)}
+    <div class="boleto-field"><span class="field">CPF</span><p class="boleto-fixo">${esc(cpfText(origem.cpf))}</p></div>
+    ${field('boleto_convenio','Convênio','required maxlength="120" list="masterConvenios"',origem.convenio)}
+    ${field('boleto_data_nascimento','Data de nascimento','required type="date"')}
+    ${field('boleto_telefone','Telefone','required inputmode="tel" maxlength="20" placeholder="(71) 99999-9999"',origem.telefone?phone(origem.telefone):'')}
+   </div></fieldset>
+   <fieldset class="boleto-bloco boleto-contrato"><legend>Dados do contrato Digi+</legend>
+    <p class="boleto-aviso">Devem ser iguais aos do contrato no Digi+. Confira no extrato de consignação ou no contracheque do cliente.</p>
+    <div class="boleto-grid">
+    ${field('boleto_email','E-mail usado no contrato','required type="email" maxlength="160" autocomplete="off"')}
+    ${field('boleto_valor_parcela','Valor da parcela do cartão (R$)','required inputmode="decimal" placeholder="0,00"',moneyInput(origem.parcela))}
+    ${field('boleto_cep','CEP','required inputmode="numeric" maxlength="9" placeholder="00000-000"')}
+    ${field('boleto_logradouro','Rua / avenida','required maxlength="160"')}
+    ${field('boleto_numero','Número','required maxlength="20"')}
+    ${field('boleto_complemento','Complemento <small>(se houver)</small>','maxlength="80"')}
+    ${field('boleto_bairro','Bairro','required maxlength="160"')}
+    ${field('boleto_cidade','Cidade','required maxlength="160"')}
+    <div class="boleto-field"><label class="field" for="boleto_uf">Estado (UF)</label><select id="boleto_uf" name="uf" required><option value="">Selecione</option>${UFS.map(u=>`<option>${u}</option>`).join('')}</select></div>
+   </div></fieldset>`;
+  const masterFields=`<fieldset class="boleto-bloco"><legend>Dados do cliente</legend><div class="boleto-grid">
+    ${field('boleto_nome','Nome','required maxlength="160" autocomplete="off"',origem.nome)}
+    <div class="boleto-field"><span class="field">CPF</span><p class="boleto-fixo">${esc(cpfText(origem.cpf))}</p></div>
+    ${field('boleto_convenio','Convênio','required maxlength="120" list="masterConvenios"',origem.convenio)}
+   </div></fieldset>
+   ${enq?`<fieldset class="boleto-bloco boleto-contrato"><legend>Fatura enquadrada</legend>
+    <p class="boleto-aviso">A fatura deste cliente está enquadrada. Ligue para o 0800 Master (<a href="tel:08008810011">0800 88 10011</a>) e informe o número do protocolo.</p>
+    ${field('boleto_protocolo','Número do protocolo do 0800 Master','required maxlength="40" autocomplete="off"')}</fieldset>`:''}`;
+  dialog.innerHTML=`<form method="dialog" novalidate><h2 id="boletoDialogTitle">Solicitar boleto de quitação · ${esc(bankName(origem.banco))}</h2>
+  <p class="muted">O pedido vai para um atendente, que emite o boleto no ${esc(bankName(origem.banco))} e devolve aqui a linha digitável. Um cliente por vez.</p>
   <dl class="boleto-resumo"><div><dt>Cliente</dt><dd>${esc(origem.nome)}</dd></div><div><dt>CPF</dt><dd>${esc(cpfText(origem.cpf))}</dd></div>
-  <div><dt>Banco</dt><dd>${esc(bankName(origem.banco))}</dd></div><div><dt>Saldo devedor</dt><dd>${money(origem.saldo)}</dd></div>
-  ${origem.parcela!=null?`<div><dt>Parcela</dt><dd>${money(origem.parcela)}</dd></div>`:''}</dl>
-  <label class="field" for="boletoObservacao">Observação para o atendente <small>(opcional)</small></label><textarea id="boletoObservacao" maxlength="500" rows="2"></textarea>
+  <div><dt>Saldo devedor</dt><dd>${money(origem.saldo)}</dd></div>${origem.parcela!=null?`<div><dt>Parcela</dt><dd>${money(origem.parcela)}</dd></div>`:''}
+  ${master&&(enq!=null||origem.saldo_credor!=null)?`<div><dt>Fatura enquadrada</dt><dd>${simNao(enq)}</dd></div><div><dt>Saldo credor</dt><dd>${simNao(origem.saldo_credor)}</dd></div>`:''}</dl>
+  <fieldset class="boleto-produto"><legend>Produto</legend><div class="boleto-produto-opcoes">
+   <label><input type="radio" name="produto" value="cartao_consignado"><span><strong>Cartão consignado</strong></span></label>
+   <label><input type="radio" name="produto" value="cartao_beneficio"><span><strong>Cartão benefício</strong></span></label></div></fieldset>
+  <div class="boleto-campos" hidden>${master?masterFields:digiFields}
+   <label class="field" for="boletoObservacao">Observação para o atendente <small>(opcional)</small></label><textarea id="boletoObservacao" maxlength="500" rows="2"></textarea></div>
   <p class="boleto-status" role="status"></p>
-  <div class="actions"><button type="submit" value="cancel">Voltar</button><button type="button" class="primary" data-confirm>Solicitar boleto</button></div></form>`;
+  <div class="actions"><button type="submit" value="cancel">Voltar</button><button type="button" class="primary" data-confirm disabled>Solicitar boleto</button></div></form>`;
   document.body.append(dialog);dialog.addEventListener('close',()=>dialog.remove());
-  const status=dialog.querySelector('.boleto-status'),confirm=dialog.querySelector('[data-confirm]');
+  const status=dialog.querySelector('.boleto-status'),confirm=dialog.querySelector('[data-confirm]'),campos=dialog.querySelector('.boleto-campos');
+  const val=name=>dialog.querySelector(`[name="${name}"]`)?.value.trim()??'';
+  // Os campos só abrem depois da escolha do produto.
+  dialog.querySelector('.boleto-produto').addEventListener('change',()=>{
+   campos.hidden=false;confirm.disabled=false;status.textContent='';
+   campos.querySelector('input:not([value]),input[value=""]')?.focus();
+  });
+  dialog.querySelector('[name="cep"]')?.addEventListener('input',e=>{const d=e.target.value.replace(/\D/g,'').slice(0,8);e.target.value=d.length>5?d.slice(0,5)+'-'+d.slice(5):d;});
+  // Mesmas regras do banco, para o erro aparecer antes de enviar.
+  function check(){
+   const digits=v=>v.replace(/\D/g,'');
+   const nome=val('nome').replace(/\s+/g,' ');
+   if(!master&&!/^\S+ \S+/.test(nome))return ['nome','Informe o nome completo do cliente.'];
+   if(!nome)return ['nome','Informe o nome do cliente.'];
+   if(!val('convenio'))return ['convenio','Informe o convênio do cliente.'];
+   if(master){
+    if(enq&&!/^[0-9A-Za-z./ -]{4,40}$/.test(val('protocolo')))return ['protocolo','Informe o número do protocolo do 0800 Master (0800 88 10011).'];
+    return null;
+   }
+   const nasc=val('data_nascimento'),age=nasc?(Date.now()-new Date(nasc+'T12:00:00'))/31557600000:0;
+   if(!nasc||age<18||age>110)return ['data_nascimento','Informe a data de nascimento do cliente.'];
+   if(!/^\d{10,13}$/.test(digits(val('telefone'))))return ['telefone','Informe o telefone com DDD.'];
+   if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(val('email')))return ['email','Informe o e-mail usado no contrato Digi+.'];
+   if(!(parseMoney(val('valor_parcela'))>0))return ['valor_parcela','Informe o valor da parcela do cartão.'];
+   if(digits(val('cep')).length!==8)return ['cep','Informe o CEP com 8 números.'];
+   for(const [k,label] of [['logradouro','a rua'],['numero','o número'],['bairro','o bairro'],['cidade','a cidade'],['uf','o estado']])
+    if(!val(k))return [k,`Informe ${label} do endereço do contrato.`];
+   return null;
+  }
   confirm.onclick=async()=>{
+   const produto=dialog.querySelector('[name="produto"]:checked')?.value;
+   if(!produto){status.textContent='Escolha o produto: cartão consignado ou cartão benefício.';return;}
+   const problem=check();
+   for(const el of dialog.querySelectorAll('[aria-invalid]'))el.removeAttribute('aria-invalid');
+   if(problem){const el=dialog.querySelector(`[name="${problem[0]}"]`);el?.setAttribute('aria-invalid','true');el?.focus();status.textContent=problem[1];return;}
+   const dados={nome:val('nome').replace(/\s+/g,' '),convenio:val('convenio')};
+   if(master){if(val('protocolo'))dados.protocolo=val('protocolo');}
+   else{
+    for(const k of ['data_nascimento','email','cep','logradouro','numero','complemento','bairro','cidade','uf'])if(val(k))dados[k]=val(k);
+    dados.telefone=val('telefone').replace(/\D/g,'');dados.valor_parcela=parseMoney(val('valor_parcela'));
+   }
    confirm.disabled=true;status.textContent='Enviando pedido…';
    try{
-    await rpc('pedido_boleto',{...(origem.consulta?{p_consulta:origem.consulta}:{p_pedido:origem.pedido}),p_observacao:dialog.querySelector('textarea').value.trim()||null});
+    await rpc('pedido_boleto',{...(origem.consulta?{p_consulta:origem.consulta}:{p_pedido:origem.pedido}),
+     p_observacao:dialog.querySelector('textarea').value.trim()||null,p_produto:produto,p_dados:dados});
     dialog.close();toast('Boleto solicitado. A linha digitável aparece na coluna Ação quando for emitido.');
     await loadPedidos(true);
    }catch(error){status.textContent=error.message||'Não foi possível solicitar o boleto.';confirm.disabled=false;}
   };
   if(typeof dialog.showModal==='function')dialog.showModal();else dialog.open=true;
-  dialog.querySelector('textarea').focus();
+  dialog.querySelector('[name="produto"]').focus();
   return dialog;
  }
  window.boletoDialog=boletoDialog;
@@ -147,10 +228,11 @@
   const t=e.target.closest('button');if(!t)return;
   if(t.dataset.boletoConsulta){
    const r=records.find(x=>x.id===t.dataset.boletoConsulta);if(!r)return;
-   boletoDialog({consulta:r.id,banco:'digimais',nome:r.nome,cpf:String(r.cpf).replace(/\D/g,''),saldo:r.saldo,parcela:r.valorParcela});
+   boletoDialog({consulta:r.id,banco:'digimais',nome:r.nome,cpf:String(r.cpf).replace(/\D/g,''),telefone:String(r.telefone||'').replace(/\D/g,''),saldo:r.saldo,parcela:r.valorParcela});
   }else if(t.dataset.boletoPedido){
    const p=pedidos.find(x=>x.id===t.dataset.boletoPedido);if(!p)return;
-   boletoDialog({pedido:p.id,banco:p.provedor,nome:p.nome,cpf:p.cpf,saldo:p.resultado?.saldo_liquidacao,parcela:p.resultado?.valor_parcela??p.valor_parcela});
+   boletoDialog({pedido:p.id,banco:p.provedor,nome:p.nome,cpf:p.cpf,convenio:p.convenio,telefone:p.telefone,saldo:p.resultado?.saldo_liquidacao,parcela:p.resultado?.valor_parcela??p.valor_parcela,
+    fatura_enquadrada:p.resultado?.fatura_enquadrada,saldo_credor:p.resultado?.saldo_credor});
   }else if(t.dataset.pedidoCancel){
    const ok=typeof askConfirm==='function'?await askConfirm('O pedido ainda não foi pego por um atendente.',{title:'Cancelar pedido?',confirmLabel:'Cancelar pedido',danger:true}):confirm('Cancelar este pedido?');
    if(!ok)return;
@@ -219,7 +301,9 @@
   const fields=p.modulo==='saldo'
    ?`<div class="three"><div><label class="field">Saldo devedor (R$)<input name="saldo_liquidacao" inputmode="decimal" placeholder="0,00"></label></div>
     <div><label class="field">Valor da parcela (R$)<input name="valor_parcela" inputmode="decimal" value="${p.valor_parcela==null?'':esc(Number(p.valor_parcela).toFixed(2).replace('.',','))}"></label></div>
-    <div><label class="field">Total de parcelas<input name="total_parcelas" inputmode="numeric" maxlength="3"></label></div></div>`
+    <div><label class="field">Total de parcelas<input name="total_parcelas" inputmode="numeric" maxlength="3"></label></div></div>
+    ${p.provedor==='master'?`<div class="atendimento-caixas">${[['fatura_enquadrada','Fatura enquadrada'],['saldo_credor','Saldo credor']].map(([k,l])=>
+     `<fieldset><legend>${l} <small>(obrigatório com saldo encontrado)</small></legend><label><input type="radio" name="${k}" value="sim"> Sim</label><label><input type="radio" name="${k}" value="nao"> Não</label></fieldset>`).join('')}</div>`:''}`
    :`<label class="field">Linha digitável<input name="linha_digitavel" inputmode="numeric" maxlength="60" placeholder="00000.00000 00000.000000 00000.000000 0 00000000000000"></label>
     <div class="three"><div><label class="field">Valor do boleto (R$)<input name="valor" inputmode="decimal" value="${p.saldo_referencia==null?'':esc(Number(p.saldo_referencia).toFixed(2).replace('.',','))}"></label></div>
     <div><label class="field">Vencimento<input name="vencimento" type="date"></label></div>
@@ -227,6 +311,16 @@
   return `<form class="atendimento-resposta" data-at-answer="${esc(p.id)}"><label class="field">Resultado<select name="status">${opts}</select></label>${fields}
    <label class="field">Mensagem para quem pediu <small>(opcional)</small><textarea name="resposta" maxlength="1000" rows="2"></textarea></label>
    <div class="actions"><button type="submit" class="primary">Enviar resposta</button><span class="muted" role="status"></span></div></form>`;
+ }
+ // Dados do pedido de boleto para o atendente emitir no banco.
+ function dadosBoleto(p){
+  const d=p.dados||{},item=(t,v)=>v==null||v===''?'':`<div><dt>${t}</dt><dd>${esc(v)}</dd></div>`;
+  if(p.modulo!=='boleto')return '';
+  if(p.provedor==='master')return item('Fatura enquadrada',typeof d.fatura_enquadrada==='boolean'?simNao(d.fatura_enquadrada):'')
+   +item('Saldo credor',typeof d.saldo_credor==='boolean'?simNao(d.saldo_credor):'')+item('Protocolo 0800 Master',d.protocolo);
+  const end=[d.logradouro,d.numero,d.complemento,d.bairro].filter(Boolean).join(', ')+(d.cidade?' · '+d.cidade+'/'+(d.uf||''):'');
+  return item('Nascimento',d.data_nascimento?dateOnly(d.data_nascimento):'')+item('E-mail do contrato',d.email)
+   +item('Endereço do contrato',end.trim())+item('CEP',d.cep?String(d.cep).replace(/^(\d{5})(\d{3})$/,'$1-$2'):'');
  }
  function renderFila(){
   const list=$('#atendimentoLista'),abertos=fila.filter(open);
@@ -239,8 +333,10 @@
     <div><dt>Recebido</dt><dd>${esc(day(p.created_at))}${open(p)?' · há '+esc(waited(p.created_at)):''}</dd></div>
     ${p.telefone?`<div><dt>Telefone</dt><dd>${esc(phone(p.telefone))}</dd></div>`:''}
     ${p.convenio?`<div><dt>Convênio</dt><dd>${esc(p.convenio)}</dd></div>`:''}
-    ${p.valor_parcela!=null?`<div><dt>Parcela informada</dt><dd>${money(p.valor_parcela)}</dd></div>`:''}
+    ${p.valor_parcela!=null?`<div><dt>${p.modulo==='boleto'&&p.provedor==='digimais'?'Parcela do cartão':'Parcela informada'}</dt><dd>${money(p.valor_parcela)}</dd></div>`:''}
     ${p.saldo_referencia!=null?`<div><dt>Saldo da consulta</dt><dd>${money(p.saldo_referencia)}</dd></div>`:''}
+    ${p.produto?`<div><dt>Produto</dt><dd>${esc(produtoNome(p.produto))}</dd></div>`:''}
+    ${dadosBoleto(p)}
     ${p.atendente?`<div><dt>Atendente</dt><dd>${esc(p.atendente)}</dd></div>`:''}
    </dl>
    ${p.observacao?`<p class="atendimento-obs"><b>Observação:</b> ${esc(p.observacao)}</p>`:''}
@@ -281,6 +377,10 @@
   for(const k of ['saldo_liquidacao','valor_parcela','valor'])if(k in data&&num(data[k])!=null&&!Number.isNaN(num(data[k])))resultado[k]=num(data[k]);
   if(data.total_parcelas)resultado.total_parcelas=Number(data.total_parcelas);
   for(const k of ['linha_digitavel','vencimento','link'])if(data[k])resultado[k]=data[k].trim();
+  for(const k of ['fatura_enquadrada','saldo_credor'])if(data[k])resultado[k]=data[k]==='sim';
+  if(f.querySelector('[name="fatura_enquadrada"]')&&data.status==='concluida'&&(!data.fatura_enquadrada||!data.saldo_credor)){
+   f.querySelector('[role="status"]').textContent='Marque se a fatura está enquadrada e se há saldo credor.';return;
+  }
   button.disabled=true;status.textContent='Enviando…';
   try{
    await rpc('atendimento_responder',{p_id:f.dataset.atAnswer,p_status:data.status,p_resultado:resultado,p_resposta:data.resposta?.trim()||null});

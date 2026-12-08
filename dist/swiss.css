@@ -456,3 +456,24 @@ td:has(>.row-action){width:1%;white-space:nowrap}
 .partner-margem-list{display:grid;gap:6px;padding:0 10px 10px}
 @media (min-width:720px){.partner-margem-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .margem-empty-notice{margin:8px 0 0;padding:12px 16px;background:var(--c-surface,#fff);border-radius:6px}
+/* Pedido de boleto (seção 3.2): produto e campos de cada banco */
+.boleto-dialog{max-width:680px;max-height:calc(100dvh - 32px);overflow:auto}
+.boleto-produto,.boleto-bloco{border:0;padding:0;margin:18px 0 0;min-width:0}
+.boleto-produto legend,.boleto-bloco legend{font-weight:600;padding:0;margin-bottom:8px}
+.boleto-produto-opcoes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.boleto-produto label{display:flex;gap:10px;align-items:center;min-height:48px;padding:10px 12px;border:1px solid var(--c-line);border-radius:var(--radius-md);cursor:pointer}
+.boleto-produto label:has(input:checked){border-color:var(--c-brand-600,#0b7a4b);box-shadow:inset 0 0 0 1px var(--c-brand-600,#0b7a4b)}
+.boleto-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 16px}
+.boleto-field{min-width:0}
+.boleto-field input,.boleto-field select{width:100%}
+.boleto-field input[aria-invalid="true"],.boleto-field select[aria-invalid="true"]{border-color:var(--c-danger-600)}
+.boleto-fixo{margin:0;min-height:48px;display:flex;align-items:center;font-weight:600;font-variant-numeric:tabular-nums}
+.boleto-aviso{margin:0 0 10px;padding:10px 12px;border-left:3px solid var(--c-warning-600);background:var(--c-bg);border-radius:4px;font-size:var(--text-sm)}
+.boleto-campos > .field{margin-top:16px}
+.atendimento-caixas{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0}
+.atendimento-caixas fieldset{border:1px solid var(--c-line);border-radius:var(--radius-md);padding:8px 12px;display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center}
+.atendimento-caixas legend{font-weight:600;padding:0 4px}
+.atendimento-caixas label{display:inline-flex;gap:6px;align-items:center;min-height:36px}
+@media (max-width:560px){.boleto-grid,.boleto-produto-opcoes,.atendimento-caixas{grid-template-columns:minmax(0,1fr)}.boleto-dialog{padding:18px}}
+.boleto-field > span.field{display:block}
+.boleto-aviso a{color:inherit;font-weight:600;white-space:nowrap}

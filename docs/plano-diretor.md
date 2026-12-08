@@ -1,6 +1,6 @@
 # ApoiarCred — Plano diretor v2: plataforma modular
 
-Versão 2.4 · 08/12/2026 (margem liberada por estado e convênio, por promotora; consulta em lote por módulo, lote do Master com 100 por lote e por dia, AKI Capital como API ainda indisponível, endereço por página; seções 16.1 e 16.7).
+Versão 2.5 · 08/12/2026 (formulários do boleto Digi+ e Master, um cliente por vez; margem liberada por estado e convênio, por promotora; consulta em lote por módulo, lote do Master com 100 por lote e por dia, AKI Capital como API ainda indisponível, endereço por página; seções 16.1 e 16.7).
 Versão 2.2 · 08/12/2026 (campos do pedido de boleto Digi+ e Master, seção 3.2; estudo do boleto automático, seção 16.5).
 Versão 2.1 · 08/12/2026 (revisão: liberação por promotora, navegação e o que falta — seção 16).
 Versão 2.0 · 08/12/2026. Substitui o plano de CRM de novembro, que foi guardado em
@@ -74,6 +74,7 @@ Isso muda três coisas:
 - **Números do módulo:** boletos emitidos · aguardando emissão · recusados · valor total emitido.
 - **Ações:** baixar o PDF · copiar a linha digitável · reenviar · mover a oportunidade para "Boleto emitido".
 - **Pendente:** o formato da resposta e o tempo de emissão (perguntas 2 e 3).
+- **Entregue (08/12):** pedido de boleto um cliente por vez (pergunta 3 respondida: sem lote), com a escolha do produto (cartão consignado ou cartão benefício) nos dois bancos; os campos do Digi+ com o bloco "Dados do contrato Digi+"; o Master com nome, CPF e convênio e o protocolo do 0800 obrigatório quando a fatura está enquadrada; as caixas "Fatura enquadrada" e "Saldo credor" obrigatórias na resposta do saldo Master no Atendimento, que aparecem no resultado e no pedido. O banco confere todos os campos (`supabase/upgrade_boleto_campos.sql`). Falta a pergunta 2 (o que volta do banco) para baixar o PDF e para os números do módulo.
 
 ### 3.3 Consulta de margem
 - **Entrada:** CPF e convênio.
@@ -319,7 +320,7 @@ A lista detalhada do que falta, em ordem, está na seção 16.
 | **5 · Margem e Saque complementar** | ⏳ parcial: banco no Saque, tabelas por convênio | Simulador, Histórico e Horários dentro dos módulos; Campanhas antiga vira atalho |
 | **6 · CRM** | ⏳ | Seção 16.3 |
 | **7 · Configurações e Administração** | ⏳ | Seção 16.4 (a liberação por promotora sai antes, na 1b) |
-| **8 · Solicitação de boleto** | ⏳ parte 1 entregue (pedido manual Digi+ e Master) | Formulários da seção 3.2; caixas do saldo Master; emissão pelo menu do Digi+ (seção 16.5); página do módulo; perguntas 2 e 3 |
+| **8 · Solicitação de boleto** | ⏳ partes 1 e 2 entregues (pedido manual Digi+ e Master; formulários da seção 3.2 e caixas do saldo Master) | Emissão pelo menu do Digi+ (seção 16.5); página do módulo; pergunta 2 |
 | **9 · Comercialização** | ⏳ | Perguntas 4, 5 e 7 |
 
 ## 13. Riscos e cuidados
@@ -336,7 +337,7 @@ A lista detalhada do que falta, em ordem, está na seção 16.
 |---|---|---|
 | 1 | ~~Master: robô ou API?~~ Respondida: **manual**, por atendente. Falta: quem atende (equipe ApoiarCred ou cada promotora) e em quanto tempo | Fase 3 |
 | 2 | Boleto: o que volta (PDF, linha digitável, valor, validade)? Na hora ou depois? | Fase 8 |
-| 3 | Boleto em lote ou só um cliente por vez? | Fase 8 |
+| 3 | Boleto em lote ou só um cliente por vez? **Respondida (08/12): um cliente por vez.** | Fase 8 |
 | 4 | Marca: as promotoras usam ApoiarCred ou a própria? | Fase 9 |
 | 5 | A promotora contrata módulos sozinha pelo sistema, ou sempre via ApoiarCred? | Fase 9 |
 | 6 | Confirmar a visibilidade padrão do CRM (seção 9.5) | Fase 5 |
