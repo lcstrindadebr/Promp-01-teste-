@@ -67,7 +67,8 @@ function page(access){
 
  // Componentes: um tom de etiqueta por resultado, ações da campanha juntas no cabeçalho, exportações na lista.
  const tones=a.run(`['Concluída','Já vendeu','Inadimplência administrativa','Inadimplência jurídica','Não é cliente','Erro','Revisão','Consulta interrompida','Processando','Aguardando','Outro'].map(statusTone)`);
- assert.deepEqual([...tones],['ok','sold','warn','warn','muted','err','err','err','run','wait','wait']);
+ // Dicionário único de status (status.js): âmbar = atenção, vermelho = bloqueio, cinza = neutro.
+ assert.deepEqual([...tones],['ok','muted','err','err','muted','warn','warn','warn','run','wait','wait']);
  const headActions=a.doc.querySelector('#campaignDetail .campaign-head-actions');
  for(const id of ['pauseCampaign','redoCampaign','campaignWebhook'])assert.ok(headActions.querySelector('#'+id),id+' no cabeçalho da campanha');
  assert.ok(a.doc.querySelector('#campaignDetail .tablecard .tablehead .campaign-list-actions #exportCampaign'),'Exportar junto da lista');
