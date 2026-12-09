@@ -775,3 +775,8 @@ td:has(>.row-action){width:1%;white-space:nowrap}
 .saldo-filtro button{min-height:36px}
 .saldo-filtro .count{display:inline-block;min-width:20px;margin-left:6px;padding:0 6px;border-radius:10px;background:var(--c-surface-2);color:var(--c-text-2);font-size:12px;font-weight:600}
 .saldo-filtro button[aria-pressed="true"] .count{background:rgba(255,255,255,.22);color:#fff}
+
+/* Bancos da empresa (Configurações › Tabelas dos simuladores) */
+.bank-own-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end}
+.bank-own-actions[hidden],.bank-own-form[hidden],[data-has-bank][hidden],[data-own-only][hidden]{display:none}
+.bank-own-form{padding:12px 16px;border:1px solid var(--c-line);border-radius:8px;background:var(--c-surface)}
