@@ -42,14 +42,12 @@ class QueueTests(unittest.TestCase):
   with patch.object(q.amigoz_api,'configuration',return_value={'configured':True}),provider,patch.object(stop,'wait',side_effect=wait):
    q.run(db,stop)
   return saved,waits
- def test_rejected_400_gets_one_deferred_retry_with_detail(self):
+ def test_rejected_400_is_saved_without_retry(self):
   result={'saque':{'status':'erro','http_status':400,'codigo':'amigoz_upstream','detalhe':'{"detail": "CPF sem cartão"}'}}
   saved,_=self._run_one({**JOB,'modo':'saque','tentativas':0},('erro',result,'Falha'))
-  self.assertEqual(saved[0][0],'/rest/v1/rpc/adiar_amigoz_import_job')
-  self.assertEqual(saved[0][1]['p_segundos'],q.RETRY_DELAY)
-  self.assertEqual(saved[0][1]['p_resultado'],result)
-  saved,_=self._run_one({**JOB,'modo':'saque','tentativas':1},('erro',result,'Falha'))
   self.assertEqual(saved[0][0],'/rest/v1/rpc/finish_amigoz_import_job')
+  self.assertEqual(saved[0][1]['p_resultado'],result)
+  self.assertFalse(hasattr(q,'RETRY_DELAY'))
  def test_rate_limit_pauses_queue_and_requeues(self):
   for result in ({'saque':{'status':'erro','http_status':429}},
                  {'saque':{'status':'erro','http_status':400,'detalhe':'Muitas requisições. Tente novamente mais tarde.'}}):
