@@ -10,8 +10,6 @@ import amigoz_api
 
 # Ritmo da fila: no mínimo este intervalo (segundos) entre o início de duas consultas à Amigoz.
 INTERVAL=max(0.0,float(os.environ.get('AMIGOZ_INTERVALO','2') or 2))
-# Recusa 400 sem motivo de limite: uma nova tentativa depois deste tempo, fora da sequência que foi recusada.
-RETRY_DELAY=30*60
 # Recusa passageira (limite/instabilidade): a fila para e espera 30 s, 60 s, 120 s ... até 10 min.
 BACKOFF_START,BACKOFF_MAX=30,600
 MAX_TRANSIENT=5 # Repetições por consulta antes de gravar como erro.
@@ -28,7 +26,8 @@ def process(job, config):
 
 
 def next_step(job,status,result,error=None):
- """Decide o que fazer com uma consulta que falhou: None (gravar), ('passageira',s) ou ('nova_tentativa',s)."""
+ """Decide o que fazer com uma consulta que falhou: None (gravar o resultado) ou ('passageira',None).
+ Recusa da Amigoz (400 sem motivo de limite) é o resultado do cliente: grava na hora, sem nova tentativa."""
  tries=job.get('tentativas') or 0
  if error is not None:
   # Falha antes da consulta (login, conexão ocupada): passageira quando é limite ou instabilidade.
@@ -39,8 +38,6 @@ def next_step(job,status,result,error=None):
  operations=[result[key] for key in ('saque','margem') if isinstance(result.get(key),dict)]
  if operations and tries<MAX_TRANSIENT and any(amigoz_api.transient(op) for op in operations):
   return ('passageira',None)
- if tries<1 and operations and all(op.get('http_status')==400 for op in operations):
-  return ('nova_tentativa',RETRY_DELAY)
  return None
 
 
@@ -77,10 +74,6 @@ def run(call, stop):
     backoff=min(BACKOFF_MAX,backoff*2 if backoff else BACKOFF_START)
     path,payload='/rest/v1/rpc/adiar_amigoz_import_job',dict(p_id=job['id'],p_lease=job['lease'],p_segundos=backoff,
      p_message='A Amigoz limitou as consultas; nova tentativa automática.',p_resultado=result)
-   elif step:
-    backoff=0
-    path,payload='/rest/v1/rpc/adiar_amigoz_import_job',dict(p_id=job['id'],p_lease=job['lease'],p_segundos=step[1],
-     p_message='A Amigoz recusou; nova tentativa automática em 30 minutos.',p_resultado=result)
    else:
     backoff=0
     path,payload='/rest/v1/rpc/finish_amigoz_import_job',dict(p_id=job['id'],p_lease=job['lease'],p_status=status,p_resultado=result,p_message=message)
