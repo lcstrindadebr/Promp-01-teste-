@@ -108,10 +108,36 @@
   const rows=baseIndividual(...args);
   if(!saldoModule()||selectedService()!=='digimais_saldo_parcela')return rows;
   const master=pedidos.filter(p=>p.modulo==='saldo'&&p.provedor==='master'&&!p.lote_id).map(masterRow);
+  saldoContagem={digimais:rows.length,master:master.length};syncSaldoFiltro();
+  // Filtro por banco: Todos (Digi+ e Master juntos), só Digi+ ou só Master.
+  if(saldoFiltro==='digimais')return rows;
+  if(saldoFiltro==='master')return master.sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)));
   if(!master.length)return rows;
   // Ordem de solicitação: o pedido mais recente primeiro, consultas Digi+ e pedidos Master juntos.
   return rows.concat(master).sort((a,b)=>String(b.created_at||b.date).localeCompare(String(a.created_at||a.date)));
  };
+ // Filtro da lista de resultados do saldo (aparece quando o usuário tem Digi+ e Master).
+ let saldoFiltro='todos',saldoContagem={digimais:0,master:0};
+ const saldoFiltroBox=document.createElement('div');saldoFiltroBox.className='saldo-filtro segmented';saldoFiltroBox.setAttribute('role','group');
+ saldoFiltroBox.setAttribute('aria-label','Mostrar resultados do banco');saldoFiltroBox.hidden=true;
+ document.querySelector('#results .tablehead')?.after(saldoFiltroBox);
+ const saldoBancos=()=>{const m=typeof moduleById==='function'?moduleById('saldo'):null;return m?['digimais','master'].filter(id=>m.provedores.some(p=>p.id===id)):[];};
+ function syncSaldoFiltro(){
+  const show=saldoModule()&&saldoBancos().length>1;
+  saldoFiltroBox.hidden=!show;if(!show)return;
+  const total=saldoContagem.digimais+saldoContagem.master;
+  const html=[['todos','Todos',total],['digimais','Digi+',saldoContagem.digimais],['master','Master',saldoContagem.master]]
+   .map(([v,l,n])=>`<button type="button" data-saldo-filtro="${v}" aria-pressed="${saldoFiltro===v}"${saldoFiltro===v?' class="active"':''}>${l} <span class="count">${n}</span></button>`).join('');
+  if(saldoFiltroBox.innerHTML!==html)saldoFiltroBox.innerHTML=html;
+  const desc=$('#resultsDescription'),text=saldoFiltro==='master'?'Pedidos de saldo ao Master, do mais recente para o mais antigo.'
+   :saldoFiltro==='digimais'?'Consultas de saldo no Digi+, da mais recente para a mais antiga.':'Todas as solicitações de saldo (Digi+ e Master), da mais recente para a mais antiga.';
+  if(desc&&desc.textContent!==text)desc.textContent=text;
+ }
+ function setSaldoFiltro(v){if(v===saldoFiltro)return;saldoFiltro=v;if(typeof render==='function')render();}
+ saldoFiltroBox.addEventListener('click',e=>{const b=e.target.closest('[data-saldo-filtro]');if(b)setSaldoFiltro(b.dataset.saldoFiltro);});
+ // Escolher o banco em "Solicitar saldo" mostra só os resultados dele.
+ document.addEventListener('change',e=>{if(e.target?.name==='moduleBank'&&saldoModule()&&['digimais','master'].includes(e.target.value))setSaldoFiltro(e.target.value);});
+ window.saldoFiltrar=setSaldoFiltro;
 
  // Consultas Digi+: botão de boleto e situação do boleto na própria linha do resultado.
  const isDigiSaldo=r=>(r.servico||'digimais_saldo_parcela')==='digimais_saldo_parcela'&&r.status==='Concluída'&&Number(r.saldo)>0;

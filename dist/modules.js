@@ -265,7 +265,7 @@ function commonStateOf(moduleId,codigo){return moduleResult(moduleId,codigo)?.es
    const conv=$('#moduleConvenio')?.selectedOptions?.[0]?.textContent;
    set($('#consultationSummaryTitle'),'Resumo da margem');
    if(conv)set($('#singleServiceLabel'),'Margem · '+conv);
-  }else if(m.id==='saldo'){set($('#consultationSummaryTitle'),'Resumo do saldo');set($('#resultsDescription'),'Todas as solicitações de saldo (Digi+ e Master), da mais recente para a mais antiga.');}
+  }else if(m.id==='saldo'){set($('#consultationSummaryTitle'),'Resumo do saldo');} // A descrição da lista vem do filtro por banco (pedidos.js).
  }
  function useStandard(servico){
   if(typeof amigozClose==='function')amigozClose();
