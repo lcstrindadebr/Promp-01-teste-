@@ -1,5 +1,6 @@
 # ApoiarCred — Plano diretor v2: plataforma modular
 
+Versão 2.9 · 09/12/2026 (usuários da empresa: acesso por módulo, com o resumo do menu; o Saque só aparece com a consulta Amigoz ou um simulador).
 Versão 2.8 · 09/12/2026 (menu "Solicitação de boleto"; revisão pelo usuário no Atendimento: etiqueta nos cards, aviso ao entrar e correção dos dados).
 Versão 2.7 · 09/12/2026 (fase 1b concluída: convênios do Saque por promotora, endereço da ficha e do lote, Voltar fecha janelas; Integrações com todos os bancos e teste de conexão).
 Versão 2.6 · 09/12/2026 (credencial Amigoz própria por promotora e aba Integrações; API e webhook separados; limite de usuários por promotora; cadastro de parceiros em etapas; histórico do Saque complementar individual; página Boleto de quitação, sem consultar o saldo antes; seções 10, 12 e 16).
@@ -455,6 +456,7 @@ Ordem combinada: primeiro a **ficha do cliente e a liberação por promotora**, 
 ### 16.6 Já entregue desde a v2.0
 - 09/12:
   - Menu **Solicitação de boleto** e revisão pelo usuário no Atendimento (seção 3.2).
+  - **Usuários da empresa por módulo:** em Configurações › Usuários, o acesso de cada usuário é marcado por módulo (Consulta de saldo, Consulta de margem, Saque complementar, Solicitação de boleto, Clientes e oportunidades, Configurações da empresa), dentro do que a empresa contratou. O papel é o ponto de partida; só as diferenças viram ajustes. A tela mostra o que vai aparecer no menu do usuário. A consulta Amigoz vale para a margem e o saque. O Saque complementar aparece só com a consulta Amigoz (API pronta) ou um simulador liberado (`supabase/upgrade_permissoes_modulos.sql`).
   - Saque complementar e margem Amigoz individuais com a lista das consultas e o resultado de cada uma.
   - Página **Boleto de quitação** (menu próprio, permissão `boleto.solicitar`): pede o boleto Digi+ ou Master direto, sem consultar o saldo antes; um pedido aberto por CPF e banco; lista de todos os pedidos com Cancelar.
   - Credencial Amigoz por promotora, Integrações, limite de usuários e parceiros em etapas (seção 16.4).
