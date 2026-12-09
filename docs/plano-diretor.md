@@ -456,6 +456,7 @@ Ordem combinada: primeiro a **ficha do cliente e a liberação por promotora**, 
 ### 16.6 Já entregue desde a v2.0
 - 09/12:
   - Menu **Solicitação de boleto** e revisão pelo usuário no Atendimento (seção 3.2).
+  - **Atendimento pela equipe ApoiarCred:** a permissão "Atendimento" (`atendimento.atender`) libera a fila de pedidos dos parceiros para usuários da empresa ApoiarCred; só essa empresa pode dar a permissão, e o papel Administrador já vem com ela (`supabase/upgrade_atendimento_equipe.sql`).
   - **Consulta de saldo:** a lista de resultados tem o filtro Todos · Digi+ · Master, com a contagem de cada um; escolher o banco em "Solicitar saldo" mostra só os resultados dele.
   - **Usuários da empresa por módulo:** em Configurações › Usuários, o acesso de cada usuário é marcado por módulo (Consulta de saldo, Consulta de margem, Saque complementar, Solicitação de boleto, Clientes e oportunidades, Configurações da empresa), dentro do que a empresa contratou. O papel é o ponto de partida; só as diferenças viram ajustes. A tela mostra o que vai aparecer no menu do usuário. A consulta Amigoz vale para a margem e o saque. O Saque complementar aparece só com a consulta Amigoz (API pronta) ou um simulador liberado (`supabase/upgrade_permissoes_modulos.sql`).
   - Saque complementar e margem Amigoz individuais com a lista das consultas e o resultado de cada uma.

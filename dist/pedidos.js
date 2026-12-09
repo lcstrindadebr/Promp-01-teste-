@@ -36,6 +36,8 @@
  const access=()=>typeof currentAccess==='object'&&currentAccess?currentAccess:null;
  const isAdmin=()=>authenticated&&access()?.role==='admin'&&access()?.active;
  const can=key=>authenticated&&(isAdmin()||Boolean(access()?.active&&access()?.tenant?.permissions?.includes(key)));
+ // Atendimento: equipe ApoiarCred (administrador da plataforma ou usuário com a permissão atendimento.atender).
+ const podeAtender=()=>can('atendimento.atender');
 
  // ---------- Pedidos do usuário ----------
  let pedidos=[],loaded=false,loading=false,epoch=-1,lastStatus=new Map();
@@ -687,7 +689,7 @@
  drawer.addEventListener('click',e=>{if(e.target===drawer)closeDrawer();});
  async function listar(abertosOnly){const data=await rpc('atendimento_listar',{p_abertos:abertosOnly});return Array.isArray(data)?data:[];}
  async function loadFila(){
-  if(!isAdmin()||busyAt)return;
+  if(!podeAtender()||busyAt)return;
   busyAt=true;const at=authEpoch;
   try{
    const [a,r]=await Promise.all([listar(true),listar(false)]);
@@ -790,23 +792,23 @@
  const baseAccess=applyAccessUi;
  // Mostra Atendimento e Solicitação de boleto conforme o acesso. Roda mesmo se um passo anterior da cadeia
  // falhar ao entrar (antes o menu só aparecia depois de clicar em outro módulo).
- function syncNav(){navButton.hidden=!isAdmin();boletoNav.hidden=!can('boleto.solicitar');}
+ function syncNav(){navButton.hidden=!podeAtender();boletoNav.hidden=!can('boleto.solicitar');}
  applyAccessUi=function(...args){
   let result,failure=null;
   try{result=baseAccess(...args);}catch(error){failure=error;console.error('applyAccessUi',error);}
   syncNav();
   if(boletoNav.hidden&&currentPage==='boletos')navigate('dashboard');
-  if(!isAdmin()&&currentPage==='atendimento')navigate('dashboard');
+  if(!podeAtender()&&currentPage==='atendimento')navigate('dashboard');
   if(authenticated&&!loaded)loadPedidos(true);
   if(authenticated&&revEpoch!==authEpoch)checkRevisoes();
-  if(isAdmin()&&!filaLoaded)loadFila();
+  if(podeAtender()&&!filaLoaded)loadFila();
   if(failure)throw failure;
   return result;
  };
  setInterval(()=>{
   if(document.visibilityState==='hidden'||!authenticated)return;
   if(visible())loadPedidos(true);
-  if(isAdmin())loadFila();
+  if(podeAtender())loadFila();
   checkRevisoes();
  },30000);
  document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='hidden'&&visible())loadPedidos(true);});
