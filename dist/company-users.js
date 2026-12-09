@@ -46,6 +46,8 @@ const companyGroups=[
  {id:'saque',title:'Saque complementar',module:'modulo.saque',items:[['consulta.amigoz.individual','Consulta Amigoz · um cliente por vez'],['consulta.amigoz.campanha','Consulta Amigoz · em lote'],
   ['simulador.amigoz','Simulador Amigoz'],['simulador.aki_siape','Simulador AKI Capital · SIAPE']]},
  {id:'boleto',title:'Solicitação de boleto',items:[['boleto.solicitar','Pedir boleto de quitação (Digi+ e Master)']]},
+ // Só aparece na empresa ApoiarCred (a única que pode dar esta permissão).
+ {id:'atendimento',title:'Atendimento (equipe ApoiarCred)',items:[['atendimento.atender','Ver e responder os pedidos de saldo e boleto dos parceiros']]},
  {id:'crm',title:'Clientes e oportunidades',items:[['dados.ver_empresa','Ver clientes e consultas de toda a empresa'],['oportunidade.mover','Mover e editar oportunidades'],
   ['clientes.importar','Importar bases de clientes'],['clientes.exportar','Exportar clientes e resultados'],['dados.excluir','Excluir consultas, lotes e oportunidades'],['funil.configurar','Configurar etapas do funil']]},
  {id:'empresa',title:'Configurações da empresa',items:[['acesso.portais','Acessos dos portais (ConsigX, Digi+)'],['integracoes','API e webhooks'],['usuarios.gerenciar','Gerenciar usuários']]}];
@@ -97,6 +99,7 @@ function companyResumo(){
  const sims=[on('simulador.amigoz')?'simulador Amigoz':'',on('simulador.aki_siape')?'simulador AKI':''].filter(Boolean);
  if(on('modulo.saque')&&(amigoz||sims.length))parts.push('Saque complementar ('+[amigoz?'Amigoz':'',...sims].filter(Boolean).join(', ')+')');
  if(on('boleto.solicitar'))parts.push('Solicitação de boleto');
+ if(on('atendimento.atender'))parts.push('Atendimento');
  return parts.length?'No menu deste usuário: '+parts.join(' · ')+'.':'Este usuário não verá nenhum módulo de consulta.';
 }
 $('#companyUserOverrides').addEventListener('change',e=>{

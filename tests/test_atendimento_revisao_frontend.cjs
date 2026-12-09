@@ -144,5 +144,17 @@ const now=new Date().toISOString();
   assert.equal(doc.querySelector('aside nav button[data-page="atendimento"]').hidden,true);
   assert.ok(state.calls.pedidos_revisao_pendentes,'o aviso de revisão é verificado mesmo assim');
  }
+ // 4. Usuário da equipe (não administrador da plataforma) com a permissão atendimento.atender vê o Atendimento.
+ {
+  const state={pedidos:[],calls:{},fila:[]};
+  const {doc,run}=load(state);
+  login(run,{role:'partner',active:true,services,modulos,tenant:{...tenant,permissions:[...tenant.permissions,'atendimento.atender']}});await tick(20);
+  assert.equal(doc.querySelector('aside nav button[data-page="atendimento"]').hidden,false,'Equipe com a permissão vê o Atendimento');
+  assert.ok(state.calls.atendimento_listar,'Carrega a fila');
+  const s2={pedidos:[],calls:{},fila:[]};const b=load(s2);
+  login(b.run,{role:'partner',active:true,services,modulos,tenant});await tick(20);
+  assert.equal(b.doc.querySelector('aside nav button[data-page="atendimento"]').hidden,true,'Sem a permissão, não vê');
+  assert.ok(!s2.calls.atendimento_listar,'Nem carrega a fila');
+ }
  console.log('atendimento revisao frontend ok');
 })().catch(e=>{console.error(e);process.exit(1);});
