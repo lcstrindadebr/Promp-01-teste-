@@ -380,45 +380,66 @@
 
  // ---------- Revisão pedida pelo atendente: o usuário corrige e responde ----------
  // Campos que cada motivo deixa corrigir (os mesmos do formulário do boleto).
- const camposRevisao={
-  endereco:[['cep','CEP','inputmode="numeric" maxlength="9"'],['logradouro','Rua / avenida','maxlength="160"'],['numero','Número','maxlength="20"'],
-   ['complemento','Complemento <small>(se houver)</small>','maxlength="80"',true],['bairro','Bairro','maxlength="160"'],['cidade','Cidade','maxlength="160"'],['uf','Estado (UF)','maxlength="2"']],
-  contrato:[['email','E-mail usado no contrato','type="email" maxlength="160"'],['valor_parcela','Valor da parcela do cartão (R$)','inputmode="decimal"']],
-  telefone:[['telefone','Telefone','inputmode="tel" maxlength="20"']],
-  dados_cliente:[['nome','Nome completo','maxlength="160"'],['convenio','Convênio','maxlength="120"'],['data_nascimento','Data de nascimento','type="date"']],
-  protocolo:[['protocolo','Número do protocolo do 0800 Master','maxlength="40"']]};
+ // Na revisão o usuário pode alterar qualquer dado da proposta (menos o CPF). Os campos do motivo vêm primeiro.
+ const campoDef={
+  produto:['Produto','select'],nome:['Nome completo','maxlength="160"'],convenio:['Convênio','maxlength="120"'],data_nascimento:['Data de nascimento','type="date"'],
+  telefone:['Telefone','inputmode="tel" maxlength="20"'],email:['E-mail usado no contrato','type="email" maxlength="160"'],
+  valor_parcela:['Valor da parcela do cartão (R$)','inputmode="decimal"'],cep:['CEP','inputmode="numeric" maxlength="9"'],
+  logradouro:['Rua / avenida','maxlength="160"'],numero:['Número','maxlength="20"'],complemento:['Complemento <small>(se houver)</small>','maxlength="80"'],
+  bairro:['Bairro','maxlength="160"'],cidade:['Cidade','maxlength="160"'],uf:['Estado (UF)','maxlength="2"'],protocolo:['Número do protocolo do 0800 Master','maxlength="40"']};
+ const camposRevisao={endereco:['cep','logradouro','numero','complemento','bairro','cidade','uf'],contrato:['email','valor_parcela'],
+  telefone:['telefone'],dados_cliente:['nome','convenio','data_nascimento'],protocolo:['protocolo']};
+ const endereco=['cep','logradouro','numero','complemento','bairro','cidade','uf'];
+ function camposProposta(p){
+  const base=p.modulo==='saldo'?['nome','convenio','valor_parcela','telefone']
+   :p.provedor==='digimais'?['produto','nome','convenio','data_nascimento','telefone','email','valor_parcela',...endereco]
+   :['produto','nome','convenio','protocolo'];
+  const extra=Object.keys(campoDef).filter(k=>!base.includes(k)&&valorAtual(p,k)!=='');
+  return [...base,...extra].filter(k=>k!=='produto'||p.modulo==='boleto');
+ }
  function valorAtual(p,k){
-  const v=k in (p.dados||{})?p.dados[k]:k==='telefone'?p.telefone:k==='nome'?p.nome:k==='convenio'?p.convenio:k==='valor_parcela'?p.valor_parcela:'';
+  const v=k==='produto'?p.produto:k in (p.dados||{})?p.dados[k]:k==='telefone'?p.telefone:k==='nome'?p.nome:k==='convenio'?p.convenio:k==='valor_parcela'?p.valor_parcela:'';
   if(v==null)return '';
   if(k==='cep')return String(v).replace(/^(\d{5})(\d{3})$/,'$1-$2');
   if(k==='telefone')return phone(v);
   if(k==='valor_parcela')return moneyInput(v);
   return String(v);
  }
+ // Obrigatório: os campos do motivo e os que já têm valor (não podem ficar vazios). Complemento nunca.
+ function campoHtml(p,k,foco){
+  const [label,attrs]=campoDef[k],v=valorAtual(p,k),req=k!=='complemento'&&(foco||v!=='')?' required':'';
+  if(attrs==='select')return `<div class="boleto-field"><label class="field" for="rev_${k}">${label}</label><select id="rev_${k}" name="${k}"${req}>
+   ${v?'':'<option value="">Escolha</option>'}${['cartao_consignado','cartao_beneficio'].map(o=>`<option value="${o}"${o===v?' selected':''}>${esc(produtoNome(o))}</option>`).join('')}</select></div>`;
+  return `<div class="boleto-field"><label class="field" for="rev_${k}">${label}</label><input id="rev_${k}" name="${k}" value="${esc(v)}" ${attrs}${req}></div>`;
+ }
  function revisaoDialog(p){
-  const campos=camposRevisao[p.revisao_motivo]||[];
+  const todos=camposProposta(p),foco=(camposRevisao[p.revisao_motivo]||[]).filter(k=>campoDef[k]);
+  for(const k of foco)if(!todos.includes(k))todos.push(k);
+  const outros=todos.filter(k=>!foco.includes(k)),campos=[...foco,...outros];
+  const bloco=(titulo,lista,cls='')=>lista.length?`<fieldset class="boleto-bloco ${cls}"><legend>${titulo}</legend><div class="boleto-grid">${lista.map(k=>campoHtml(p,k,foco.includes(k))).join('')}</div></fieldset>`:'';
   const dialog=document.createElement('dialog');dialog.className='boleto-dialog rev-dialog';dialog.setAttribute('aria-labelledby','revDialogTitle');
   dialog.innerHTML=`<form method="dialog" novalidate><h2 id="revDialogTitle">Revisar pedido · ${esc(p.nome)}</h2>
    <p class="muted">${esc(kind(p))} · ${esc(cpfText(p.cpf))}</p>
    <div class="rev-pedido"><span class="rev-tag rev-espera">${esc(motivoNome(p))}</span>
     <p>${esc(p.revisao_detalhe||'O atendente pediu que você confira este pedido.')}</p></div>
-   ${campos.length?`<fieldset class="boleto-bloco"><legend>Corrija os dados</legend><div class="boleto-grid">${campos.map(([k,label,attrs,opcional])=>
-    `<div class="boleto-field"><label class="field" for="rev_${k}">${label}</label><input id="rev_${k}" name="${k}" value="${esc(valorAtual(p,k))}" ${attrs}${opcional?'':' required'}></div>`).join('')}</div></fieldset>`:''}
-   <label class="field" for="revResposta">Mensagem para o atendente <small>${campos.length?'(opcional)':''}</small></label>
-   <textarea id="revResposta" maxlength="1000" rows="3" placeholder="${campos.length?'Ex.: corrigi o número da casa.':'Responda ao atendente.'}"></textarea>
+   ${bloco('Corrija os dados',foco,'rev-foco')}
+   ${bloco(foco.length?'Outros dados da proposta':'Dados da proposta',outros)}
+   <p class="muted rev-dica">Você pode alterar qualquer dado da proposta. Só o que mudar é enviado ao atendente.</p>
+   <label class="field" for="revResposta">Mensagem para o atendente <small>(opcional)</small></label>
+   <textarea id="revResposta" maxlength="1000" rows="3" placeholder="Ex.: corrigi o número da casa."></textarea>
    <p class="boleto-status" role="status"></p>
    <div class="actions"><button type="submit" value="cancel">Depois</button><button type="button" class="primary" data-rev-send>Enviar ao atendente</button></div></form>`;
   document.body.append(dialog);dialog.addEventListener('close',()=>dialog.remove());
   const status=dialog.querySelector('.boleto-status'),send=dialog.querySelector('[data-rev-send]');
   send.onclick=async()=>{
    const dados={};
-   for(const [k,,,opcional] of campos){
+   for(const k of campos){
     const input=dialog.querySelector(`[name="${k}"]`),v=input.value.trim();
-    if(!v&&!opcional){status.textContent='Preencha todos os campos.';input.focus();return;}
-    if(v!==valorAtual(p,k))dados[k]=v;
+    if(!v&&input.required){status.textContent='Preencha: '+campoDef[k][0].replace(/<[^>]+>/g,'').trim()+'.';input.focus();return;}
+    if(v!==valorAtual(p,k)&&(v||k==='complemento'))dados[k]=v;
    }
    const resposta=dialog.querySelector('#revResposta').value.trim();
-   if(!resposta&&!Object.keys(dados).length){status.textContent=campos.length?'Corrija algum dado ou escreva uma mensagem ao atendente.':'Escreva uma resposta ao atendente.';dialog.querySelector(campos.length?'input':'textarea').focus();return;}
+   if(!resposta&&!Object.keys(dados).length){status.textContent='Altere algum dado ou escreva uma mensagem ao atendente.';dialog.querySelector('input,select,textarea').focus();return;}
    send.disabled=true;status.textContent='Enviando…';
    try{
     await rpc('pedido_revisao_responder',{p_id:p.id,p_resposta:resposta||null,p_dados:dados});
@@ -427,7 +448,7 @@
    }catch(error){status.textContent=error.message||'Não foi possível enviar.';send.disabled=false;}
   };
   if(typeof dialog.showModal==='function')dialog.showModal();else dialog.open=true;
-  dialog.querySelector('input,textarea')?.focus();
+  dialog.querySelector('.rev-foco input,.rev-foco select,input,select,textarea')?.focus();
  }
  async function abrirRevisao(id){
   let p=pedidos.find(x=>x.id===id);
@@ -731,6 +752,7 @@
  const baseNavigate=navigate;
  navigate=function(target,...rest){
   const result=baseNavigate(target,...rest);
+  syncNav();
   const on=target==='atendimento',boletos=target==='boletos';
   page.classList.toggle('hide',!on);navButton.classList.toggle('active',on);
   boletoPage.classList.toggle('hide',!boletos);boletoNav.classList.toggle('active',boletos);
@@ -740,15 +762,19 @@
   return result;
  };
  const baseAccess=applyAccessUi;
+ // Mostra Atendimento e Solicitação de boleto conforme o acesso. Roda mesmo se um passo anterior da cadeia
+ // falhar ao entrar (antes o menu só aparecia depois de clicar em outro módulo).
+ function syncNav(){navButton.hidden=!isAdmin();boletoNav.hidden=!can('boleto.solicitar');}
  applyAccessUi=function(...args){
-  const result=baseAccess(...args);
-  navButton.hidden=!isAdmin();
-  boletoNav.hidden=!can('boleto.solicitar');
+  let result,failure=null;
+  try{result=baseAccess(...args);}catch(error){failure=error;console.error('applyAccessUi',error);}
+  syncNav();
   if(boletoNav.hidden&&currentPage==='boletos')navigate('dashboard');
   if(!isAdmin()&&currentPage==='atendimento')navigate('dashboard');
   if(authenticated&&!loaded)loadPedidos(true);
   if(authenticated&&revEpoch!==authEpoch)checkRevisoes();
   if(isAdmin()&&!filaLoaded)loadFila();
+  if(failure)throw failure;
   return result;
  };
  setInterval(()=>{

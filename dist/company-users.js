@@ -29,13 +29,29 @@ $('#settings-users').innerHTML=`<section class="card partner-admin"><div class="
 <small>O usuário troca esta senha no primeiro acesso.</small></div>
 <label class="field" for="companyUserRole">Papel</label><select id="companyUserRole" required></select><small id="companyUserRoleHelp" class="muted"></small>
 <label class="partner-check" id="companyUserActiveField" hidden><input id="companyUserActive" type="checkbox" checked> Acesso ativo</label>
-<details id="companyUserOverridesPanel"><summary>Ajustar permissões deste usuário</summary><p class="muted">Por padrão vale o papel. Ajustes ficam dentro do que a empresa contratou.</p><div id="companyUserOverrides"></div></details>
+<div id="companyUserOverridesPanel" class="cu-acesso"><h4>Acesso aos módulos</h4><p class="muted">O papel marca um ponto de partida. Marque ou desmarque o que este usuário pode usar, dentro do que a empresa contratou.</p><div id="companyUserOverrides"></div><p id="companyUserResumo" class="cu-resumo" role="status"></p></div>
 <div class="actions"><button id="saveCompanyUser" class="primary">Criar usuário</button><button id="cancelCompanyUser" type="button">Limpar</button></div></form>
 <p id="companyUserStatus" role="status"></p>
 <div id="companyUserCreated" class="notice" hidden><strong>Envie estes dados ao usuário</strong><pre id="companyUserCreatedText" class="log-code"></pre><div class="actions"><button id="copyCompanyUserCreated" type="button">Copiar</button><button id="dismissCompanyUserCreated" type="button">Já enviei</button></div><small>A senha não fica guardada no painel.</small></div></div>
 <div><div class="heading"><h3>Usuários</h3><button id="reloadCompanyUsers" type="button">Atualizar</button></div><div id="companyUserList"></div></div></div></section>`;
 
-const companyOverrideLabel={'':'Padrão do papel',allow:'Liberar',deny:'Bloquear'};
+// Acesso por módulo: cada caixa é uma permissão; o papel dá o ponto de partida e as diferenças viram ajustes
+// (member_overrides). A mesma permissão pode aparecer em dois módulos (consulta Amigoz: margem e saque).
+const companyGroups=[
+ {id:'saldo',title:'Consulta de saldo',items:[['consulta.digimais.individual','Digi+ · um cliente por vez'],['consulta.digimais.campanha','Digi+ · em lote'],
+  ['consulta.master.individual','Master · um cliente por vez'],['consulta.master.campanha','Master · em lote']]},
+ {id:'margem',title:'Consulta de margem',items:[['consulta.consigx.individual','ConsigX · um cliente por vez'],['consulta.consigx.campanha','ConsigX · em lote'],
+  ['consulta.amigoz.individual','Amigoz · um cliente por vez'],['consulta.amigoz.campanha','Amigoz · em lote']],
+  note:'A consulta Amigoz vale para a margem e para o Saque complementar.'},
+ {id:'saque',title:'Saque complementar',module:'modulo.saque',items:[['consulta.amigoz.individual','Consulta Amigoz · um cliente por vez'],['consulta.amigoz.campanha','Consulta Amigoz · em lote'],
+  ['simulador.amigoz','Simulador Amigoz'],['simulador.aki_siape','Simulador AKI Capital · SIAPE']]},
+ {id:'boleto',title:'Solicitação de boleto',items:[['boleto.solicitar','Pedir boleto de quitação (Digi+ e Master)']]},
+ {id:'crm',title:'Clientes e oportunidades',items:[['dados.ver_empresa','Ver clientes e consultas de toda a empresa'],['oportunidade.mover','Mover e editar oportunidades'],
+  ['clientes.importar','Importar bases de clientes'],['clientes.exportar','Exportar clientes e resultados'],['dados.excluir','Excluir consultas, lotes e oportunidades'],['funil.configurar','Configurar etapas do funil']]},
+ {id:'empresa',title:'Configurações da empresa',items:[['acesso.portais','Acessos dos portais (ConsigX, Digi+)'],['integracoes','API e webhooks'],['usuarios.gerenciar','Gerenciar usuários']]}];
+let companyState=new Map();
+const companyCatalogKeys=()=>new Set((companyInfo?.catalog||[]).map(p=>p.key));
+const companyRole=()=>(companyInfo?.roles||[]).find(r=>r.code===$('#companyUserRole').value);
 function renderCompanyRoles(selected){
  const select=$('#companyUserRole');select.replaceChildren();
  for(const role of companyInfo?.roles||[]){
@@ -45,36 +61,71 @@ function renderCompanyRoles(selected){
  select.value=selected||'operador';syncCompanyRoleHelp();
 }
 function syncCompanyRoleHelp(){
- const role=(companyInfo?.roles||[]).find(r=>r.code===$('#companyUserRole').value);
- const names=new Map((companyInfo?.catalog||[]).map(p=>[p.key,p.description]));
- $('#companyUserRoleHelp').textContent=role?'Inclui: '+(role.permissions.map(k=>names.get(k)||k).join('; ')||'nenhuma permissão'):'';
- for(const row of $('#companyUserOverrides').querySelectorAll('[data-key]')){
-  const base=role?.permissions.includes(row.dataset.key);
-  row.querySelector('option[value=""]').textContent=companyOverrideLabel['']+(base?' (liberado)':' (bloqueado)');
- }
+ const role=companyRole();
+ $('#companyUserRoleHelp').textContent=role?`Ao trocar o papel, as caixas abaixo voltam ao padrão de ${role.name}.`:'';
 }
+// Estado inicial: padrão do papel + ajustes do usuário.
 function renderCompanyOverrides(overrides={}){
- const box=$('#companyUserOverrides');box.replaceChildren();
- for(const permission of companyInfo?.catalog||[]){
-  const row=document.createElement('label');row.className='field';row.dataset.key=permission.key;
-  row.append(permission.description);
-  const select=document.createElement('select');select.setAttribute('aria-label',permission.description);
-  for(const [value,label] of Object.entries(companyOverrideLabel))select.add(new Option(label,value));
-  select.value=permission.key in overrides?(overrides[permission.key]?'allow':'deny'):'';
-  row.append(select);box.append(row);
- }
- syncCompanyRoleHelp();
+ const base=new Set(companyRole()?.permissions||[]);companyState=new Map();
+ for(const key of companyCatalogKeys())companyState.set(key,key in overrides?!!overrides[key]:base.has(key));
+ drawCompanyAccess();
 }
+function drawCompanyAccess(){
+ const box=$('#companyUserOverrides'),keys=companyCatalogKeys(),listed=new Set();
+ const check=(key,label,extra='')=>{listed.add(key);return `<label class="cu-item"><input type="checkbox" data-key="${escapeHTML(key)}"${companyState.get(key)?' checked':''}${extra}> <span>${escapeHTML(label)}</span></label>`;};
+ const groups=companyGroups.map(g=>{
+  const items=g.items.filter(([k])=>keys.has(k));
+  if(g.module&&!keys.has(g.module)||!items.length)return '';
+  const on=g.module?!!companyState.get(g.module):items.some(([k])=>companyState.get(k));
+  if(g.module)listed.add(g.module);
+  const warn=g.module&&on&&!items.some(([k])=>companyState.get(k))?'<p class="cu-aviso">Marque a consulta Amigoz ou um simulador para o módulo aparecer.</p>':'';
+  return `<fieldset class="cu-grupo${on?' is-on':''}" data-group="${g.id}"><legend><label class="cu-modulo"><input type="checkbox" data-group-toggle="${g.id}"${on?' checked':''}> ${escapeHTML(g.title)}</label></legend>
+   <div class="cu-itens"${on?'':' hidden'}>${items.map(([k,l])=>check(k,l)).join('')}</div>${on&&g.note?`<p class="muted cu-nota">${escapeHTML(g.note)}</p>`:''}${warn}</fieldset>`;
+ }).join('');
+ const rest=(companyInfo?.catalog||[]).filter(p=>!listed.has(p.key));
+ box.innerHTML=groups+(rest.length?`<fieldset class="cu-grupo is-on"><legend>Outras permissões</legend><div class="cu-itens">${rest.map(p=>check(p.key,p.description)).join('')}</div></fieldset>`:'');
+ $('#companyUserResumo').textContent=companyResumo();
+}
+// O que aparece no menu do usuário com o que está marcado (mesma regra do banco, modules_for).
+function companyResumo(){
+ const on=k=>!!companyState.get(k),parts=[];
+ const saldo=[on('consulta.digimais.individual')||on('consulta.digimais.campanha')?'Digi+':'',on('consulta.master.individual')||on('consulta.master.campanha')?'Master':''].filter(Boolean);
+ if(saldo.length)parts.push('Consulta de saldo ('+saldo.join(', ')+')');
+ const amigoz=on('consulta.amigoz.individual')||on('consulta.amigoz.campanha');
+ const margem=[on('consulta.consigx.individual')||on('consulta.consigx.campanha')?'ConsigX':'',amigoz?'Amigoz':''].filter(Boolean);
+ if(margem.length)parts.push('Consulta de margem ('+margem.join(', ')+')');
+ const sims=[on('simulador.amigoz')?'simulador Amigoz':'',on('simulador.aki_siape')?'simulador AKI':''].filter(Boolean);
+ if(on('modulo.saque')&&(amigoz||sims.length))parts.push('Saque complementar ('+[amigoz?'Amigoz':'',...sims].filter(Boolean).join(', ')+')');
+ if(on('boleto.solicitar'))parts.push('Solicitação de boleto');
+ return parts.length?'No menu deste usuário: '+parts.join(' · ')+'.':'Este usuário não verá nenhum módulo de consulta.';
+}
+$('#companyUserOverrides').addEventListener('change',e=>{
+ const t=e.target,keys=companyCatalogKeys();
+ if(t.dataset.key){
+  companyState.set(t.dataset.key,t.checked);
+  // Marcar algo dentro do Saque liga o módulo.
+  if(t.checked&&t.closest('[data-group="saque"]')&&keys.has('modulo.saque'))companyState.set('modulo.saque',true);
+ }else if(t.dataset.groupToggle){
+  const g=companyGroups.find(x=>x.id===t.dataset.groupToggle),items=g.items.map(([k])=>k).filter(k=>keys.has(k));
+  if(g.module){
+   companyState.set(g.module,t.checked);
+   if(t.checked&&!items.some(k=>companyState.get(k)))for(const k of items)if(k.endsWith('.individual')||k.startsWith('simulador.'))companyState.set(k,true);
+   if(!t.checked)for(const k of items)if(k.startsWith('simulador.'))companyState.set(k,false);
+  }else if(t.checked){const first=items.filter(k=>!k.endsWith('.campanha'));for(const k of first.length?first:items)companyState.set(k,true);}
+  else for(const k of items)companyState.set(k,false);
+ }
+ drawCompanyAccess();
+});
 function companyOverridesValue(){
- const result={};
- for(const row of $('#companyUserOverrides').querySelectorAll('[data-key]')){const v=row.querySelector('select').value;if(v)result[row.dataset.key]=v==='allow';}
+ const base=new Set(companyRole()?.permissions||[]),result={};
+ for(const [k,v] of companyState)if(v!==base.has(k))result[k]=v;
  return result;
 }
 function clearCompanyUserForm(){
  $('#companyUserForm').reset();$('#companyUserId').value='';$('#companyUserCredentials').hidden=false;
  $('#companyUserEmail').required=$('#companyUserPassword').required=true;$('#companyUserActiveField').hidden=true;
  $('#companyUserFormTitle').textContent='Novo usuário';$('#saveCompanyUser').textContent='Criar usuário';
- $('#companyUserOverridesPanel').open=false;renderCompanyRoles('operador');renderCompanyOverrides();
+ renderCompanyRoles('operador');renderCompanyOverrides();
 }
 function renderCompanyUsers(){
  const list=$('#companyUserList');
@@ -95,7 +146,7 @@ function showCompanyCredentials(user,password){
  $('#companyUserCreated').hidden=false;
 }
 $('#companyUserGenerate').onclick=()=>{$('#companyUserPassword').value=companyTemporaryPassword();};
-$('#companyUserRole').onchange=syncCompanyRoleHelp;
+$('#companyUserRole').onchange=()=>{syncCompanyRoleHelp();renderCompanyOverrides();};
 $('#newCompanyUser').onclick=$('#cancelCompanyUser').onclick=()=>{clearCompanyUserForm();$('#companyUserName').focus();};
 $('#reloadCompanyUsers').onclick=loadCompanyUsers;
 $('#copyCompanyUserCreated').onclick=async()=>{try{await navigator.clipboard.writeText($('#companyUserCreatedText').textContent);toast('Copiado.');}catch{toast('Não foi possível copiar. Selecione e copie o texto.');}};
@@ -108,7 +159,7 @@ $('#companyUserList').onclick=async e=>{
   clearCompanyUserForm();$('#companyUserId').value=user.user_id;$('#companyUserName').value=user.name;
   $('#companyUserCredentials').hidden=true;$('#companyUserEmail').required=$('#companyUserPassword').required=false;
   $('#companyUserActiveField').hidden=false;$('#companyUserActive').checked=user.active;
-  renderCompanyRoles(user.role);renderCompanyOverrides(user.overrides);$('#companyUserOverridesPanel').open=Object.keys(user.overrides).length>0;
+  renderCompanyRoles(user.role);renderCompanyOverrides(user.overrides);
   $('#companyUserFormTitle').textContent='Editar '+user.name;$('#saveCompanyUser').textContent='Salvar alterações';$('#companyUserName').focus();
   return;
  }

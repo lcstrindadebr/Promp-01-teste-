@@ -350,7 +350,7 @@ function commonStateOf(moduleId,codigo){return moduleResult(moduleId,codigo)?.es
   return result;
  };
  const baseAccess=applyAccessUi;
- applyAccessUi=function(...args){const result=baseAccess(...args);sync();return result;};
+ applyAccessUi=function(...args){let result;try{result=baseAccess(...args);}finally{sync();}return result;};
  const baseRender=render;
  render=function(...args){const result=baseRender(...args);renderMenu();if(currentModule&&currentPage==='home')renderBanks();return result;};
  const baseCampaigns=renderCampaigns;

@@ -58,6 +58,10 @@ const seen=new Set();
  await page.screenshot({path:path.join(out,'api-webhook.png'),fullPage:false});
  await page.evaluate(()=>{navigate('admin');switchSettings('partners');});await page.waitForTimeout(900);
  await page.screenshot({path:path.join(out,'parceiros.png'),fullPage:true});
+ // Configurações › Usuários da empresa: acesso por módulo (editando uma usuária com Saque liberado).
+ await page.evaluate(()=>{currentAccess.tenant.permissions.push('usuarios.gerenciar');applyAccessUi();navigate('settings');switchSettings('users');});await page.waitForTimeout(900);
+ await page.evaluate(()=>document.querySelector('[data-company-edit="u2"]')?.click());await page.waitForTimeout(400);
+ await page.screenshot({path:path.join(out,'usuarios-acesso.png'),fullPage:true});
  if(await page.$('[data-edit-partner="p1"]')){await page.click('[data-edit-partner="p1"]');await page.waitForTimeout(900);
   await page.screenshot({path:path.join(out,'parceiro-editar.png'),fullPage:true});}
  // Configurações › Tabelas.

@@ -67,7 +67,7 @@ $$;
 revoke all on function public.pedidos_revisao_pendentes() from public,anon;
 grant execute on function public.pedidos_revisao_pendentes() to authenticated;
 
--- Usuário: corrige os dados do pedido e/ou responde ao atendente. Só os campos do formulário do boleto.
+-- Usuário: corrige qualquer dado da proposta (não o CPF) e/ou responde ao atendente. Só os campos dos formulários.
 create or replace function public.pedido_revisao_responder(p_id uuid,p_resposta text default null,p_dados jsonb default '{}'::jsonb)
 returns public.pedidos language plpgsql security definer set search_path='' as $$
 declare v_row public.pedidos; d jsonb=coalesce(p_dados,'{}'::jsonb); v_resp text=nullif(btrim(coalesce(p_resposta,'')),'');
@@ -81,10 +81,11 @@ begin
  if jsonb_typeof(d)<>'object' then raise invalid_parameter_value using message='Dados inválidos.';end if;
  for k,v in select key,btrim(value) from jsonb_each_text(d) loop
   if k not in ('nome','convenio','data_nascimento','telefone','email','valor_parcela','cep','logradouro','numero',
-   'complemento','bairro','cidade','uf','protocolo') then raise invalid_parameter_value using message='Campo não pode ser alterado: '||k;end if;
+   'complemento','bairro','cidade','uf','protocolo','produto') then raise invalid_parameter_value using message='Campo não pode ser alterado: '||k;end if;
   if k='complemento' and v='' then clean:=clean||jsonb_build_object(k,'');continue;end if;
   if v='' or length(v)>160 then raise invalid_parameter_value using message='Preencha o campo '||k||' (até 160 caracteres).';end if;
   if k='cep' then v:=regexp_replace(v,'\D','','g');if v!~'^[0-9]{8}$' then raise invalid_parameter_value using message='CEP inválido.';end if;end if;
+  if k='produto' and v not in ('cartao_consignado','cartao_beneficio') then raise invalid_parameter_value using message='Produto inválido.';end if;
   if k='uf' then v:=upper(v);if v!~'^[A-Z]{2}$' then raise invalid_parameter_value using message='UF inválida.';end if;end if;
   if k='email' then v:=lower(v);if v!~'^[^@\s]+@[^@\s]+\.[^@\s]+$' then raise invalid_parameter_value using message='E-mail inválido.';end if;end if;
   if k='telefone' then v_fone:=regexp_replace(v,'\D','','g');if v_fone!~'^[0-9]{10,13}$' then raise invalid_parameter_value using message='Telefone inválido.';end if;v:=v_fone;end if;
@@ -100,8 +101,9 @@ begin
  end loop;
  if v_resp is null and clean='{}'::jsonb then raise invalid_parameter_value using message='Corrija os dados ou escreva uma resposta ao atendente.';end if;
  if length(v_resp)>1000 then raise invalid_parameter_value using message='Use até 1000 caracteres na resposta.';end if;
- update public.pedidos set dados=dados||clean,
+ update public.pedidos set dados=dados||(clean-'produto'),
   nome=coalesce(clean->>'nome',nome),convenio=coalesce(clean->>'convenio',convenio),telefone=coalesce(clean->>'telefone',telefone),
+  valor_parcela=coalesce((clean->>'valor_parcela')::numeric,valor_parcela),produto=coalesce(clean->>'produto',produto),
   revisao_respondida_em=now(),revisao_resposta=v_resp
  where id=p_id returning * into v_row;
  return v_row;

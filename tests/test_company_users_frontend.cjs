@@ -20,7 +20,9 @@ const json=(data,status=200)=>({ok:status<400,status,json:async()=>data,text:asy
  const empresa={actor_role:'administrador',roles:[
   {code:'administrador',name:'Administrador',permissions:['clientes.exportar','usuarios.gerenciar']},
   {code:'gestor',name:'Gestor',permissions:['clientes.exportar']},{code:'operador',name:'Operador',permissions:[]},{code:'leitura',name:'Leitura',permissions:[]}],
-  catalog:[{key:'clientes.exportar',description:'Exportar clientes'},{key:'usuarios.gerenciar',description:'Gerenciar usuários'}]};
+  catalog:[{key:'clientes.exportar',description:'Exportar clientes'},{key:'usuarios.gerenciar',description:'Gerenciar usuários'},
+   {key:'consulta.digimais.individual',description:'Digi+'},{key:'consulta.amigoz.individual',description:'Amigoz'},{key:'consulta.amigoz.campanha',description:'Amigoz lote'},
+   {key:'modulo.saque',description:'Saque'},{key:'simulador.amigoz',description:'Simulador Amigoz'},{key:'boleto.solicitar',description:'Boleto'}]};
  const users=[{user_id:'me',name:'Dono',email:'dono@x.invalid',role:'administrador',role_name:'Administrador',active:true,owner:true,overrides:{}},
   {user_id:'11111111-1111-1111-1111-111111111111',name:'Op',email:'op@x.invalid',role:'operador',role_name:'Operador',active:true,must_change_password:true,overrides:{}}];
  t.handler(async(url,options)=>{
@@ -37,7 +39,10 @@ const json=(data,status=200)=>({ok:status<400,status,json:async()=>data,text:asy
  const temporary=t.get('#companyUserPassword').value;
  assert.match(temporary,/^(?=.*[0-9])(?=.*[A-Z])[A-Za-z0-9]{12}$/);
  t.get('#companyUserName').value='Nova Pessoa';t.get('#companyUserEmail').value='nova@x.invalid';t.get('#companyUserRole').value='gestor';
- t.get('#companyUserOverrides').querySelector('[data-key="clientes.exportar"] select').value='deny';
+ t.get('#companyUserRole').dispatchEvent(new t.window.Event('change'));
+ const box=t.get('#companyUserOverrides'),fire=el=>el.dispatchEvent(new t.window.Event('change',{bubbles:true}));
+ const exportar=box.querySelector('[data-key="clientes.exportar"]');assert.equal(exportar.checked,true,'Padrão do papel Gestor marcado');
+ exportar.checked=false;fire(exportar);
  await t.get('#companyUserForm').onsubmit({preventDefault(){}});
  const sent=t.calls.find(([url,options])=>url==='/api/admin/usuarios'&&options.body);
  assert.deepEqual(JSON.parse(sent[1].body),{name:'Nova Pessoa',role:'gestor',overrides:{'clientes.exportar':false},email:'nova@x.invalid',password:temporary});
@@ -45,6 +50,27 @@ const json=(data,status=200)=>({ok:status<400,status,json:async()=>data,text:asy
  assert.match(t.get('#companyUserCreatedText').textContent,new RegExp('Senha provisória: '+temporary));
  assert.equal(t.get('#companyUserPassword').value,'','Password field cleared after creating');
  assert.equal(t.get('#companyUserStatus').textContent,'Usuário criado.','Message survives the list reload');
+
+ // Acesso por módulo: Leitura sem nada; ligar o Saque marca a consulta Amigoz e o simulador, e o resumo mostra o menu.
+ t.get('#companyUserRole').value='leitura';t.get('#companyUserRole').dispatchEvent(new t.window.Event('change'));
+ const box2=t.get('#companyUserOverrides'),change2=el=>el.dispatchEvent(new t.window.Event('change',{bubbles:true}));
+ assert.match(t.get('#companyUserResumo').textContent,/não verá nenhum módulo/);
+ assert.ok(box2.querySelector('[data-group="saque"] .cu-itens').hidden,'Saque fechado');
+ const saque=box2.querySelector('[data-group-toggle="saque"]');saque.checked=true;change2(saque);
+ assert.match(t.get('#companyUserResumo').textContent,/Consulta de margem \(Amigoz\) · Saque complementar \(Amigoz, simulador Amigoz\)/);
+ const digi=t.get('#companyUserOverrides').querySelector('[data-group-toggle="saldo"]');digi.checked=true;change2(digi);
+ assert.match(t.get('#companyUserResumo').textContent,/Consulta de saldo \(Digi\+\)/);
+ // A consulta Amigoz aparece na margem e no saque: desmarcar em um desmarca no outro; o Saque avisa que ficou vazio.
+ const amz=t.get('#companyUserOverrides').querySelector('[data-group="margem"] [data-key="consulta.amigoz.individual"]');amz.checked=false;change2(amz);
+ assert.equal(t.get('#companyUserOverrides').querySelector('[data-group="saque"] [data-key="consulta.amigoz.individual"]').checked,false);
+ const sim=t.get('#companyUserOverrides').querySelector('[data-key="simulador.amigoz"]');sim.checked=false;change2(sim);
+ assert.match(t.get('#companyUserOverrides').querySelector('[data-group="saque"]').textContent,/Marque a consulta Amigoz ou um simulador/);
+ assert.doesNotMatch(t.get('#companyUserResumo').textContent,/Saque/);
+ const amz2=t.get('#companyUserOverrides').querySelector('[data-group="saque"] [data-key="consulta.amigoz.individual"]');amz2.checked=true;change2(amz2);
+ t.get('#companyUserName').value='Pessoa Saque';t.get('#companyUserEmail').value='saque@x.invalid';t.get('#companyUserPassword').value='Abcdef123456';
+ await t.get('#companyUserForm').onsubmit({preventDefault(){}});
+ const sent2=t.calls.filter(([url,options])=>url==='/api/admin/usuarios'&&options.body).pop();
+ assert.deepEqual(JSON.parse(sent2[1].body).overrides,{'consulta.digimais.individual':true,'consulta.amigoz.individual':true,'modulo.saque':true},'Só as diferenças do papel');
 
  // New temporary password: the page's own dialog, and Cancelar sends nothing.
  t.window.confirm=()=>{throw new Error('native confirm must not be used');};
