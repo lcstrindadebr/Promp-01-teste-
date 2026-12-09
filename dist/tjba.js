@@ -9,7 +9,32 @@ function consigxHorario(convenio,now=new Date()){
 }
 function consigxShortName(convenio){return convenio==='saeb'?'SAEB':convenioLabel(convenio);}
 function selectedConvenio(){return $('#convenioSelect')?.value||'tjba';}
-function convenioLabel(value){return convenioLabels[value||'tjba']||'Convênio desconhecido';}
+function convenioLabel(value){return convenioLabels[value||'tjba']||consigxCatalogo?.find(r=>r.codigo===value)?.nome||'Convênio desconhecido';}
+// Convênios ConsigX: vêm do catálogo (crm_catalogo_importacao com consigx_margem), não de uma lista fixa no HTML.
+// Um convênio novo no catálogo aparece sozinho; a liberação por promotora é aplicada no módulo de margem (modules.js).
+// Sem o catálogo (falha de rede), ficam as opções que já estão no HTML.
+let consigxCatalogo=null,consigxCatalogoEpoch=-1;
+function fillConvenioSelect(rows){
+ const select=$('#convenioSelect');if(!select||!rows?.length)return;
+ const current=select.value,ufs=[...new Set(rows.map(r=>r.uf))].sort((a,b)=>a==='BA'?-1:b==='BA'?1:a.localeCompare(b));
+ select.replaceChildren(...ufs.map(uf=>{
+  const g=document.createElement('optgroup');g.label=uf==='BA'?'Bahia (BA)':uf;
+  for(const r of rows.filter(x=>x.uf===uf)){const o=new Option(r.nome,r.codigo);o.dataset.uf=r.uf;g.append(o);}
+  return g;
+ }));
+ if([...select.options].some(o=>o.value===current))select.value=current;
+ else{select.value=select.options[0]?.value||'';select.onchange?.();}
+}
+async function loadConsigxConvenios(){
+ if(consigxCatalogo&&consigxCatalogoEpoch===authEpoch)return consigxCatalogo;
+ const epoch=authEpoch;
+ try{
+  const rows=await sbRequest('/rest/v1/crm_catalogo_importacao?'+new URLSearchParams({select:'uf,codigo,nome,servicos',servicos:'cs.{consigx_margem}',order:'nome.asc'}));
+  if(epoch!==authEpoch||!Array.isArray(rows))return consigxCatalogo;
+  consigxCatalogo=rows;consigxCatalogoEpoch=epoch;fillConvenioSelect(rows);
+ }catch{}
+ return consigxCatalogo;
+}
 let tjbaAccess=null;
 const tjbaStatusLabels={consultado:'Consultado',nao_encontrado:'Não encontrado',revisao_matricula:'Revisão de matrícula',revisao_margens:'Revisão de margens',sessao_expirada:'Acesso ao portal',erro:'Erro'};
 function tjbaAccessSlot(){

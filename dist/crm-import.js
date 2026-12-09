@@ -502,6 +502,8 @@ async function crmGetImportCatalog() {
       sbRequest(crmPath('crm_catalogo_importacao', {order:'nome.asc'})),
       sbRequest('/rest/v1/rpc/margem_convenios', {method:'POST', body:'{}'}).catch(error => error?.code === 'PGRST202' ? null : [])
     ]);
+    // O mesmo catálogo alimenta o seletor de convênios ConsigX (tjba.js), para a importação achar o convênio lá.
+    if (typeof fillConvenioSelect === 'function') fillConvenioSelect(rows.filter(row => (row.servicos || []).includes('consigx_margem')));
     // Margem só nos convênios liberados para a promotora (null: todos, equipe ApoiarCred); o banco também recusa os outros.
     const margem = ['consigx_margem','amigoz_margem'];
     crmImportCatalog = !Array.isArray(liberados) ? rows : rows
