@@ -57,20 +57,46 @@ class AmigozTests(unittest.TestCase):
   self.assertEqual(calls[2][1:],('/api/login/refresh',{'refresh':'renew'}))
   self.assertEqual(calls[-1][-1],'renewed')
 
- def test_both_modes_preserve_success_and_match_only_selected_convenio(self):
+ def test_both_modes_keep_every_offer_with_its_own_convenio(self):
   with patch.object(amigoz,'call',side_effect=[
-   [{'convenio_cliente':'GOVERNO DE SAO PAULO','valor_saque_disponivel':123,'numero_cartao_cliente':1234},
+   [{'convenio_cliente':'GOVERNO DE SAO PAULO','valor_saque_disponivel':123,'numero_cartao_cliente':1234,'numero_matricula':'77'},
     {'convenio_cliente':'SP','valor_saque_disponivel':999},
     {'convenio_cliente':'Polícia Militar - São Paulo','valor_saque_disponivel':888}],
    amigoz.AmigozError(502,'fixture','Falha na margem'),
   ]) as call:
    result=amigoz.consultation(CONFIG,{'modo':'ambos','cpf':'000.000.000-01','convenio_id':23,'numero_matricula':'00001'})
-  self.assertEqual(result['saque']['dados']['total_sem_correspondencia'],2)
-  self.assertEqual(result['saque']['dados']['ofertas'][0]['valor_saque_disponivel'],123)
-  self.assertNotIn('numero_cartao_cliente',result['saque']['dados']['ofertas'][0])
+  offers=result['saque']['dados']['ofertas']
+  self.assertEqual([o['valor_saque_disponivel'] for o in offers],[123,999,888])
+  self.assertEqual((offers[0]['convenio'],offers[0]['uf'],offers[0]['numero_matricula']),('amigoz_23','SP','77'))
+  self.assertNotIn('convenio',offers[1]);self.assertEqual(offers[1]['convenio_nome'],'SP')
+  self.assertNotIn('numero_cartao_cliente',offers[0])
   self.assertEqual(result['margem']['status'],'erro')
   self.assertEqual(call.call_args_list[0].args[-1],{'cpf':'00000000001'})
   self.assertEqual(call.call_args_list[1].args[-1],{'cpf':'00000000001','convenio':'23','averbadora':'9','numero_matricula':'00001'})
+
+ def test_saque_sends_only_cpf_without_convenio(self):
+  with patch.object(amigoz,'call',return_value=[{'convenio_cliente':'GOVERNO DE SAO PAULO','valor_saque_disponivel':50}]) as call:
+   result=amigoz.consultation(CONFIG,{'modo':'saque','cpf':'00000000001'})
+  self.assertEqual(call.call_count,1)
+  self.assertEqual(call.call_args.args[1:],('/api/simulacao/v2/saque-complementar',{'cpf':'00000000001'}))
+  self.assertNotIn('convenio_id',result)
+  self.assertEqual(result['saque']['dados']['ofertas'][0]['convenio'],'amigoz_23')
+  # Convênio enviado por engano no saque é ignorado.
+  with patch.object(amigoz,'call',return_value=[]) as call:
+   amigoz.consultation(CONFIG,{'modo':'saque','cpf':'00000000001','convenio_id':23,'numero_matricula':'1'})
+  self.assertEqual(call.call_args.args[-1],{'cpf':'00000000001'})
+  with self.assertRaises(amigoz.AmigozError):
+   amigoz.consultation(CONFIG,{'modo':'margem','cpf':'00000000001'})
+
+ def test_not_client_is_a_result(self):
+  for detail in ('{ "detail": "Cliente não localizado" }','CPF não identificado','Cliente nao encontrado'):
+   with patch.object(amigoz,'call',side_effect=amigoz.AmigozError(400,'amigoz_upstream','Falha',detail)):
+    result=amigoz.consultation(CONFIG,{'modo':'saque','cpf':'00000000001'})
+   self.assertEqual(amigoz.job_status(result),('nao_cliente','Não é cliente da Amigoz.'),detail)
+  with patch.object(amigoz,'call',side_effect=amigoz.AmigozError(400,'amigoz_upstream','Falha','senha expirou')):
+   result=amigoz.consultation(CONFIG,{'modo':'saque','cpf':'00000000001'})
+  self.assertEqual(amigoz.job_status(result)[0],'erro')
+  self.assertEqual(amigoz.job_status({'saque':{'status':'respondido','dados':{'ofertas':[]}}})[0],'concluida')
 
  def test_pmsp_both_with_only_cpf_client_data(self):
   with patch.object(amigoz,'call',side_effect=[[],{}]) as provider:

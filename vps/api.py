@@ -275,11 +275,12 @@ def amigoz_admin(auth,method,path,payload):
     return 200,{'data':{'connected':True}}
    execution={}
    def begin():
-    convenio=amigoz.CATALOG[payload['convenio_id']]
+    # Saque: só o CPF (sem convênio). Margem: o convênio escolhido.
+    convenio=amigoz.CATALOG[payload['convenio_id']] if payload.get('modo')!='saque' else None
     try:
      record=supabase_call('/rest/v1/rpc/start_amigoz_individual',dict(
       p_actor=actor,p_cpf=re.sub(r'[.\-\s]','',payload['cpf']),
-      p_convenio='amigoz_'+str(convenio['id']),p_uf=convenio['uf'],
+      p_convenio='amigoz_'+str(convenio['id']) if convenio else None,p_uf=convenio['uf'] if convenio else None,
       p_modo=payload['modo'],p_matricula=payload.get('numero_matricula')))
      job=record[0] if isinstance(record,list) and record else record
      if not isinstance(job,dict) or not job.get('id') or not job.get('lease'):
@@ -299,13 +300,11 @@ def amigoz_admin(auth,method,path,payload):
      pass  # Diagnostics fail closed. The customer result remains available.
    result=amigoz.consultation(config,payload,before_request=begin,diagnostics=diagnostics)
    if execution:
-    operations=[result[key] for key in ('saque','margem') if key in result]
-    failures=sum(operation.get('status')!='respondido' for operation in operations)
-    state='erro' if failures==len(operations) else 'revisao' if failures else 'concluida'
+    state,message=amigoz.job_status(result)
+    result['situacao']=state
     try:
      saved=supabase_call('/rest/v1/rpc/finish_amigoz_import_job',dict(
-      p_id=execution['id'],p_lease=execution['lease'],p_status=state,p_resultado=result,
-      p_message='Resultado parcial.' if state=='revisao' else 'Consulta finalizada.'))
+      p_id=execution['id'],p_lease=execution['lease'],p_status=state,p_resultado=result,p_message=message))
     except Exception as error:
      print(f'Amigoz | falha na gravação da consulta {execution["id"]} ({type(error).__name__}).',flush=True)
      saved=False

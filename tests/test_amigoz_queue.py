@@ -13,6 +13,15 @@ class QueueTests(unittest.TestCase):
    self.assertEqual(status,'revisao');self.assertEqual(data,result)
    self.assertEqual(call.call_args.args[1]['convenio_id'],33)
    self.assertEqual(call.call_args.args[1]['numero_matricula'],'TESTE')
+  with patch.object(q.amigoz_api,'consultation',return_value={'saque':{'status':'respondido','dados':{'ofertas':[]}}}) as call:
+   q.process({**JOB,'modo':'saque','convenio':None},{})
+   self.assertEqual(call.call_args.args[1],{'cpf':'00000000101','modo':'saque'})
+ def test_claims_as_cpf_only_version(self):
+  stop=threading.Event();calls=[]
+  def db(path,payload):calls.append((path,payload));stop.set();return []
+  with patch.object(q.amigoz_api,'configuration',return_value={'configured':True}),patch.object(stop,'wait',return_value=True):
+   q.run(db,stop)
+  self.assertEqual(calls[0],('/rest/v1/rpc/claim_amigoz_import_job',{'p_versao':2}))
  def test_database_retry_does_not_repeat_provider(self):
   stop=threading.Event();saves=[]
   def db(path,payload):

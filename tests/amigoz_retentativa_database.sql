@@ -16,7 +16,7 @@ set local role service_role;
 do $$
 declare j public.amigoz_jobs; k public.amigoz_jobs; n integer;
 begin
- select * into j from public.claim_amigoz_import_job();
+ select * into j from public.claim_amigoz_import_job(2);
  if j.id is null then raise exception 'Nada na fila';end if;
  if not public.adiar_amigoz_import_job(j.id,j.lease,1800,'Nova tentativa em 30 minutos.','{"saque":{"status":"erro","http_status":400}}') then raise exception 'Adiar falhou';end if;
  select * into k from public.amigoz_jobs where id=j.id;
@@ -24,14 +24,14 @@ begin
  -- Lease antigo não adia de novo.
  if public.adiar_amigoz_import_job(j.id,j.lease,10,'x',null) then raise exception 'Lease antigo aceito';end if;
  -- A adiada não é pega antes da hora: vem a segunda.
- select * into k from public.claim_amigoz_import_job();
+ select * into k from public.claim_amigoz_import_job(2);
  if k.id is null or k.id=j.id then raise exception 'Pegou a adiada antes da hora: %',k.cpf;end if;
  perform public.finish_amigoz_import_job(k.id,k.lease,'erro','{"saque":{"status":"erro","http_status":400}}','Falha');
- select count(*) into n from public.claim_amigoz_import_job();
+ select count(*) into n from public.claim_amigoz_import_job(2);
  if n<>0 then raise exception 'Fila deveria estar vazia até a hora da nova tentativa';end if;
  -- Chegou a hora: volta a ser pega, com a contagem de tentativas.
  update public.amigoz_jobs set disponivel_em=now()-interval '1 second' where id=j.id;
- select * into k from public.claim_amigoz_import_job();
+ select * into k from public.claim_amigoz_import_job(2);
  if k.id<>j.id or k.tentativas<>1 then raise exception 'Nova tentativa: %',to_jsonb(k);end if;
  perform public.finish_amigoz_import_job(k.id,k.lease,'erro','{"saque":{"status":"erro","http_status":400}}','Falha');
 end $$;

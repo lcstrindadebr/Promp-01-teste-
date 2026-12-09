@@ -160,6 +160,9 @@ function updateAmigozConvenio(){
  $('#amigozServerPasswordField').hidden=!wantsMargin||!available||!convenio.senha_servidor;
  $('#amigozServerPassword').required=false;
  if($('#amigozServerPasswordField').hidden)$('#amigozServerPassword').value='';
+ // Saque complementar: só o CPF. A Amigoz devolve o convênio e a matrícula de cada oferta.
+ for(const id of ['amigozState','amigozConvenio']){const el=$('#'+id);el.required=wantsMargin;const box=el.closest?.('div');if(box)box.hidden=!wantsMargin;}
+ if(!wantsMargin){$('#amigozConvenioHint').textContent='No saque complementar basta o CPF: a Amigoz informa os convênios e as matrículas do cliente.';return;}
  const products=convenio?.produtos.map(p=>`${p.produto} (produto ${p.codigo_produto}, margem ${p.tipo_margem})`).join(' · ');
  $('#amigozConvenioHint').textContent=[wantsMargin&&convenio&&!available?'Margem indisponível. O catálogo não informa a averbadora.':'',products].filter(Boolean).join(' ');
 }
@@ -214,20 +217,21 @@ function showAmigozResult(result){
   const value=result[key];if(!value)continue;
   const section=document.createElement('section'),heading=document.createElement('h3');
   heading.textContent=title;section.appendChild(heading);output.appendChild(section);
-  if(value.status!=='respondido'){const p=document.createElement('p');p.textContent=value.mensagem;section.appendChild(p);continue;}
+  if(key==='saque'&&result.situacao==='nao_cliente'){const p=document.createElement('p');p.className='amigoz-not-client';p.textContent='Não é cliente da Amigoz.';section.appendChild(p);continue;}
+  if(value.status!=='respondido'){const p=document.createElement('p');p.textContent=value.mensagem+(value.detalhe?' Amigoz: '+value.detalhe:'');section.appendChild(p);continue;}
   if(key==='saque'){
-   const {ofertas,total_sem_correspondencia}=value.dados;
-   const p=document.createElement('p');p.textContent=ofertas.length?`${ofertas.length} resultado(s) associado(s) ao convênio selecionado.`:'Nenhum resultado foi associado com segurança ao convênio selecionado.';
-   if(total_sem_correspondencia)p.textContent+=` ${total_sem_correspondencia} resultado(s) sem correspondência.`;
+   const ofertas=value.dados.ofertas||[];
+   const p=document.createElement('p');p.textContent=ofertas.length?`${ofertas.length} oferta(s) encontrada(s) para o CPF.`:'Nenhuma oferta de saque para este CPF.';
    section.appendChild(p);
-   const labels={elegivel:'Elegibilidade',valor_saque_disponivel:'Saque disponível',valor_saque_minimo:'Saque mínimo',limite_cartao:'Limite do cartão',limite_disponivel_cliente:'Limite disponível',status:'Status',nome_oferta:'Oferta',erro_informado:'Erro informado pela Amigoz'};
+   const labels={convenio_nome:'Convênio',numero_matricula:'Matrícula',numeroMatricula:'Matrícula',elegivel:'Elegibilidade',valor_saque_disponivel:'Saque disponível',valor_saque_minimo:'Saque mínimo',limite_cartao:'Limite do cartão',limite_disponivel_cliente:'Limite disponível',status:'Status',nome_oferta:'Oferta',erro_informado:'Erro informado pela Amigoz'};
    const money=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
    for(const offer of ofertas){
-    const list=document.createElement('dl');
+    const list=document.createElement('dl');list.className='amigoz-offer';
     for(const [field,label] of Object.entries(labels)){
-     if(offer[field]==null)continue;
+     if(offer[field]==null||offer[field]==='')continue;
+     if(field==='numeroMatricula'&&offer.numero_matricula)continue;
      const dt=document.createElement('dt'),dd=document.createElement('dd');
-     dt.textContent=label;dd.textContent=field==='erro_informado'?(offer[field]?'Sim':'Não'):typeof offer[field]==='number'?money.format(offer[field]):String(offer[field]);list.append(dt,dd);
+     dt.textContent=label;dd.textContent=field==='erro_informado'?(offer[field]?'Sim':'Não'):typeof offer[field]==='number'&&!/matricula/i.test(field)?money.format(offer[field]):String(offer[field]);list.append(dt,dd);
     }
     section.appendChild(list);
    }
@@ -240,7 +244,9 @@ function showAmigozResult(result){
 $('#amigozConsultForm').onsubmit=async e=>{
  e.preventDefault();if(amigozBusy)return;
  const epoch=authEpoch,button=e.target.querySelector('button');
- const payload={modo:$('#amigozMode').value,convenio_id:Number($('#amigozConvenio').value),cpf:$('#amigozConsultCpf').value};
+ const modo=$('#amigozMode').value;
+ // Saque: a requisição leva só o CPF.
+ const payload=modo==='saque'?{modo,cpf:$('#amigozConsultCpf').value}:{modo,convenio_id:Number($('#amigozConvenio').value),cpf:$('#amigozConsultCpf').value};
  if(!$('#amigozExtraMargin').hidden)payload.numero_matricula=$('#amigozRegistration').value;
  if(!$('#amigozServerPasswordField').hidden)payload.senha_servidor=$('#amigozServerPassword').value;
  $('#amigozServerPassword').value='';$('#amigozConsultResults').replaceChildren();

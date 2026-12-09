@@ -216,7 +216,7 @@ function commonStateOf(moduleId,codigo){return moduleResult(moduleId,codigo)?.es
   home.classList.toggle('module-coef',coef);coefPanel.hidden=!coef;if(coef)fillCoefPanel();
   // No Amigoz, o modo vem do módulo; na margem, estado e convênio já foram escolhidos acima.
   const modeField=$('#amigozMode')?.closest('div');if(modeField)modeField.hidden=open;
-  const agreement=$('#amigozConsultForm .amigoz-form-group');if(agreement)agreement.hidden=open&&m.id==='margem';
+  const agreement=$('#amigozConsultForm .amigoz-form-group');if(agreement)agreement.hidden=open&&(m.id==='margem'||m.id==='saque');
   relabel(open?m:null);
   box.hidden=!open||(m.id==='saldo'&&!requestOpen)||(m.id==='saque'&&saqueEmpty);
   if(box.hidden){box.dataset.key='';return;}
@@ -259,7 +259,7 @@ function commonStateOf(moduleId,codigo){return moduleResult(moduleId,codigo)?.es
  function relabel(m){
   const t=amigozTexts,[h0,p0,l0,b0]=t.orig,set=(el,v)=>{if(el&&el.textContent!==v)el.textContent=v;};
   if(!m){set(t.h,h0);set(t.p,p0);set(t.legend,l0);set(t.button,b0);return;}
-  if(m.id==='saque'){set(t.h,'Saque complementar');set(t.p,'Escolha o estado e o convênio e informe o CPF do cliente.');set(t.legend,'Convênio');set(t.button,'Consultar saque');}
+  if(m.id==='saque'){set(t.h,'Saque complementar');set(t.p,'Informe o CPF do cliente. A Amigoz devolve os convênios e as matrículas.');set(t.legend,'Convênio');set(t.button,'Consultar saque');}
   if(m.id==='margem'){set(t.h,'Consulta de margem');set(t.p,'Informe o CPF do cliente.');set(t.button,'Consultar margem');}
   if(m.id==='margem'){
    const conv=$('#moduleConvenio')?.selectedOptions?.[0]?.textContent;

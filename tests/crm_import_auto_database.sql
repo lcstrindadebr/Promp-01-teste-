@@ -32,9 +32,9 @@ set local role service_role;
 do $$
 declare job public.amigoz_jobs;
 begin
- select * into job from public.claim_amigoz_import_job();
+ select * into job from public.claim_amigoz_import_job(2);
  if job.status<>'processando' then raise exception 'Claim failed';end if;
- if exists(select 1 from public.claim_amigoz_import_job()) then raise exception 'Double claim';end if;
+ if exists(select 1 from public.claim_amigoz_import_job(2)) then raise exception 'Double claim';end if;
  if public.finish_amigoz_import_job(job.id,gen_random_uuid(),'concluida','{}','Teste') then raise exception 'Stale lease accepted';end if;
  if not public.finish_amigoz_import_job(job.id,job.lease,'concluida','{"saque":{"status":"respondido"}}','Teste') then raise exception 'Finish failed';end if;
 end $$;
