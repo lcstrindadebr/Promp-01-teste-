@@ -25,10 +25,11 @@ function simReady(){return simConfigEpoch===authEpoch&&!!simConfig;}
 // Simulador pronto na promotora: liberado (o banco só devolve os liberados) e sem pendência
 // (API Amigoz configurada, tabelas cadastradas). Banco antigo, sem o campo "pronto": vale o "ativo".
 const simPronto=s=>s.ativo&&s.pronto!==false;
-// Simuladores para os convênios dados (só os prontos e liberados no convênio).
+// Bancos para os convênios dados: ativos e com tabela em algum deles (qualquer banco simula pelas tabelas;
+// o módulo Saque e a API Amigoz servem só para a consulta).
 function simuladoresPara({convenios=[]}){
  const wanted=convenios.filter(Boolean);
- return (simConfig||[]).filter(s=>simPronto(s)&&wanted.some(c=>s.convenios.includes(c)));
+ return (simConfig||[]).filter(s=>s.ativo&&(s.tabelas||[]).some(t=>wanted.includes(t.convenio)));
 }
 // Convênios já conhecidos de cada CPF (CRM). Sem convênio, a linha não oferece simulação.
 const clientConvenios=new Map();let clientConveniosQueue=new Set(),clientConveniosTimer=null,clientConveniosEpoch=-1;
@@ -56,19 +57,19 @@ function conveniosDaConsulta(row){
  return clientConvenios.get(cpf)||[];
 }
 function simuladoresDaConsulta(row){return simuladoresPara({convenios:conveniosDaConsulta(row)});}
-// Convênio usado para simular a linha num simulador (o primeiro do cliente liberado nele).
-function simConvenioFor(row,codigo){
+// Convênio do cliente usado num banco (o primeiro em que o banco tem tabela).
+function simConvenioDe(convenios,codigo){
  const sim=(simConfig||[]).find(s=>s.codigo===codigo);
- return conveniosDaConsulta(row).find(c=>sim?.convenios.includes(c))||'';
+ return convenios.find(c=>(sim?.tabelas||[]).some(t=>t.convenio===c))||'';
 }
+function simConvenioFor(row,codigo){return simConvenioDe(conveniosDaConsulta(row),codigo);}
 
-// Botões nas linhas das consultas e campanhas: só para cliente com convênio.
+// Um só botão "Simular" nas linhas: aparece quando algum banco tem tabela no convênio do cliente;
+// na janela, o usuário escolhe o banco.
 amigozAction=function(row){
  if(['Aguardando','Processando'].includes(row.status))return '';
  if(!simReady()){loadSimuladores();return '';}
- return simuladoresDaConsulta(row).map(s=>s.tipo==='amigoz'
-  ?`<button data-simulate="${escapeHTML(row.id)}">Simular ${escapeHTML(s.banco)}</button>`
-  :`<button data-simulate-coef="${escapeHTML(s.codigo)}" data-job="${escapeHTML(row.id)}">Simular ${escapeHTML(s.banco)}</button>`).join('');
+ return simuladoresDaConsulta(row).length?`<button data-simulate-coef="" data-job="${escapeHTML(row.id)}">Simular</button>`:'';
 };
 for(const selector of ['#rows','#campaignRows']){
  const previous=$(selector).onclick;
@@ -77,22 +78,17 @@ for(const selector of ['#rows','#campaignRows']){
   if(!button)return previous?.(e);
   const row=findRecord(button.dataset.job);if(!row)return;
   const margin=row.servico==='tjba_margem';
-  openCoefSimulator({simulador:button.dataset.simulateCoef,jobId:margin?null:row.id,
-   convenio:simConvenioFor(row,button.dataset.simulateCoef),cpf:row.cpf,nome:row.nome,
-   parcela:row.valorParcela,saldo:row.saldo});
+  openCoefSimulator({simulador:button.dataset.simulateCoef||'',jobId:margin?null:row.id,
+   convenios:conveniosDaConsulta(row),cpf:row.cpf,nome:row.nome,parcela:row.valorParcela,saldo:row.saldo});
  };
 }
 // Ficha do cliente no CRM: um botão por simulador liberado para os convênios do cliente.
 // Sem a lista do banco, nenhum botão: o simulador só aparece quando a promotora pode usá-lo.
 function crmSimuladorButtons(client,convenios){
- if(!simReady())return [];
- return simuladoresPara({convenios}).map(s=>{
-  const convenio=convenios.find(c=>s.convenios.includes(c))||'';
-  const b=document.createElement('button');b.type='button';b.className='primary';b.textContent='Simular '+s.banco;
-  b.onclick=()=>s.tipo==='amigoz'?openAmigozClient(client.cpf,convenio,null,client.nome)
-   :openCoefSimulator({simulador:s.codigo,convenio,cpf:client.cpf,nome:client.nome});
-  return b;
- });
+ if(!simReady()||!simuladoresPara({convenios}).length)return [];
+ const b=document.createElement('button');b.type='button';b.className='primary';b.textContent='Simular';
+ b.onclick=()=>openCoefSimulator({convenios,cpf:client.cpf,nome:client.nome});
+ return [b];
 }
 
 // Janela "Simulador de valor liberado" (simuladores por coeficiente).
@@ -102,6 +98,7 @@ coefPanel.setAttribute('role','dialog');coefPanel.setAttribute('aria-modal','tru
 coefPanel.innerHTML=`<div class="amigoz-dialog"><header class="amigoz-header"><div><span class="section-kicker" id="coefBank"></span><h2 id="coefTitle">Simulador de valor liberado</h2><p id="coefClient"></p></div><button type="button" id="coefClose" aria-label="Fechar simulação">Fechar <span aria-hidden="true">×</span></button></header>
 <div class="amigoz-body">
 <form id="coefForm" class="amigoz-controls coef-controls" novalidate>
+ <div><label class="field" for="coefBanco">Banco</label><select id="coefBanco"></select><small id="coefBancoHint"></small></div>
  <div><label class="field" for="coefProduto">Produto</label><select id="coefProduto"></select><small id="coefProdutoHint"></small></div>
  <div><label class="field" for="coefModo">Base da simulação</label><select id="coefModo">
   <option value="original">Parcela atual</option><option value="aggregate">Parcela + margem</option>
@@ -119,7 +116,7 @@ coefPanel.innerHTML=`<div class="amigoz-dialog"><header class="amigoz-header"><d
 <footer class="amigoz-disclaimer">Valor bruto = base ÷ coeficiente da tabela, arredondado ao centavo. A base é a parcela atual, a parcela atual + margem (agregação), só a margem ou a parcela total informada. Valor liberado = valor bruto − saldo devedor (sem saldo quando a simulação usa só a margem). Valores sujeitos à confirmação do banco.</footer>
 </div></div>`;
 document.body.append(coefPanel);
-let coefSource=null,coefLast=null,coefBusy=false,coefQueued=false,coefGeneration=0,coefReturnFocus=null,coefMargins=[],coefMarginAuto=true;
+let coefOpenArgs=null,coefSource=null,coefLast=null,coefBusy=false,coefQueued=false,coefGeneration=0,coefReturnFocus=null,coefMargins=[],coefMarginAuto=true;
 const coefMarginProducts={beneficio:'Cartão benefício',consignado:'Cartão consignado',cartao:'Cartão',emprestimo:'Empréstimo'};
 // Margem que combina com o produto escolhido: benefício, consignado/cartão ou empréstimo.
 const coefMarginMatch={cartao_beneficio_saque:['beneficio'],cartao_consignado_saque:['consignado','cartao'],
@@ -183,9 +180,17 @@ function coefSyncStale(){
  const stale=!!coefLast&&JSON.stringify(coefInputs())!==JSON.stringify(coefLast.inputs);
  $('#coefStale').hidden=!stale;$('#coefCards').classList.toggle('is-stale',stale);
 }
-async function openCoefSimulator({simulador,jobId=null,convenio='',cpf='',nome='',parcela=null,saldo=null}){
+async function openCoefSimulator({simulador='',jobId=null,convenio='',convenios=null,cpf='',nome='',parcela=null,saldo=null}){
  await loadSimuladores();
- const sim=(simConfig||[]).find(s=>s.codigo===simulador);if(!sim)return toast('Simulador indisponível.');
+ convenios=(convenios||[convenio]).filter(Boolean);
+ // Bancos com tabela no convênio do cliente; abre no escolhido ou no primeiro.
+ const banks=simuladoresPara({convenios});
+ const sim=banks.find(s=>s.codigo===simulador)||banks[0]||(simConfig||[]).find(s=>s.codigo===simulador);
+ if(!sim)return toast('Nenhum banco com tabela no convênio deste cliente.');
+ convenio=simConvenioDe(convenios,sim.codigo)||convenio;
+ $('#coefBanco').replaceChildren(...(banks.length?banks:[sim]).map(s=>new Option(s.nome,s.codigo)));$('#coefBanco').value=sim.codigo;
+ $('#coefBancoHint').textContent=banks.length>1?`${banks.length} bancos com tabela no convênio do cliente.`:'Banco com tabela no convênio do cliente.';
+ coefOpenArgs={jobId,convenios,cpf,nome};
  // Só as tabelas do convênio do cliente.
  const tabelas=convenio?sim.tabelas.filter(t=>t.convenio===convenio):[];
  const products=Object.keys(simProducts).filter(p=>tabelas.some(t=>t.produto===p));
@@ -199,7 +204,7 @@ async function openCoefSimulator({simulador,jobId=null,convenio='',cpf='',nome='
  loadCoefMargins(cpf,coefGeneration);
  $('#coefCards').innerHTML='';$('#coefStale').hidden=true;$('#coefBase').textContent='';
  $('#coefStatus').textContent=parcela>0?'':'Digite a parcela e clique em Calcular para ver o valor em todas as tabelas.';
- coefReturnFocus=document.activeElement;coefPanel.hidden=false;coefPanel.scrollTop=0;$('#appShell').inert=true;$('#coefClose').focus?.();
+ if(coefPanel.hidden){coefReturnFocus=document.activeElement;coefPanel.hidden=false;coefPanel.scrollTop=0;$('#appShell').inert=true;$('#coefClose').focus?.();}
  if(parcela>0&&products.length)calculateCoef();
 }
 async function calculateCoef(){
@@ -248,6 +253,11 @@ for(const id of ['#coefParcela','#coefMargem','#coefTotal','#coefSaldo']){
  $(id).addEventListener('input',coefSyncStale);
  $(id).addEventListener('blur',()=>{const v=simParseMoney($(id).value);$(id).value=v==null?'':simFormatMoney(v);});
 }
+// Trocar o banco mantém a parcela e o saldo digitados.
+$('#coefBanco').onchange=()=>{
+ if(!coefOpenArgs)return;
+ openCoefSimulator({...coefOpenArgs,simulador:$('#coefBanco').value,parcela:simParseMoney($('#coefParcela').value),saldo:simParseMoney($('#coefSaldo').value)});
+};
 $('#coefProduto').onchange=()=>{coefPickMargin();coefFields();if(coefLast||coefBusy)calculateCoef();};
 coefPanel.onkeydown=e=>{
  if(e.key==='Escape'){e.preventDefault();closeCoef();return;}

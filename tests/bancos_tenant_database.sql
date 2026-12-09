@@ -37,6 +37,9 @@ do $$ declare f bt; code text; cfg jsonb; ok boolean; r jsonb; begin
  begin perform public.tenant_banco_excluir(code);raise exception 'outra empresa excluiu o banco';
  exception when insufficient_privilege then null;end;
 
+ -- Sem o módulo Saque, o dono já simula pelas tabelas do próprio banco (o módulo é só para a consulta).
+ perform set_config('request.jwt.claim.sub',f.dono::text,true);
+ perform apoiarcred_private.exigir_simulador_tabela(code);
  -- Com o módulo Saque, o dono simula com as tabelas do próprio banco (sem simulador.<codigo> nem liberação de convênio).
  insert into apoiarcred_private.tenant_grants(tenant_id,permission_key) values(f.company,'modulo.saque') on conflict do nothing;
  insert into apoiarcred_private.role_permissions(role_id,permission_key)

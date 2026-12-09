@@ -11,7 +11,7 @@ const tick=async(n=6)=>{for(let i=0;i<n;i++)await new Promise(setImmediate);};
  run(fs.readFileSync('dist/amigoz.js','utf8'));run(fs.readFileSync('dist/amigoz-coefficients.js','utf8'));
  run(fs.readFileSync('dist/simuladores.js','utf8'));
  const config=[
-  {codigo:'amigoz',nome:'Amigoz',banco:'Amigoz',tipo:'amigoz',ativo:true,consultas_digimais:true,convenios:['amigoz_13','amigoz_33'],tabelas:[]},
+  {codigo:'amigoz',nome:'Amigoz',banco:'Amigoz',tipo:'amigoz',ativo:true,consultas_digimais:true,convenios:['amigoz_13','amigoz_33'],tabelas:[{id:'a1',nome:'Amigoz 3%',produto:'cartao_beneficio_saque',taxa:3,coeficiente:0.04,convenio:'amigoz_13',uf:'BR'}]},
   {codigo:'aki_siape',nome:'AKI Capital · SIAPE',banco:'AKI Capital',tipo:'coeficiente',ativo:true,consultas_digimais:true,convenios:['amigoz_13'],
    tabelas:[{id:'t1',nome:'CC_CP_SIAPE_PQ_F11_CO_CCC',produto:'cartao_consignado_saque',taxa:2.1,coeficiente:0.043297241,convenio:'amigoz_13',uf:'BR'},
     {id:'t2',nome:'CB_CP_SIAPE_PQ_F16_CO_CCC',produto:'cartao_beneficio_saque',taxa:2.6,coeficiente:0.038850608,convenio:'amigoz_13',uf:'BR'}]}];
@@ -20,7 +20,7 @@ const tick=async(n=6)=>{for(let i=0;i<n;i++)await new Promise(setImmediate);};
   const u=String(url),b=options?.body?JSON.parse(options.body):{};
   if(u.endsWith('/rpc/simuladores_config')){calls.push(['config']);return missing?response({code:'PGRST202',message:'missing'},404):response(config);}
   if(u.endsWith('/rpc/simular_coeficientes')){calls.push(['calc',b]);
-   const base=b.p_parcela+(b.p_margem||0),tables=config[1].tabelas.filter(x=>x.produto===b.p_produto);
+   const base=b.p_parcela+(b.p_margem||0),tables=config.find(c=>c.codigo===b.p_simulador).tabelas.filter(x=>x.produto===b.p_produto);
    return response({simulador:'aki_siape',nome:'AKI Capital · SIAPE',banco:'AKI Capital',produto:b.p_produto,parcela:b.p_parcela,margem:b.p_margem||0,saldo:b.p_saldo,base,
     tabelas:tables.map(x=>{const bruto=Math.round(base/x.coeficiente*100)/100;return {...x,bruto,liberado:Math.round((bruto-b.p_saldo)*100)/100,saldo_maior:b.p_saldo>bruto};})});}
   if(u.includes('crm_margens_vinculo')){calls.push(['margens',u]);return response([
@@ -43,11 +43,12 @@ const tick=async(n=6)=>{for(let i=0;i<n;i++)await new Promise(setImmediate);};
  await tick(10);
  assert.deepEqual(calls.find(c=>c[0]==='convenios')[1].p_cpfs.sort(),['00000000191','00000000999']);
  const digiHtml=run('amigozAction(window.__digi)');
- assert.match(digiHtml,/data-simulate="d1">Simular Amigoz/);assert.match(digiHtml,/data-simulate-coef="aki_siape" data-job="d1">Simular AKI Capital/);
+ // Um só botão "Simular"; o banco se escolhe na janela.
+ assert.equal(digiHtml,'<button data-simulate-coef="" data-job="d1">Simular</button>');
  assert.equal(run('amigozAction(window.__tjba)'),'','No simulator on TJBA');
  assert.equal(run("amigozAction({...window.__digi,status:'Processando'})"),'');
  // CRM: SIAPE client gets both; unknown agreement gets none.
- assert.deepEqual(run("crmSimuladorButtons({cpf:'1',nome:'X'},['amigoz_13']).map(b=>b.textContent)"),['Simular Amigoz','Simular AKI Capital']);
+ assert.deepEqual(run("crmSimuladorButtons({cpf:'1',nome:'X'},['amigoz_13']).map(b=>b.textContent)"),['Simular']);
  assert.equal(run("crmSimuladorButtons({cpf:'1',nome:'X'},['tjba']).length"),0);
 
  // AKI window from a Digi+ consultation: prefilled and calculated on open.
@@ -100,8 +101,13 @@ const tick=async(n=6)=>{for(let i=0;i<n;i++)await new Promise(setImmediate);};
  // Escape closes.
  t.get('#coefPanel').onkeydown({key:'Escape',preventDefault(){}});assert.equal(t.get('#coefPanel').hidden,true);
  // Pela linha da consulta: o convênio do cliente vai junto.
- t.get('#rows').onclick({target:{closest:()=>({dataset:{simulateCoef:'aki_siape',job:'d1'}})}});await tick(10);
+ t.get('#rows').onclick({target:{closest:()=>({dataset:{simulateCoef:'',job:'d1'}})}});await tick(10);
  assert.equal(calls.filter(c=>c[0]==='calc').at(-1)[1].p_convenio,'amigoz_13');
+ // Escolha do banco: os dois com tabela no SIAPE; trocar mantém a parcela e calcula no outro banco.
+ assert.deepEqual([...t.get('#coefBanco').options].map(o=>o.value),['amigoz','aki_siape']);
+ t.get('#coefBanco').value='aki_siape';t.get('#coefBanco').onchange();await tick(10);
+ assert.equal(t.get('#coefParcela').value,'300,00');
+ assert.equal(calls.filter(c=>c[0]==='calc').at(-1)[1].p_simulador,'aki_siape');
  t.get('#coefPanel').onkeydown({key:'Escape',preventDefault(){}});
 
  // Settings: admin sees the tab, edits agreements and tables, saves.
@@ -127,13 +133,14 @@ const tick=async(n=6)=>{for(let i=0;i<n;i++)await new Promise(setImmediate);};
  // ...nem na ficha: o antigo "Simular Amigoz" sem conferir a promotora não volta.
  assert.equal(run("crmSimuladorButtons({cpf:'1',nome:'X'},['amigoz_13']).length"),0);
 
- // Fase 1b: Amigoz liberado mas sem API na promotora (pronto:false) não aparece; AKI pronta aparece.
+ // Amigoz sem API na promotora: a simulação por tabela continua (a API é só para a consulta).
  missing=false;config[0].pronto=false;config[0].pendencia='A API Amigoz não está configurada nesta promotora.';config[1].pronto=true;
  run('showLogin()');run("authenticated=true;session={access_token:'t',expires_at:Date.now()/1000+3600};currentAccess={role:'partner',active:true};");
  await run('loadSimuladores(true)');
- const partnerHtml=run("amigozAction({...window.__digi,convenio:'amigoz_13'})");
- assert.doesNotMatch(partnerHtml,/Simular Amigoz/);assert.match(partnerHtml,/Simular AKI Capital/);
- assert.deepEqual(run("crmSimuladorButtons({cpf:'1',nome:'X'},['amigoz_13']).map(b=>b.textContent)"),['Simular AKI Capital']);
+ assert.match(run("amigozAction({...window.__digi,convenio:'amigoz_13'})"),/>Simular</);
+ assert.deepEqual(run("crmSimuladorButtons({cpf:'1',nome:'X'},['amigoz_13']).map(b=>b.textContent)"),['Simular']);
+ // Banco sem tabela no convênio do cliente: sem botão.
+ assert.equal(run("amigozAction({...window.__digi,convenio:'amigoz_33'})"),'');
  // Nenhum simulador liberado: nada.
  config.length=0;await run('loadSimuladores(true)');
  assert.equal(run("crmSimuladorButtons({cpf:'1',nome:'X'},['amigoz_13']).length"),0);
