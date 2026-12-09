@@ -128,5 +128,15 @@ const now=new Date().toISOString();
   doc.querySelector('.at-drawer [data-at-revisao-retirar="a3"]').click();await tick(20);
   assert.deepEqual(state.calls.atendimento_pedir_revisao[1],{p_id:'a3',p_motivo:null});
  }
+ // 3. Ao entrar, o menu Solicitação de boleto aparece mesmo se um passo anterior da tela falhar.
+ {
+  const state={pedidos:[],calls:{}};
+  const {doc,run,w}=load(state);w.console.error=()=>{};
+  run(`updateQuotaNotice=()=>{throw new Error('falha simulada')};`);
+  assert.throws(()=>login(run,{role:'partner',active:true,services,modulos,tenant}),/falha simulada/);await tick(20);
+  assert.equal(doc.querySelector('aside nav button[data-page="boletos"]').hidden,false,'menu Solicitação de boleto visível já ao entrar');
+  assert.equal(doc.querySelector('aside nav button[data-page="atendimento"]').hidden,true);
+  assert.ok(state.calls.pedidos_revisao_pendentes,'o aviso de revisão é verificado mesmo assim');
+ }
  console.log('atendimento revisao frontend ok');
 })().catch(e=>{console.error(e);process.exit(1);});

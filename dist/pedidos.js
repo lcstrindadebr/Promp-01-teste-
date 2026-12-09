@@ -731,6 +731,7 @@
  const baseNavigate=navigate;
  navigate=function(target,...rest){
   const result=baseNavigate(target,...rest);
+  syncNav();
   const on=target==='atendimento',boletos=target==='boletos';
   page.classList.toggle('hide',!on);navButton.classList.toggle('active',on);
   boletoPage.classList.toggle('hide',!boletos);boletoNav.classList.toggle('active',boletos);
@@ -740,15 +741,19 @@
   return result;
  };
  const baseAccess=applyAccessUi;
+ // Mostra Atendimento e Solicitação de boleto conforme o acesso. Roda mesmo se um passo anterior da cadeia
+ // falhar ao entrar (antes o menu só aparecia depois de clicar em outro módulo).
+ function syncNav(){navButton.hidden=!isAdmin();boletoNav.hidden=!can('boleto.solicitar');}
  applyAccessUi=function(...args){
-  const result=baseAccess(...args);
-  navButton.hidden=!isAdmin();
-  boletoNav.hidden=!can('boleto.solicitar');
+  let result,failure=null;
+  try{result=baseAccess(...args);}catch(error){failure=error;console.error('applyAccessUi',error);}
+  syncNav();
   if(boletoNav.hidden&&currentPage==='boletos')navigate('dashboard');
   if(!isAdmin()&&currentPage==='atendimento')navigate('dashboard');
   if(authenticated&&!loaded)loadPedidos(true);
   if(authenticated&&revEpoch!==authEpoch)checkRevisoes();
   if(isAdmin()&&!filaLoaded)loadFila();
+  if(failure)throw failure;
   return result;
  };
  setInterval(()=>{
