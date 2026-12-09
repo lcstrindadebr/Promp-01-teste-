@@ -1,4 +1,6 @@
 begin;
+-- O Amigoz só fica pronto com tabelas cadastradas.
+insert into public.banco_tabelas(banco,uf,convenio,produto,nome,taxa,coeficiente) select 'amigoz',uf,codigo,'cartao_beneficio_saque','Fixture',3,0.04 from public.crm_catalogo_importacao where codigo='amigoz_23' limit 1;
 do $$ declare r jsonb; r2 jsonb; begin
  r=apoiarcred_private.amigoz_price(243.25,3,96,1000,'{"encargos_modo":"sem_encargos"}',5);
  if (r->>'limite')::numeric<>7633.48 or (r->>'troco')::numeric<>6633.48 or (r->>'comissao')::numeric<>381.67 then raise exception 'Price example or commission failed';end if;

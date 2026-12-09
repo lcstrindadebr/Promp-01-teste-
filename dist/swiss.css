@@ -360,7 +360,10 @@ aside nav button[data-page="atendimento"][hidden]{display:none}
 .bank-table-edit th{text-align:left;font-size:.8rem;color:var(--c-text-3);font-weight:600;padding:8px 6px;border-bottom:1px solid var(--c-line)}
 .bank-table-edit td{padding:6px;border-bottom:1px solid var(--c-line);vertical-align:middle}
 .bank-table-edit input:not([type=checkbox]),.bank-table-edit select{width:100%;min-width:90px}
-.bank-table-edit input[data-f="nome"]{min-width:200px}
+.bank-table-edit input[data-f="nome"]{min-width:170px}
+.bank-table-edit select[data-f="produto"]{min-width:265px}
+.bank-table-edit th:nth-child(3),.bank-table-edit th:nth-child(4){width:130px}
+.bank-table-edit input[data-f="taxa"],.bank-table-edit input[data-f="coeficiente"]{min-width:96px}
 .bank-table-empty{padding:24px;text-align:center;color:var(--c-text-3)}
 .bank-table-note{color:var(--c-text-3);font-size:.875rem;margin:8px 0 0}
 .row-action .row-actions{min-width:0}

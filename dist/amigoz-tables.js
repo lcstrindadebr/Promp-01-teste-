@@ -1,16 +1,16 @@
-// Configurações › Tabelas: tabelas de cada banco por convênio.
-// - Amigoz: tabelas por convênio dentro da configuração versionada (amigoz_save_tables);
-// - Bancos por coeficiente (AKI Capital e os próximos): admin_simulador_tabelas_salvar, com convênio
-//   "Todos os convênios" para as tabelas gerais.
-// Adicionar, editar, excluir, copiar para outro convênio e importar planilha (XLSX ou CSV). Sem comissão.
+// Configurações › Tabelas: o mesmo formato para qualquer banco e convênio.
+// Cada tabela tem banco, estado e convênio, produto, nome, taxa de juros mensal e coeficiente
+// (valor bruto = parcela ÷ coeficiente). Salva com admin_banco_tabelas_salvar, que substitui as tabelas
+// do banco no convênio. Planilha: baixar o modelo e importar; linhas de outros convênios também entram.
 // Só a equipe ApoiarCred altera; as demais contas veem as tabelas sem editar.
 const bankTablesPanel = $('#settings-tables');
 bankTablesPanel.innerHTML = `
  <section class="card">
-  <h2>Tabelas</h2><p>Tabelas de cada banco por convênio. Adicione, edite, exclua ou importe uma planilha.</p>
+  <h2>Tabelas</h2><p>Tabelas de cada banco por estado e convênio: produto, nome, taxa mensal e coeficiente.</p>
   <fieldset id="bankTableControls" disabled>
    <div class="bank-table-toolbar">
     <label>Banco<select id="bankTableBank"></select></label>
+    <label>Estado<select id="bankTableUf"></select></label>
     <label>Convênio<select id="bankTableAgreement"></select></label>
    </div>
    <p id="bankTableScope" class="bank-table-note"></p>
@@ -21,7 +21,6 @@ bankTablesPanel.innerHTML = `
     <button id="bankTableTemplate" type="button">Baixar modelo</button>
    </div>
    <div class="scroll"><table class="bank-table-edit"><thead id="bankTableHead"></thead><tbody id="bankTableRows"></tbody></table></div>
-   <details id="bankTableEligibility" class="bank-table-eligibility" hidden><summary>Elegibilidade do convênio (Amigoz)</summary><div></div></details>
    <div class="bank-table-toolbar" data-admin-only hidden>
     <label>Copiar estas tabelas para<select id="bankTableDestination"></select></label>
     <button id="bankTableCopyAll" type="button">Copiar</button>
@@ -34,19 +33,12 @@ bankTablesPanel.innerHTML = `
   <p id="bankTableStatus" role="status"></p>
  </section>`;
 
-const bankTableProducts = {emprestimo:'Empréstimo',cartao:'Cartão',beneficio:'Cartão benefício',consignado:'Cartão consignado'};
-const bankTableCoefProducts = {cartao_credito:'Cartão Crédito',cartao_beneficio:'Cartão Benefício'};
-// Colunas de cada tipo de banco: campo, título, tipo e limites (os mesmos que o banco valida).
-const bankTableColumns = {
- amigoz:[['nome','Tabela','text'],['taxa','Taxa mensal (%)','num',0.01,100],['cet','CET mensal (%)','num',0,100],
-  ['multiplicador','Multiplicador','num',0.01,1000],['iof_referencia','IOF de referência (R$)','num',0,140000],
-  ['parcela_quitacao','Parcela de quitação (R$)','num',0,10000],['parcela_saque','Parcela de saque (R$)','num',0,10000]],
- coeficiente:[['codigo','Código','text'],['nome','Tabela','text'],['produto','Produto','produto'],['coeficiente','Coeficiente','num',0,1],['ativa','Ativa','bool']]
-};
+// Colunas: campo, título, tipo e limites (os mesmos que o banco valida).
+const bankTableColumns = [['produto','Produto','produto'],['nome','Nome da tabela','text'],['taxa','Taxa mensal (%)','num',0,100],['coeficiente','Coeficiente','num',0,1]];
 // Cabeçalhos aceitos na planilha (sem acento, minúsculos).
-const bankTableAliases = {nome:['nome','tabela','nome_da_tabela'],taxa:['taxa','taxa_mensal','taxa_mensal_%','taxa_%'],cet:['cet','cet_mensal'],
- multiplicador:['multiplicador','mult'],iof_referencia:['iof_referencia','iof','iof_de_referencia'],parcela_quitacao:['parcela_quitacao','parcela_de_quitacao'],
- parcela_saque:['parcela_saque','parcela_de_saque'],codigo:['codigo','cod','codigo_da_tabela'],produto:['produto'],coeficiente:['coeficiente','coef','fator'],ativa:['ativa','ativo']};
+const bankTableAliases = {banco:['banco'],uf:['estado','uf'],convenio:['convenio','codigo_convenio'],produto:['produto'],
+ nome:['nome','tabela','nome_da_tabela'],taxa:['taxa','taxa_mensal','taxa_de_juros_mensal','taxa_de_juros','juros','taxa_mensal_%','taxa_%'],
+ coeficiente:['coeficiente','coef','fator','multiplicador']};
 let bankTableState = null, bankTableBusy = false;
 const bankTableAdmin = () => Boolean(authenticated && currentAccess?.active && currentAccess.role==='admin');
 function bankTableStatus(text) { $('#bankTableStatus').textContent=text; }
@@ -56,63 +48,69 @@ const bankTableNumber = value => {
  if(s.includes(','))s=s.replace(/\.(?=\d{3}(\D|$))/g,'').replace(',','.');
  const n=Number(s);return Number.isFinite(n)?n:NaN;
 };
-const bankTableKind = () => bankTableState?.banks.find(b=>b.id===$('#bankTableBank').value)?.tipo || 'amigoz';
-const bankTableCatalogLabel = code => {const row=bankTableState?.catalog.find(r=>r.codigo===code);return row?row.nome+' · '+row.uf:code;};
+const bankTableNormalize = h => String(h??'').normalize('NFD').replace(/[̀-ͯ]/g,'').trim().toLowerCase().replace(/[\s.-]+/g,'_');
+const bankTableCatalogRow = code => bankTableState?.catalog.find(r=>r.codigo===code);
+const bankTableAgreementName = code => {const row=bankTableCatalogRow(code);return row?row.nome+' · '+row.uf:code;};
+const bankTableBankName = code => bankTableState?.banks.find(b=>b.codigo===code)?.label || code;
+// Produto escrito na planilha: o código, o nome da tela ou uma palavra-chave.
+function bankTableProduct(value) {
+ const v=bankTableNormalize(value);if(!v)return '';
+ if(simProducts[v])return v;
+ const byLabel=Object.entries(simProducts).find(([,label])=>bankTableNormalize(label)===v);if(byLabel)return byLabel[0];
+ if(/benef/.test(v))return 'cartao_beneficio_saque';
+ if(/cartao|consignado_com_saque|saque/.test(v))return 'cartao_consignado_saque';
+ if(/compra/.test(v))return 'compra_divida';
+ if(/refin/.test(v))return 'refinanciamento';
+ if(/portab/.test(v))return 'portabilidade';
+ if(/emprest|novo/.test(v))return 'emprestimo_novo';
+ return '';
+}
 
 // Tabelas salvas do banco e convênio escolhidos.
 function bankTableSaved(bank,agreement) {
- const s=bankTableState;
- if(bank==='amigoz')return structuredClone(s.amigoz.config.eligibilidade.find(rule=>rule.convenio===agreement)?.tabelas||[]);
- return structuredClone((s.simuladores.find(x=>x.codigo===bank)?.tabelas||[]).filter(t=>(t.convenio||'')===agreement))
-  .map(({convenio,...t})=>t);
+ return structuredClone((bankTableState.tables[bank]||[]).filter(t=>t.convenio===agreement))
+  .map(({produto,nome,taxa,coeficiente})=>({produto,nome,taxa:Number(taxa),coeficiente:Number(coeficiente)}));
 }
-function bankTableAgreements(bank) {
- const s=bankTableState,catalog=s.catalog.map(r=>r.codigo);
- if(bank==='amigoz'){
-  const own=s.amigoz.config.eligibilidade.map(rule=>rule.convenio);
-  return {own,others:catalog.filter(c=>!own.includes(c))};
- }
- const sim=s.simuladores.find(x=>x.codigo===bank);
- const own=['',...new Set([...sim.tabelas.map(t=>t.convenio||'').filter(Boolean),...sim.convenios])];
- return {own,others:catalog.filter(c=>!own.includes(c))};
-}
-function bankTableAgreementName(bank,code) {
- if(code==='')return 'Todos os convênios (tabelas gerais)';
- const s=bankTableState;
- if(bank==='amigoz'){const rule=s.amigoz.config.eligibilidade.find(r=>r.convenio===code);if(rule?.nome)return rule.nome;}
- return bankTableCatalogLabel(code);
+function bankTableFillUfs(preferred) {
+ const ufs=[...new Set(bankTableState.catalog.map(r=>r.uf))].sort((a,b)=>a==='BR'?-1:b==='BR'?1:a.localeCompare(b));
+ const select=$('#bankTableUf');
+ select.replaceChildren(...ufs.map(uf=>new Option(uf==='BR'?'BR · Federal':uf,uf)));
+ select.value=ufs.includes(preferred)?preferred:ufs[0]||'';
 }
 function bankTableFillAgreements(preferred) {
- const bank=$('#bankTableBank').value,{own,others}=bankTableAgreements(bank),select=$('#bankTableAgreement');
- const group=(label,codes)=>{const g=document.createElement('optgroup');g.label=label;g.append(...codes.map(c=>new Option(bankTableAgreementName(bank,c),c)));return g;};
- select.replaceChildren(group('Com tabelas ou liberados',own),...(bankTableAdmin()&&others.length?[group('Outros convênios do catálogo',others)]:[]));
- select.value=[...select.options].some(o=>o.value===preferred)?preferred:own[0]??'';
+ const s=bankTableState,bank=$('#bankTableBank').value,uf=$('#bankTableUf').value,select=$('#bankTableAgreement');
+ const withTables=new Set((s.tables[bank]||[]).map(t=>t.convenio));
+ const rows=s.catalog.filter(r=>r.uf===uf);
+ const group=(label,items)=>{const g=document.createElement('optgroup');g.label=label;g.append(...items.map(r=>new Option(r.nome+(withTables.has(r.codigo)?' ('+(s.tables[bank]||[]).filter(t=>t.convenio===r.codigo).length+')':''),r.codigo)));return g;};
+ const own=rows.filter(r=>withTables.has(r.codigo)),others=rows.filter(r=>!withTables.has(r.codigo));
+ select.replaceChildren(...[own.length&&group('Com tabelas',own),others.length&&group('Sem tabelas',others)].filter(Boolean));
+ select.value=rows.some(r=>r.codigo===preferred)?preferred:(own[0]||others[0])?.codigo||'';
  const destination=$('#bankTableDestination');
- destination.replaceChildren(...[...own,...others].filter(c=>c!==select.value).map(c=>new Option(bankTableAgreementName(bank,c),c)));
+ destination.replaceChildren(...s.catalog.filter(r=>r.codigo!==select.value).map(r=>new Option(r.nome+' · '+r.uf,r.codigo)));
 }
 function bankTableOpen(bank,agreement) {
  const s=bankTableState;
- s.bank=bank;s.agreement=agreement;s.rows=bankTableSaved(bank,agreement);s.dirty=false;
- $('#bankTableBank').value=bank;bankTableFillAgreements(agreement);s.agreement=$('#bankTableAgreement').value;
- if(s.agreement!==agreement)s.rows=bankTableSaved(bank,s.agreement);
+ $('#bankTableBank').value=bank;
+ bankTableFillUfs(bankTableCatalogRow(agreement)?.uf||$('#bankTableUf').value);
+ bankTableFillAgreements(agreement);
+ s.bank=bank;s.agreement=$('#bankTableAgreement').value;s.rows=s.agreement?bankTableSaved(bank,s.agreement):[];s.dirty=false;
  bankTableRender();
 }
 function bankTableRender() {
- const s=bankTableState,kind=bankTableKind(),admin=bankTableAdmin(),columns=bankTableColumns[kind];
+ const s=bankTableState,admin=bankTableAdmin();
  for(const el of bankTablesPanel.querySelectorAll('[data-admin-only]'))el.hidden=!admin;
- $('#bankTableHead').innerHTML='<tr>'+columns.map(c=>`<th>${escapeHTML(c[1])}</th>`).join('')+(admin?'<th><span class="sr-only">Excluir</span></th>':'')+'</tr>';
+ $('#bankTableHead').innerHTML='<tr>'+bankTableColumns.map(c=>`<th>${escapeHTML(c[1])}</th>`).join('')+(admin?'<th><span class="sr-only">Excluir</span></th>':'')+'</tr>';
  const body=$('#bankTableRows');body.replaceChildren();
  s.rows.forEach((row,index)=>{
   const tr=document.createElement('tr');tr.dataset.index=index;
-  for(const [field,title,type,min,max] of columns){
+  for(const [field,title,type,min,max] of bankTableColumns){
    const td=document.createElement('td');let input;
    if(type==='produto'){
     input=document.createElement('select');
-    input.append(...Object.entries(bankTableCoefProducts).map(([v,l])=>new Option(l,v)));input.value=row.produto||'cartao_credito';
-   }else if(type==='bool'){input=document.createElement('input');input.type='checkbox';input.checked=row[field]!==false;}
-   else{
-    input=document.createElement('input');input.value=row[field]==null?'':type==='num'?String(row[field]).replace('.',','):row[field];
-    if(type==='num'){input.inputMode='decimal';input.dataset.min=min;input.dataset.max=max;}else input.maxLength=field==='codigo'?40:kind==='amigoz'?100:120;
+    input.append(new Option('Escolha o produto',''),...Object.entries(simProducts).map(([v,l])=>new Option(l,v)));input.value=row.produto||'';
+   }else{
+    input=document.createElement('input');input.value=row[field]==null||Number.isNaN(row[field])?'':type==='num'?String(row[field]).replace('.',','):row[field];
+    if(type==='num'){input.inputMode='decimal';input.dataset.min=min;input.dataset.max=max;input.placeholder=field==='taxa'?'1,85':'0,043297';}else input.maxLength=120;
    }
    input.dataset.f=field;input.disabled=!admin;input.setAttribute('aria-label',title+' da tabela '+(index+1));
    td.append(input);tr.append(td);
@@ -120,64 +118,26 @@ function bankTableRender() {
   if(admin){const td=document.createElement('td'),b=document.createElement('button');b.type='button';b.className='danger';b.textContent='Excluir';b.dataset.remove=index;td.append(b);tr.append(td);}
   body.append(tr);
  });
- if(!s.rows.length)body.innerHTML=`<tr><td class="bank-table-empty" colspan="${columns.length+1}">Nenhuma tabela neste convênio.${admin?' Adicione uma tabela ou importe uma planilha.':''}</td></tr>`;
- const general=kind==='coeficiente'&&s.agreement==='';
- const ownCount=kind==='coeficiente'?(s.simuladores.find(x=>x.codigo===s.bank)?.tabelas||[]).filter(t=>t.convenio===s.agreement).length:0;
- $('#bankTableScope').textContent=kind==='amigoz'?'Tabelas do Amigoz usadas na simulação deste convênio (96 parcelas).'
-  :general?'Valem para todos os convênios liberados deste banco que não têm tabelas próprias.'
-  :ownCount||s.rows.length?'Este convênio usa só as tabelas abaixo.':'Sem tabelas próprias: este convênio usa as tabelas gerais do banco.';
- bankTableRenderEligibility();
-}
-function bankTableRenderEligibility() {
- const s=bankTableState,box=$('#bankTableEligibility'),admin=bankTableAdmin();
- const rule=s.bank==='amigoz'&&s.amigoz.config.eligibilidade.find(r=>r.convenio===s.agreement);
- box.hidden=!rule;const content=box.querySelector('div');content.replaceChildren();if(!rule)return;
- const products=document.createElement('fieldset'),legend=document.createElement('legend');legend.textContent='Produtos elegíveis';products.append(legend);
- for(const [key,title] of Object.entries(bankTableProducts)){
-  const label=document.createElement('label'),input=document.createElement('input');
-  input.type='checkbox';input.checked=rule.produtos.includes(key);input.disabled=!admin;
-  input.onchange=()=>{rule.produtos=input.checked?[...rule.produtos,key]:rule.produtos.filter(p=>p!==key);s.amigozDirty=true;};
-  label.append(input,' '+title);products.append(label);
- }
- const institutionLabel=document.createElement('label'),institutions=document.createElement('input');
- institutionLabel.textContent='Instituições elegíveis, separadas por vírgula';
- institutions.value=rule.instituicoes.join(', ');institutions.readOnly=!admin;
- institutions.oninput=()=>{rule.instituicoes=institutions.value.split(',').map(v=>v.trim().toLowerCase()).filter(Boolean);s.amigozDirty=true;};
- institutionLabel.append(institutions);
- const reference=document.createElement('label'),check=document.createElement('input');
- check.type='checkbox';check.checked=s.amigoz.config.default_convenio===rule.convenio;check.disabled=!admin||check.checked;
- check.onchange=()=>{if(check.checked){s.amigoz.config.default_convenio=rule.convenio;s.amigozDirty=true;check.disabled=true;}};
- reference.append(check,' Convênio de referência (usado quando o cliente não tem convênio informado)');
- content.append(products,institutionLabel,reference);
+ if(!s.rows.length)body.innerHTML=`<tr><td class="bank-table-empty" colspan="${bankTableColumns.length+1}">${s.agreement?'Nenhuma tabela neste convênio.'+(admin?' Adicione uma tabela ou importe uma planilha.':''):'Escolha o estado e o convênio.'}</td></tr>`;
+ $('#bankTableScope').textContent=s.agreement?`${bankTableBankName(s.bank)} · ${bankTableAgreementName(s.agreement)}. Valor bruto = parcela ÷ coeficiente.`:'';
 }
 // Lê os campos da tela para a lista em memória.
 function bankTableCollect() {
- const s=bankTableState;
+ const s=bankTableState;if(!s)return;
  for(const tr of $('#bankTableRows').querySelectorAll('tr[data-index]')){
   const row=s.rows[Number(tr.dataset.index)];
-  for(const input of tr.querySelectorAll('[data-f]')){
-   const f=input.dataset.f;
-   row[f]=input.type==='checkbox'?input.checked:input.tagName==='SELECT'?input.value:input.dataset.min!=null?bankTableNumber(input.value):input.value.trim();
-  }
+  for(const input of tr.querySelectorAll('[data-f]'))row[input.dataset.f]=input.dataset.min!=null?bankTableNumber(input.value):input.value.trim();
  }
 }
-function bankTableValidate(kind,rows) {
- const columns=bankTableColumns[kind];
+function bankTableValidate(rows) {
  for(const [i,row] of rows.entries()){
-  for(const [field,title,type,min,max] of columns){
-   const v=row[field];
-   if(type==='text'&&!String(v||'').trim())return `Tabela ${i+1}: informe ${title.toLowerCase()}.`;
-   if(type==='num'){
-    const hi=field==='iof_referencia'?Number(row.multiplicador)*140:max;
-    const ok=typeof v==='number'&&Number.isFinite(v)&&(field==='coeficiente'?v>0&&v<1:v>=min&&v<=hi);
-    if(!ok)return `Tabela ${i+1}: ${title} inválido${field==='coeficiente'?' (use um valor entre 0 e 1, ex.: 0,043297241)':''}.`;
-   }
-  }
+  if(!simProducts[row.produto])return `Tabela ${i+1}: escolha o produto.`;
+  if(!String(row.nome||'').trim())return `Tabela ${i+1}: informe o nome da tabela.`;
+  if(!(typeof row.taxa==='number'&&row.taxa>0&&row.taxa<=100))return `Tabela ${i+1}: taxa de juros mensal inválida (ex.: 1,85).`;
+  if(!(typeof row.coeficiente==='number'&&row.coeficiente>0&&row.coeficiente<1))return `Tabela ${i+1}: coeficiente inválido (use um valor entre 0 e 1, ex.: 0,043297241).`;
  }
- const key=kind==='amigoz'?'nome':'codigo';
- if(new Set(rows.map(r=>String(r[key]).trim().toLowerCase())).size!==rows.length)return kind==='amigoz'?'Há tabelas com o mesmo nome.':'Há códigos de tabela repetidos.';
- if(kind==='amigoz'&&rows.length>30)return 'O convênio pode ter até 30 tabelas do Amigoz.';
- if(kind!=='amigoz'&&rows.length>200)return 'O convênio pode ter até 200 tabelas.';
+ if(new Set(rows.map(r=>r.produto+'|'+String(r.nome).trim().toLowerCase())).size!==rows.length)return 'Há tabelas com o mesmo nome no mesmo produto.';
+ if(rows.length>300)return 'O convênio pode ter até 300 tabelas por banco.';
  return '';
 }
 
@@ -186,44 +146,44 @@ async function loadAmigozTables(preferred,force=false) {
  const epoch=authEpoch;
  bankTableBusy=true;$('#bankTableControls').disabled=true;bankTableStatus('Carregando tabelas…');
  try{
-  const [[version],catalog,simuladores]=await Promise.all([
-   sbRequest('/rest/v1/amigoz_model_versions?select=id,config&order=id.desc&limit=1'),
-   typeof crmGetImportCatalog==='function'?crmGetImportCatalog():sbRequest('/rest/v1/crm_catalogo_importacao?select=uf,codigo,nome&order=uf.asc,nome.asc'),
+  const [catalog,simuladores]=await Promise.all([
+   // Catálogo completo: tabela de qualquer convênio, mesmo sem consulta liberada.
+   sbRequest('/rest/v1/crm_catalogo_importacao?select=uf,codigo,nome&order=uf.asc,nome.asc'),
    typeof loadSimuladores==='function'?loadSimuladores(true):null
   ]);
   if(epoch!==authEpoch||!authenticated)return;
-  if(!version)throw Error('Nenhuma configuração Amigoz cadastrada.');
-  const config=version.config;
-  for(const rule of config.eligibilidade){
-   rule.tabelas ??=config.tabelas.filter(t=>rule.taxas.includes(Number(t.taxa))).map(t=>({...t,id:'legacy-'+Number(t.taxa),
-    nome:'Tabela '+Number(t.taxa).toLocaleString('pt-BR',{minimumFractionDigits:2})+'%'}));
-  }
-  const coef=(simuladores||[]).filter(x=>x.tipo==='coeficiente');
-  bankTableState={epoch,catalog,amigoz:{version:version.id,config},simuladores:coef,amigozDirty:false,rows:[],dirty:false,
-   banks:[{id:'amigoz',nome:'Amigoz',tipo:'amigoz'},...coef.map(x=>({id:x.codigo,nome:x.banco+(x.nome!==x.banco?' · '+x.nome:''),tipo:'coeficiente'}))]};
-  $('#bankTableBank').replaceChildren(...bankTableState.banks.map(b=>new Option(b.nome,b.id)));
+  const banks=(simuladores||[]).map(x=>({codigo:x.codigo,label:x.banco+(x.nome!==x.banco?' · '+x.nome.replace(x.banco+' · ',''):'')}));
+  if(!banks.length)throw Error('Nenhum banco disponível.');
+  const lists=await Promise.all(banks.map(b=>sbRequest('/rest/v1/rpc/banco_tabelas_listar',{method:'POST',body:JSON.stringify({p_banco:b.codigo})})));
+  if(epoch!==authEpoch||!authenticated)return;
+  bankTableState={epoch,catalog:[...catalog].sort((a,b)=>a.uf.localeCompare(b.uf)||a.nome.localeCompare(b.nome,'pt-BR')),banks,
+   tables:Object.fromEntries(banks.map((b,i)=>[b.codigo,lists[i]||[]])),rows:[],dirty:false};
+  $('#bankTableBank').replaceChildren(...banks.map(b=>new Option(b.label,b.codigo)));
   const [bank,agreement]=(preferred||'').split('|');
-  const startBank=bankTableState.banks.some(b=>b.id===bank)?bank:'amigoz';
-  bankTableOpen(startBank,agreement??(startBank==='amigoz'?config.default_convenio:''));
+  const startBank=banks.some(b=>b.codigo===bank)?bank:banks[0].codigo;
+  bankTableOpen(startBank,agreement||bankTableState.tables[startBank][0]?.convenio||'');
   bankTableStatus('');
  }catch(error){if(epoch===authEpoch)bankTableStatus(error.message);}
  finally{bankTableBusy=false;if(epoch===authEpoch)$('#bankTableControls').disabled=!bankTableState;}
 }
 async function bankTableLeave() {
  bankTableCollect();
- if(!bankTableState.dirty&&!bankTableState.amigozDirty)return true;
+ if(!bankTableState.dirty)return true;
  return askConfirm('As alterações ainda não salvas serão perdidas.',{title:'Descartar alterações?',confirmLabel:'Descartar',danger:true});
 }
 $('#bankTableBank').onchange=async()=>{
  const s=bankTableState;
  if(!(await bankTableLeave())){$('#bankTableBank').value=s.bank;return;}
- if(s.amigozDirty)return loadAmigozTables($('#bankTableBank').value+'|',true);
- bankTableOpen($('#bankTableBank').value,$('#bankTableBank').value==='amigoz'?s.amigoz.config.default_convenio:'');
+ bankTableOpen($('#bankTableBank').value,s.agreement);
+};
+$('#bankTableUf').onchange=async()=>{
+ const s=bankTableState;
+ if(!(await bankTableLeave())){$('#bankTableUf').value=bankTableCatalogRow(s.agreement)?.uf||$('#bankTableUf').value;return;}
+ bankTableFillAgreements('');s.agreement=$('#bankTableAgreement').value;s.rows=s.agreement?bankTableSaved(s.bank,s.agreement):[];s.dirty=false;bankTableRender();
 };
 $('#bankTableAgreement').onchange=async()=>{
  const s=bankTableState,next=$('#bankTableAgreement').value;
  if(!(await bankTableLeave())){$('#bankTableAgreement').value=s.agreement;return;}
- if(s.amigozDirty)return loadAmigozTables(s.bank+'|'+next,true);
  bankTableOpen(s.bank,next);
 };
 $('#bankTableRows').addEventListener('input',()=>{if(bankTableState)bankTableState.dirty=true;});
@@ -234,112 +194,133 @@ $('#bankTableRows').addEventListener('click',e=>{
  bankTableStatus('Tabela removida. Clique em Salvar tabelas para confirmar.');
 });
 $('#bankTableAdd').onclick=()=>{
+ const s=bankTableState;if(!s)return;
+ if(!s.agreement)return bankTableStatus('Escolha o estado e o convênio.');
  bankTableCollect();
- const kind=bankTableKind(),s=bankTableState;
- s.rows.push(kind==='amigoz'?{id:crypto.randomUUID(),nome:'',taxa:null,cet:null,multiplicador:null,iof_referencia:null,parcela_quitacao:0,parcela_saque:0}
-  :{codigo:'',nome:'',produto:'cartao_credito',coeficiente:null,ativa:true});
+ s.rows.push({produto:s.rows.at(-1)?.produto||'',nome:'',taxa:null,coeficiente:null});
  s.dirty=true;bankTableRender();
  $('#bankTableRows').querySelector('tr:last-child [data-f]')?.focus();
 };
-// Planilha: primeira aba, cabeçalho na primeira linha; substitui a lista do convênio (depois é só salvar).
-const bankTableNormalize = h => String(h||'').normalize('NFD').replace(/[̀-ͯ]/g,'').trim().toLowerCase().replace(/[\s.-]+/g,'_');
-function bankTableFromSheet(kind,rows) {
+
+// Planilha: primeira aba, cabeçalho na primeira linha. Banco, estado e convênio vazios = os escolhidos na tela.
+function bankTableFromSheet(rows) {
+ const s=bankTableState;
  if(!rows.length)throw Error('A planilha está vazia.');
  const headers=Object.keys(rows[0]).map(h=>[h,bankTableNormalize(h)]);
+ const has=field=>headers.some(([,n])=>bankTableAliases[field].includes(n));
  const pick=(row,field)=>{const h=headers.find(([,n])=>bankTableAliases[field].includes(n));return h?row[h[0]]:undefined;};
- const fields=bankTableColumns[kind].map(c=>c[0]);
- const missing=fields.filter(f=>f!=='ativa'&&!headers.some(([,n])=>bankTableAliases[f].includes(n)));
+ const missing=['produto','nome','taxa','coeficiente'].filter(f=>!has(f));
  if(missing.length)throw Error('Colunas não encontradas na planilha: '+missing.join(', ')+'. Baixe o modelo para ver o formato.');
- return rows.filter(row=>Object.values(row).some(v=>String(v).trim())).map(row=>{
-  const out=kind==='amigoz'?{id:crypto.randomUUID()}:{};
-  for(const [field,,type] of bankTableColumns[kind]){
-   const v=pick(row,field);
-   if(type==='num')out[field]=bankTableNumber(v);
-   else if(type==='bool')out[field]=v===undefined||v===''?true:!/^(n|nao|false|0|inativa)$/i.test(bankTableNormalize(v));
-   else if(type==='produto')out[field]=/benef/i.test(String(v))?'cartao_beneficio':'cartao_credito';
-   else out[field]=String(v??'').trim();
+ const out=[];
+ for(const [i,row] of rows.entries()){
+  if(!Object.values(row).some(v=>String(v).trim()))continue;
+  const line=i+2,bankText=bankTableNormalize(pick(row,'banco')),ufText=String(pick(row,'uf')??'').trim().toUpperCase(),agreementText=bankTableNormalize(pick(row,'convenio'));
+  const bank=!bankText?s.bank:s.banks.find(b=>[b.codigo,b.label].some(v=>bankTableNormalize(v)===bankText)||bankTableNormalize(b.label).startsWith(bankText))?.codigo;
+  if(!bank)throw Error(`Linha ${line}: banco "${pick(row,'banco')}" não encontrado.`);
+  let agreement=s.agreement;
+  if(agreementText){
+   const uf=ufText||(bankTableCatalogRow(s.agreement)?.uf??'');
+   const found=s.catalog.filter(r=>bankTableNormalize(r.codigo)===agreementText||(bankTableNormalize(r.nome)===agreementText&&(!uf||r.uf===uf)));
+   if(found.length!==1)throw Error(`Linha ${line}: convênio "${pick(row,'convenio')}"${uf?' ('+uf+')':''} ${found.length?'aparece em mais de um estado; informe o estado':'não encontrado no catálogo'}.`);
+   agreement=found[0].codigo;
   }
-  return out;
- });
+  if(!agreement)throw Error(`Linha ${line}: informe o convênio.`);
+  const produto=bankTableProduct(pick(row,'produto'));
+  if(!produto)throw Error(`Linha ${line}: produto "${pick(row,'produto')}" não reconhecido. Use um destes: ${Object.values(simProducts).join(', ')}.`);
+  out.push({bank,agreement,produto,nome:String(pick(row,'nome')??'').trim(),taxa:bankTableNumber(pick(row,'taxa')),coeficiente:bankTableNumber(pick(row,'coeficiente'))});
+ }
+ if(!out.length)throw Error('A planilha não tem tabelas.');
+ return out;
 }
 $('#bankTableImport').onclick=()=>$('#bankTableFile').click();
 $('#bankTableFile').onchange=async()=>{
- const file=$('#bankTableFile').files[0];$('#bankTableFile').value='';if(!file||!bankTableState)return;
+ const file=$('#bankTableFile').files[0];$('#bankTableFile').value='';const s=bankTableState;if(!file||!s)return;
  try{
   if(typeof XLSX==='undefined')throw Error('Leitor de planilhas indisponível. Recarregue o painel.');
   const book=XLSX.read(await file.arrayBuffer(),{type:'array'});
-  const rows=XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]],{defval:'',raw:false});
-  const kind=bankTableKind(),tables=bankTableFromSheet(kind,rows);
+  const sheet=XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]],{defval:'',raw:false});
+  const imported=bankTableFromSheet(sheet);
+  const groups=new Map();
+  for(const t of imported){const key=t.bank+'|'+t.agreement;if(!groups.has(key))groups.set(key,[]);groups.get(key).push({produto:t.produto,nome:t.nome,taxa:t.taxa,coeficiente:t.coeficiente});}
   bankTableCollect();
-  if(bankTableState.rows.length&&!(await askConfirm(`As ${bankTableState.rows.length} tabelas deste convênio serão substituídas pelas ${tables.length} da planilha.`,{title:'Substituir tabelas?',confirmLabel:'Substituir'})))return;
-  bankTableState.rows=tables;bankTableState.dirty=true;bankTableRender();
-  const problem=bankTableValidate(kind,tables);
-  bankTableStatus(`${tables.length} tabela(s) lidas da planilha. `+(problem?'Corrija antes de salvar: '+problem:'Confira e clique em Salvar tabelas.'));
+  const current=s.bank+'|'+s.agreement;
+  if(groups.size===1&&groups.has(current)){
+   const tables=groups.get(current);
+   if(s.rows.length&&!(await askConfirm(`As ${s.rows.length} tabelas deste convênio serão substituídas pelas ${tables.length} da planilha.`,{title:'Substituir tabelas?',confirmLabel:'Substituir'})))return;
+   s.rows=tables;s.dirty=true;bankTableRender();
+   const problem=bankTableValidate(tables);
+   return bankTableStatus(`${tables.length} tabela(s) lidas da planilha. `+(problem?'Corrija antes de salvar: '+problem:'Confira e clique em Salvar tabelas.'));
+  }
+  // Planilha com outros convênios (ou bancos): confere tudo e salva cada convênio de uma vez.
+  for(const [key,tables] of groups){const problem=bankTableValidate(tables);if(problem){const [b,a]=key.split('|');throw Error(`${bankTableBankName(b)} · ${bankTableAgreementName(a)}: ${problem}`);}}
+  const names=[...groups.keys()].map(k=>{const [b,a]=k.split('|');return `${bankTableBankName(b)} · ${bankTableAgreementName(a)} (${groups.get(k).length})`;});
+  if(!(await askConfirm(`${imported.length} tabela(s) em ${groups.size} convênio(s): ${names.join('; ')}. As tabelas atuais desses convênios serão substituídas.`,{title:'Importar tabelas?',confirmLabel:'Importar'})))return;
+  if(s.dirty&&!(await bankTableLeave()))return;
+  const epoch=authEpoch;bankTableBusy=true;$('#bankTableControls').disabled=true;
+  let done=0;
+  try{
+   for(const [key,tables] of groups){
+    const [bank,agreement]=key.split('|');
+    bankTableStatus(`Salvando ${++done} de ${groups.size}…`);
+    await sbRequest('/rest/v1/rpc/admin_banco_tabelas_salvar',{method:'POST',body:JSON.stringify({p_banco:bank,p_convenio:agreement,p_tabelas:tables})});
+    if(epoch!==authEpoch)return;
+   }
+  }finally{bankTableBusy=false;if(epoch===authEpoch)$('#bankTableControls').disabled=false;}
+  const [first]=groups.keys();
+  await loadAmigozTables(first,true);
+  if(epoch===authEpoch)bankTableStatus(`${imported.length} tabela(s) importadas em ${groups.size} convênio(s).`);
  }catch(error){bankTableStatus(error.message);}
 };
 $('#bankTableTemplate').onclick=()=>{
+ const s=bankTableState;
  if(typeof XLSX==='undefined')return bankTableStatus('Leitor de planilhas indisponível. Recarregue o painel.');
- const kind=bankTableKind(),columns=bankTableColumns[kind];
- const example=kind==='amigoz'?['Tabela 3,25%','3,25','3,4','25','1200','0','0']:['30077','CC_CP_SIAPE_PQ_F11_CO_CCC','Cartão Crédito','0,043297241','sim'];
- const sheet=XLSX.utils.aoa_to_sheet([columns.map(c=>c[0]),example]);
- const book=XLSX.utils.book_new();XLSX.utils.book_append_sheet(book,sheet,'Tabelas');
- XLSX.writeFile(book,kind==='amigoz'?'modelo-tabelas-amigoz.xlsx':'modelo-tabelas-coeficiente.xlsx');
+ const row=bankTableCatalogRow(s?.agreement);
+ const bank=bankTableBankName(s?.bank||''),uf=row?.uf||'',agreement=row?.nome||'';
+ const sheet=XLSX.utils.aoa_to_sheet([['banco','estado','convenio','produto','nome_da_tabela','taxa_mensal','coeficiente'],
+  [bank,uf,agreement,simProducts.cartao_consignado_saque,'Tabela 1,85%','1,85','0,043297241'],
+  [bank,uf,agreement,simProducts.compra_divida,'Tabela 1,99%','1,99','0,025']]);
+ const help=XLSX.utils.aoa_to_sheet([['Como preencher'],
+  ['Banco, estado e convênio vazios usam os escolhidos na tela. Linhas de outros convênios também são importadas.'],
+  ['Produto: '+Object.values(simProducts).join(', ')+'.'],
+  ['Taxa mensal em %, com vírgula (ex.: 1,85). Coeficiente entre 0 e 1 (ex.: 0,043297241): valor bruto = parcela ÷ coeficiente.'],
+  ['Ao importar, as tabelas atuais do banco em cada convênio da planilha são substituídas.']]);
+ const book=XLSX.utils.book_new();XLSX.utils.book_append_sheet(book,sheet,'Tabelas');XLSX.utils.book_append_sheet(book,help,'Instruções');
+ XLSX.writeFile(book,'modelo-tabelas.xlsx');
 };
 $('#bankTableCopyAll').onclick=async()=>{
- const s=bankTableState,destination=$('#bankTableDestination').value;if(!s||!destination&&destination!=='')return;
+ const s=bankTableState,destination=$('#bankTableDestination').value;if(!s||!destination)return;
  bankTableCollect();
  if(!s.rows.length)return bankTableStatus('Não há tabelas para copiar.');
- if(!(await bankTableLeaveFor(destination)))return;
- const copied=structuredClone(s.rows).map(t=>s.bank==='amigoz'?{...t,id:crypto.randomUUID()}:t);
+ const existing=bankTableSaved(s.bank,destination).length;
+ if(existing&&!(await askConfirm(`${bankTableAgreementName(destination)} já tem ${existing} tabela(s). Elas serão substituídas quando você salvar.`,{title:'Substituir tabelas do destino?',confirmLabel:'Copiar'})))return;
+ const copied=structuredClone(s.rows);
  bankTableOpen(s.bank,destination);
  s.rows=copied;s.dirty=true;bankTableRender();
- bankTableStatus(`Tabelas copiadas para ${bankTableAgreementName(s.bank,destination)}. Clique em Salvar tabelas para confirmar.`);
+ bankTableStatus(`Tabelas copiadas para ${bankTableAgreementName(destination)}. Clique em Salvar tabelas para confirmar.`);
 };
-async function bankTableLeaveFor(destination) {
- const existing=bankTableSaved(bankTableState.bank,destination).length;
- if(!existing)return true;
- return askConfirm(`${bankTableAgreementName(bankTableState.bank,destination)} já tem ${existing} tabela(s). Elas serão substituídas quando você salvar.`,{title:'Substituir tabelas do destino?',confirmLabel:'Copiar'});
-}
 $('#bankTableReload').onclick=async()=>{
  const s=bankTableState;if(!s)return;
  bankTableCollect();
- if((s.dirty||s.amigozDirty)&&!(await askConfirm('As alterações ainda não salvas serão perdidas.',{title:'Descartar alterações?',confirmLabel:'Descartar',danger:true})))return;
+ if(s.dirty&&!(await askConfirm('As alterações ainda não salvas serão perdidas.',{title:'Descartar alterações?',confirmLabel:'Descartar',danger:true})))return;
  loadAmigozTables(s.bank+'|'+s.agreement,true);
 };
 $('#bankTableSave').onclick=async()=>{
  const s=bankTableState;
  if(!s||bankTableBusy||!authenticated||!bankTableAdmin())return;
  bankTableCollect();
- if(!s.dirty&&!s.amigozDirty)return bankTableStatus('Nenhuma alteração para salvar.');
- const kind=bankTableKind(),problem=bankTableValidate(kind,s.rows);
+ if(!s.agreement)return bankTableStatus('Escolha o estado e o convênio.');
+ if(!s.dirty)return bankTableStatus('Nenhuma alteração para salvar.');
+ const problem=bankTableValidate(s.rows);
  if(problem)return bankTableStatus(problem);
+ if(!s.rows.length&&bankTableSaved(s.bank,s.agreement).length&&!(await askConfirm('Sem tabelas, o banco deixa de simular neste convênio.',{title:'Excluir todas as tabelas?',confirmLabel:'Excluir',danger:true})))return;
  const epoch=authEpoch,bank=s.bank,agreement=s.agreement;
- let body;
- if(kind==='amigoz'){
-  const config=structuredClone(s.amigoz.config);
-  let rule=config.eligibilidade.find(r=>r.convenio===agreement);
-  if(!s.rows.length){
-   if(config.default_convenio===agreement)return bankTableStatus('O convênio de referência precisa de ao menos uma tabela.');
-   if(rule&&!(await askConfirm('Sem tabelas, o Amigoz deixa de simular neste convênio.',{title:'Excluir todas as tabelas?',confirmLabel:'Excluir',danger:true})))return;
-   config.eligibilidade=config.eligibilidade.filter(r=>r.convenio!==agreement);
-  }else{
-   if(!rule){
-    const base=config.eligibilidade.find(r=>r.convenio===config.default_convenio)||config.eligibilidade[0];
-    rule={...structuredClone(base),convenio:agreement,nome:s.catalog.find(r=>r.codigo===agreement)?.nome||agreement};
-    config.eligibilidade.push(rule);
-   }
-   rule.tabelas=s.rows.map(t=>({...t,nome:String(t.nome).trim()}));
-   rule.taxas=[...new Set(rule.tabelas.map(t=>t.taxa))];
-  }
-  body=['amigoz_save_tables',{p_version:s.amigoz.version,p_config:config,p_comissoes:[]}];
- }else{
-  body=['admin_simulador_tabelas_salvar',{p_simulador:bank,p_convenio:agreement,
-   p_tabelas:s.rows.map(t=>({codigo:String(t.codigo).trim(),nome:String(t.nome).trim(),produto:t.produto,coeficiente:t.coeficiente,ativa:t.ativa!==false}))}];
- }
  bankTableBusy=true;$('#bankTableControls').disabled=true;bankTableStatus('Salvando…');
  let saved=false;
- try{await sbRequest('/rest/v1/rpc/'+body[0],{method:'POST',body:JSON.stringify(body[1])});s.dirty=false;s.amigozDirty=false;saved=epoch===authEpoch;}
- catch(error){if(epoch===authEpoch)bankTableStatus(error.message);}
+ try{
+  await sbRequest('/rest/v1/rpc/admin_banco_tabelas_salvar',{method:'POST',body:JSON.stringify({p_banco:bank,p_convenio:agreement,
+   p_tabelas:s.rows.map(t=>({produto:t.produto,nome:String(t.nome).trim(),taxa:t.taxa,coeficiente:t.coeficiente}))})});
+  s.dirty=false;saved=epoch===authEpoch;
+ }catch(error){if(epoch===authEpoch)bankTableStatus(error.message);}
  finally{bankTableBusy=false;if(epoch===authEpoch)$('#bankTableControls').disabled=false;}
  if(saved){
   await loadAmigozTables(bank+'|'+agreement,true);
@@ -351,7 +332,6 @@ resetApiSettings=function(){
  bankTablesReset();
  bankTableState=null;
  $('#bankTableRows').replaceChildren();$('#bankTableHead').replaceChildren();
- $('#bankTableEligibility').hidden=true;
  $('#bankTableControls').disabled=true;
  bankTableStatus('');
 };

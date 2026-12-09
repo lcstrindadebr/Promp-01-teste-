@@ -18,7 +18,7 @@ const pedidos=[
  {id:'p3',modulo:'boleto',provedor:'digimais',nome:'Maria Aparecida Souza',cpf:cpf(0),origem_consulta:'j0',saldo_referencia:12450.37,status:'emitido',
   resultado:{linha_digitavel:'23793381286000000000300000000400184340001245037',valor:12450.37,vencimento:'2026-12-15',link:'https://exemplo.com/boleto.pdf'},created_at:iso(500),respondido_em:iso(420)},
  {id:'p4',modulo:'boleto',provedor:'digimais',nome:'Juliana Martins',cpf:cpf(8),origem_consulta:'j7',saldo_referencia:18750.37,status:'solicitado',resultado:{},created_at:iso(60)}];
-module.exports=(pathname)=>{
+module.exports=(pathname,params,request)=>{
  if(pathname.startsWith('/auth/v1/user'))return {id:'00000000-0000-0000-0000-000000000001',email:'operador@exemplo.com'};
  if(pathname.endsWith('/rpc/my_access'))return {role:'admin',active:true,name:'Operador',daily_limit:null,remaining:null,
   services:['digimais_saldo_parcela','tjba_margem','amigoz_margem'],tenant_id:'t1',tenant_name:'ApoiarCred',
@@ -36,7 +36,14 @@ module.exports=(pathname)=>{
   {codigo:'amigoz',nome:'Amigoz',banco:'Amigoz',tipo:'amigoz',ativo:true,consultas_digimais:true,convenios:['amigoz_13','amigoz_5'],tabelas:[]},
   {codigo:'aki_siape',nome:'AKI Capital · SIAPE',banco:'AKI Capital',tipo:'coeficiente',ativo:true,consultas_digimais:true,convenios:['amigoz_13'],
    tabelas:[['30077','CC_CP_SIAPE_PQ_F11_CO_CCC',0.043297241],['30078','CC_CP_SIAPE_PQ_F12_CO_CCC',0.042292776],['30079','CC_CP_SIAPE_PQ_F13_CO_CCC',0.041187994],['35445','CB_CP_SIAPE_PQ_F16_CO_CCC',0.038850608]]
-    .map(([codigo,nome,coeficiente])=>({codigo,nome,coeficiente,produto:nome.startsWith('CB')?'cartao_beneficio':'cartao_credito',ativa:true,convenio:''}))}];
+    .map(([codigo,nome,coeficiente],i)=>({id:'t'+codigo,nome,coeficiente,taxa:[2.1,2.2,2.3,2.6][i],produto:nome.startsWith('CB')?'cartao_beneficio_saque':'cartao_consignado_saque',convenio:'amigoz_13',uf:'BR'}))}];
+ // Tabelas uniformes de cada banco (Configurações › Tabelas).
+ if(pathname.endsWith('/rpc/banco_tabelas_listar')){
+  const banco=JSON.parse(request?.postData?.()||'{}').p_banco;
+  return banco==='amigoz'?[[3,0.0333],[3.25,0.0357],[3.5,0.0381],[3.98,0.0428]].map(([taxa,coeficiente],i)=>({id:'a'+i,banco,uf:'BR',convenio:'amigoz_13',produto:'cartao_beneficio_saque',nome:'Benefício '+String(taxa).replace('.',',')+'%',taxa,coeficiente}))
+   .concat([{id:'a9',banco,uf:'BR',convenio:'amigoz_13',produto:'cartao_consignado_saque',nome:'Consignado 3,5%',taxa:3.5,coeficiente:0.0381}])
+   :[{id:'k1',banco,uf:'BR',convenio:'amigoz_13',produto:'cartao_consignado_saque',nome:'CC_CP_SIAPE_PQ_F11_CO_CCC',taxa:2.1,coeficiente:0.043297241}];
+ }
  if(pathname.endsWith('/rpc/convenios_clientes'))return {[cpf(9)]:['amigoz_13'],[cpf(7)]:['amigoz_13']};
  if(pathname.endsWith('/rest/v1/crm_catalogo_importacao'))return [{uf:'BR',codigo:'amigoz_13',nome:'SIAPE'},{uf:'BA',codigo:'amigoz_5',nome:'Governo da Bahia'},{uf:'SP',codigo:'amigoz_33',nome:'Prefeitura de São Paulo'}];
  if(pathname.endsWith('/rest/v1/amigoz_model_versions'))return [{id:12,config:{prazo:96,default_convenio:'amigoz_13',tabelas:[],eligibilidade:[

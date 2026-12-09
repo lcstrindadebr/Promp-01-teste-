@@ -13,8 +13,8 @@ const tick=async(n=6)=>{for(let i=0;i<n;i++)await new Promise(setImmediate);};
  const config=[
   {codigo:'amigoz',nome:'Amigoz',banco:'Amigoz',tipo:'amigoz',ativo:true,consultas_digimais:true,convenios:['amigoz_13','amigoz_33'],tabelas:[]},
   {codigo:'aki_siape',nome:'AKI Capital · SIAPE',banco:'AKI Capital',tipo:'coeficiente',ativo:true,consultas_digimais:true,convenios:['amigoz_13'],
-   tabelas:[{codigo:'30077',nome:'CC_CP_SIAPE_PQ_F11_CO_CCC',produto:'cartao_credito',coeficiente:0.043297241,ativa:true},
-    {codigo:'35445',nome:'CB_CP_SIAPE_PQ_F16_CO_CCC',produto:'cartao_beneficio',coeficiente:0.038850608,ativa:true}]}];
+   tabelas:[{id:'t1',nome:'CC_CP_SIAPE_PQ_F11_CO_CCC',produto:'cartao_consignado_saque',taxa:2.1,coeficiente:0.043297241,convenio:'amigoz_13',uf:'BR'},
+    {id:'t2',nome:'CB_CP_SIAPE_PQ_F16_CO_CCC',produto:'cartao_beneficio_saque',taxa:2.6,coeficiente:0.038850608,convenio:'amigoz_13',uf:'BR'}]}];
  const calls=[];let missing=false;
  t.handler(async(url,options)=>{
   const u=String(url),b=options?.body?JSON.parse(options.body):{};
@@ -52,28 +52,29 @@ const tick=async(n=6)=>{for(let i=0;i<n;i++)await new Promise(setImmediate);};
 
  // AKI window from a Digi+ consultation: prefilled and calculated on open.
  run("records=[window.__digi];render();");
- await run("openCoefSimulator({simulador:'aki_siape',jobId:'d1',cpf:'00000000191',nome:'Cliente Digi',parcela:300,saldo:5000})");await tick();
+ await run("openCoefSimulator({simulador:'aki_siape',jobId:'d1',convenio:'amigoz_13',cpf:'00000000191',nome:'Cliente Digi',parcela:300,saldo:5000})");await tick();
  assert.equal(t.get('#coefPanel').hidden,false);assert.equal(t.get('#appShell').inert,true);
  assert.equal(t.get('#coefParcela').value,'300,00');assert.equal(t.get('#coefSaldo').value,'5.000,00');
  let calc=calls.filter(c=>c[0]==='calc').at(-1)[1];
- assert.deepEqual(calc,{p_simulador:'aki_siape',p_produto:'cartao_beneficio',p_parcela:300,p_margem:0,p_saldo:5000,p_job_id:'d1',p_convenio:''});
- assert.match(t.get('#coefCards').textContent,/Tabela 35445/);assert.match(t.get('#coefCards').textContent,/R\$\s*2\.721,89/);
+ assert.deepEqual(calc,{p_simulador:'aki_siape',p_produto:'cartao_consignado_saque',p_parcela:300,p_margem:0,p_saldo:5000,p_job_id:'d1',p_convenio:'amigoz_13'});
+ assert.match(t.get('#coefCards').textContent,/CC_CP_SIAPE_PQ_F11_CO_CCC/);assert.match(t.get('#coefCards').textContent,/2,1% a\.m\./);assert.match(t.get('#coefCards').textContent,/R\$\s*1\.928,85/);
+ assert.deepEqual([...t.get('#coefProduto').options].map(o=>o.value),['cartao_consignado_saque','cartao_beneficio_saque']);
  assert.match(t.get('#coefBase').textContent,/parcela atual/);
  // The client's registered margins are listed; the one for the chosen product comes selected.
  assert.match(calls.find(c=>c[0]==='margens')[1],/cpf=eq\.00000000191/);
- assert.equal(t.get('#coefMargemSelect').options.length,3);assert.equal(t.get('#coefMargemSelect').value,'0','Benefit margin for Cartão Benefício');
+ assert.equal(t.get('#coefMargemSelect').options.length,3);assert.equal(t.get('#coefMargemSelect').value,'1','Consignado margin for Cartão consignado');
  // Credit card product: all its tables, best release highlighted, consignado margin preselected.
- t.get('#coefProduto').value='cartao_credito';t.get('#coefProduto').onchange();await tick();
- assert.equal(calls.filter(c=>c[0]==='calc').at(-1)[1].p_produto,'cartao_credito');
- assert.match(t.get('#coefCards').innerHTML,/Maior valor liberado/);
- assert.equal(t.get('#coefMargemSelect').value,'1');
+ t.get('#coefProduto').value='cartao_beneficio_saque';t.get('#coefProduto').onchange();await tick();
+ assert.equal(calls.filter(c=>c[0]==='calc').at(-1)[1].p_produto,'cartao_beneficio_saque');
+ assert.match(t.get('#coefCards').innerHTML,/Maior valor liberado/);assert.match(t.get('#coefCards').textContent,/R\$\s*2\.721,89/);
+ assert.equal(t.get('#coefMargemSelect').value,'0');
  // Aggregation: current installment + chosen margin; results go stale until recalculated.
  t.get('#coefModo').value='aggregate';t.get('#coefModo').onchange();
  assert.equal(t.get('#coefStale').hidden,false);
  assert.equal(t.get('[data-coef-field="margem"]').hidden,false);
  await t.get('#coefForm').onsubmit({preventDefault(){}});await tick();
- calc=calls.filter(c=>c[0]==='calc').at(-1)[1];assert.equal(calc.p_parcela,300);assert.equal(calc.p_margem,80);assert.equal(calc.p_saldo,5000);
- assert.match(t.get('#coefBase').textContent,/parcela R\$\s*300,00 \+ margem R\$\s*80,00/);assert.equal(t.get('#coefStale').hidden,true);
+ calc=calls.filter(c=>c[0]==='calc').at(-1)[1];assert.equal(calc.p_parcela,300);assert.equal(calc.p_margem,120);assert.equal(calc.p_saldo,5000);
+ assert.match(t.get('#coefBase').textContent,/parcela R\$\s*300,00 \+ margem R\$\s*120,00/);assert.equal(t.get('#coefStale').hidden,true);
  // Manual margin without a value blocks.
  t.get('#coefMargemSelect').value='manual';t.get('#coefMargemSelect').onchange();
  assert.equal(t.get('#coefMargem').hidden,false);

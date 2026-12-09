@@ -2,6 +2,9 @@
 begin;
 -- O simulador por tabela continua existindo; a AKI foi desligada em produção (agora é consulta por API).
 update public.simuladores set ativo=true where codigo='aki_siape';
+-- Tabelas uniformes: os dois bancos têm tabela no SIAPE.
+insert into public.banco_tabelas(banco,uf,convenio,produto,nome,taxa,coeficiente) values
+ ('aki_siape','BR','amigoz_13','cartao_consignado_saque','AKI teste',2.5,0.04),('amigoz','BR','amigoz_13','cartao_beneficio_saque','Amigoz teste',3,0.04);
 create temporary table sp as select gen_random_uuid() dono,gen_random_uuid() colega,gen_random_uuid() adm,null::uuid t;
 grant select on sp to authenticated;
 insert into auth.users(id,aud,role,email) select x,'authenticated','authenticated',x::text||'@sp.invalid' from sp,unnest(array[dono,colega,adm]) x;
@@ -43,7 +46,7 @@ begin
  select * into f from sp;
  perform set_config('request.jwt.claim.sub',f.dono::text,true);
  if public.simuladores_config()<>'[]'::jsonb then raise exception 'Sem módulo, vê simuladores: %',public.simuladores_config();end if;
- begin perform public.simular_coeficientes('aki_siape','cartao_credito',300,0,0,null,'amigoz_13');raise exception 'Simulou sem liberação';
+ begin perform public.simular_coeficientes('aki_siape','cartao_consignado_saque',300,0,0,null,'amigoz_13');raise exception 'Simulou sem liberação';
  exception when insufficient_privilege then null;end;
  begin perform public.amigoz_simular_coeficientes('{"cpf":"00000000191","convenio":"amigoz_13"}',false);raise exception 'Simulou Amigoz sem liberação';
  exception when insufficient_privilege then null;end;
@@ -63,7 +66,7 @@ begin
  perform set_config('request.jwt.claim.sub',f.dono::text,true);
  r:=public.simuladores_config();
  if jsonb_array_length(r)<>1 or r->0->>'codigo'<>'aki_siape' or (r->0->>'pronto')::boolean is not true then raise exception 'Só AKI pronta: %',r;end if;
- r:=public.simular_coeficientes('aki_siape','cartao_credito',300,0,0,null,'amigoz_13');
+ r:=public.simular_coeficientes('aki_siape','cartao_consignado_saque',300,0,0,null,'amigoz_13');
  if jsonb_array_length(r->'tabelas')=0 then raise exception 'AKI sem tabelas: %',r;end if;
  begin perform public.amigoz_simular_coeficientes('{"cpf":"00000000191","convenio":"amigoz_13"}',false);raise exception 'Simulou Amigoz não liberado';
  exception when insufficient_privilege then null;end;
@@ -125,7 +128,7 @@ begin
  perform set_config('request.jwt.claim.sub',f.colega::text,true);
  r:=public.simuladores_config();
  if jsonb_array_length(r)<>1 or r->0->>'codigo'<>'amigoz' then raise exception 'Exceção do usuário ignorada: %',r;end if;
- begin perform public.simular_coeficientes('aki_siape','cartao_credito',300,0,0,null,'amigoz_13');raise exception 'Exceção não recusou no servidor';
+ begin perform public.simular_coeficientes('aki_siape','cartao_consignado_saque',300,0,0,null,'amigoz_13');raise exception 'Exceção não recusou no servidor';
  exception when insufficient_privilege then null;end;
  -- Equipe retira o módulo: some tudo, inclusive para quem tinha.
  perform set_config('request.jwt.claim.sub',f.adm::text,true);
