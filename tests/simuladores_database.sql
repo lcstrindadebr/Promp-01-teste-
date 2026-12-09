@@ -24,6 +24,10 @@ insert into apoiarcred_private.tenant_grants(tenant_id,permission_key)
  select m.tenant_id,p.key from apoiarcred_private.tenant_members m cross join apoiarcred_private.permissions p
  where m.user_id in (select owner from sm union select other from sm) and (p.key='modulo.saque' or p.key like 'simulador.%')
  on conflict do nothing;
+-- Convênios do Saque liberados nas promotoras de teste (todos os que têm simulador).
+insert into apoiarcred_private.tenant_saque_convenios(tenant_id,convenio)
+ select distinct m.tenant_id,c.convenio from apoiarcred_private.tenant_members m cross join public.simulador_convenios c
+ where m.user_id in (select owner from sm union select other from sm) on conflict do nothing;
 insert into apoiarcred_private.tenant_provedor_api(tenant_id,provedor_id,credencial,configurado,teste_ok)
  select m.tenant_id,'amigoz','apoiarcred',true,true from apoiarcred_private.tenant_members m
  where m.user_id in (select owner from sm union select other from sm) on conflict do nothing;

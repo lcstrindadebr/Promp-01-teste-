@@ -187,6 +187,24 @@ class AmigozTests(unittest.TestCase):
   self.assertEqual(rpc.call_args.args[1]['p_estado'],'propria')
   self.assertNotIn('senha',body['data']['amigoz'])
 
+ def test_tenant_integration_retest_records_failure_and_success(self):
+  tenant='11111111-1111-1111-1111-111111111111'
+  ctx={'tenant_id':tenant,'pode_configurar':True,'amigoz':{'credencial':'propria'}}
+  with patch.object(api,'supabase_call',side_effect=[{'id':'fixture'},ctx,ctx]) as rpc,patch.object(amigoz,'configuration',return_value=CONFIG),patch.object(amigoz,'session',side_effect=amigoz.AmigozError(401,'amigoz_upstream','x')):
+   with self.assertRaises(api.AdminError) as caught:
+    api.tenant_integrations('Bearer fixture','POST','/api/admin/integracoes/amigoz/testar',{})
+  self.assertEqual(caught.exception.status,422)
+  self.assertEqual(rpc.call_args.args[1]['p_estado'],'falhou')
+  with patch.object(api,'supabase_call',side_effect=[{'id':'fixture'},ctx,ctx]) as rpc,patch.object(amigoz,'configuration',return_value=CONFIG) as config,patch.object(amigoz,'session') as login:
+   status,body=api.tenant_integrations('Bearer fixture','POST','/api/admin/integracoes/amigoz/testar',{})
+  self.assertEqual(status,200);config.assert_called_with(tenant);self.assertEqual(login.call_args.kwargs,{'force':True})
+  self.assertEqual(rpc.call_args.args[1]['p_estado'],'propria');self.assertNotIn('senha',body['data']['amigoz'])
+  # Credencial da ApoiarCred: testa, mas não grava nada na empresa.
+  shared={**ctx,'amigoz':{'credencial':'apoiarcred'}}
+  with patch.object(api,'supabase_call',side_effect=[{'id':'fixture'},shared,{'tenant_id':tenant,'credencial':'apoiarcred'}]) as rpc,patch.object(amigoz,'configuration',return_value=CONFIG),patch.object(amigoz,'session'):
+   status,body=api.tenant_integrations('Bearer fixture','POST','/api/admin/integracoes/amigoz/testar',{})
+  self.assertEqual(status,200);self.assertNotIn('tenant_integracao_registrar',str(rpc.call_args_list))
+
  def test_history_save_failure_preserves_response_and_warns(self):
   with patch.object(api,'supabase_call',side_effect=[{'id':'fixture'},True,{'credencial':None},{'id':'job','lease':'lease'},RuntimeError('database unavailable')]),patch.object(amigoz,'configuration',return_value=CONFIG),patch.object(amigoz,'call',return_value=[]):
    status,result=api.amigoz_admin('Bearer fixture','POST','/api/admin/amigoz/consultar',{'modo':'saque','cpf':'00000000001','convenio_id':33})

@@ -63,9 +63,30 @@ begin
  select x into c from jsonb_array_elements(r->'simuladores') x where x->>'codigo'='amigoz';
  if (c->>'liberado')::boolean or c->>'pendencia' not like 'A API Amigoz%' then raise exception 'Amigoz na tela de parceiros: %',c;end if;
 
+ -- Sem convênio do Saque liberado na promotora: o banco aparece com a pendência e recusa a simulação.
+ perform set_config('request.jwt.claim.sub',f.dono::text,true);
+ r:=public.simuladores_config();
+ -- (a AKI continua pronta para as consultas Digi+, que não têm convênio)
+ if r->0->'convenios'<>'[]' or r->0->'tabelas'<>'[]'
+  then raise exception 'AKI sem convênio liberado: %',r;end if;
+ begin perform public.simular_coeficientes('aki_siape','cartao_consignado_saque',300,0,0,null,'amigoz_13');raise exception 'Simulou convênio não liberado';
+ exception when raise_exception then if sqlerrm not like '%não está disponível%' then raise;end if;end;
+ -- Parceiro não libera para si; a equipe libera o SIAPE.
+ begin perform public.admin_promotora_saque(f.t,'{"convenios":["amigoz_13"]}');raise exception 'Parceiro liberou convênio do Saque';
+ exception when insufficient_privilege then null;end;
+ perform set_config('request.jwt.claim.sub',f.adm::text,true);
+ begin perform public.admin_promotora_saque(f.t,'{"convenios":["nao_existe"]}');raise exception 'Convênio sem simulador aceito';
+ exception when sqlstate '22023' then null;end;
+ r:=public.admin_promotora_saque(f.t,'{"convenios":["amigoz_13"]}');
+ select x into c from jsonb_array_elements(r->'convenios') x where x->>'codigo'='amigoz_13';
+ if (c->>'liberado')::boolean is not true or c->>'nome'<>'SIAPE' or not (c->'bancos' ? 'AKI Capital') or not (c->'bancos_liberados' ? 'AKI Capital')
+  then raise exception 'SIAPE na tela de parceiros: %',c;end if;
+ if (select count(*) from jsonb_array_elements(r->'convenios') x where (x->>'liberado')::boolean)<>1 then raise exception 'Liberados demais: %',r;end if;
  perform set_config('request.jwt.claim.sub',f.dono::text,true);
  r:=public.simuladores_config();
  if jsonb_array_length(r)<>1 or r->0->>'codigo'<>'aki_siape' or (r->0->>'pronto')::boolean is not true then raise exception 'Só AKI pronta: %',r;end if;
+ if r->0->'convenios'<>'["amigoz_13"]' or exists(select 1 from jsonb_array_elements(r->0->'tabelas') t where t->>'convenio'<>'amigoz_13')
+  then raise exception 'Convênios além do liberado: %',r->0->'convenios';end if;
  r:=public.simular_coeficientes('aki_siape','cartao_consignado_saque',300,0,0,null,'amigoz_13');
  if jsonb_array_length(r->'tabelas')=0 then raise exception 'AKI sem tabelas: %',r;end if;
  begin perform public.amigoz_simular_coeficientes('{"cpf":"00000000191","convenio":"amigoz_13"}',false);raise exception 'Simulou Amigoz não liberado';

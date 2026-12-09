@@ -24,7 +24,12 @@ const saqueJobs=names.slice(0,6).map((nome,i)=>({id:'s'+i,cpf:cpf(i),nome:i%2?nu
   :{situacao:'concluida',saque:{status:'respondido',dados:{ofertas:Array.from({length:1+i%3},(_,k)=>({convenio_nome:['SIAPE','Governo da Bahia','INSS'][k],numero_matricula:'0'+(41230+i*7+k),valor_saque_disponivel:1830.4+i*412+k*95,limite_cartao:5200+i*300}))}}}}));
 const vpsAdmin=pathname=>{
  if(pathname==='/api/admin/integracoes')return {data:{tenant_id:'t1',tenant_name:'Promotora Bahia Crédito',pode_configurar:true,
-  amigoz:{liberado:true,credencial:'propria',configurado:true,teste_ok:true,testado_em:iso(42),url:'https://api.amigoz.com.br',usuario:'promotora.bahia'}}};
+  amigoz:{liberado:true,credencial:'propria',configurado:true,teste_ok:true,testado_em:iso(42),url:'https://api.amigoz.com.br',usuario:'promotora.bahia'},
+  bancos:[{id:'digimais',nome:'Digi+',modo:'API e robô',acesso:'apoiarcred',servicos:'Consulta de saldo e boleto de quitação',liberado:true},
+   {id:'master',nome:'Banco Master',modo:'Atendimento',acesso:'apoiarcred',servicos:'Consulta de saldo e boleto de quitação, feitos por um atendente',liberado:false},
+   {id:'consigx',nome:'ConsigX',modo:'Robô',acesso:'propria',servicos:'Consulta de margem nas consignatárias',liberado:true,robos:2,logins:1,logins_ativos:1},
+   {id:'amigoz',nome:'Amigoz',modo:'API',acesso:'propria',servicos:'Saque complementar e margem consignável',liberado:true},
+   {id:'aki',nome:'AKI Capital',modo:'API',acesso:'em_breve',servicos:'Saque complementar pela API da AKI Capital',liberado:false}]}};
  if(pathname==='/api/admin/parceiros'){
   const access=(saldo,margem)=>({services:[{id:'digimais_saldo_parcela',enabled:saldo,allow_individual:saldo,allow_campaign:saldo,used:0,daily_limit:0},
    {id:'tjba_margem',enabled:margem,allow_individual:margem,allow_campaign:false,used:0,daily_limit:0}],shared:{used:37,limit:300}});
@@ -38,6 +43,13 @@ const vpsAdmin=pathname=>{
 module.exports=(pathname,params,request)=>{
  if(pathname.startsWith('/api/admin/'))return vpsAdmin(pathname)||{data:null};
  if(pathname.endsWith('/rest/v1/amigoz_jobs')&&params?.get('individual')==='eq.true')return params.get('modo')==='in.(saque)'?saqueJobs:[];
+ if(pathname.endsWith('/rpc/admin_promotora_margem'))return {consigx:true,amigoz:true,convenios:[
+  {uf:'BA',codigo:'tjba',nome:'Tribunal de Justiça da Bahia',provedor:'consigx',liberado:true},
+  {uf:'BA',codigo:'saeb',nome:'Governo da Bahia (SAEB)',provedor:'consigx',liberado:false}]};
+ if(pathname.endsWith('/rpc/admin_promotora_saque'))return {saque:true,convenios:[
+  {uf:'BA',codigo:'tjba',nome:'Tribunal de Justiça da Bahia',bancos:['Amigoz'],bancos_liberados:['Amigoz'],liberado:true},
+  {uf:'BA',codigo:'saeb',nome:'Governo da Bahia (SAEB)',bancos:['Amigoz'],bancos_liberados:['Amigoz'],liberado:true},
+  {uf:'BR',codigo:'amigoz_13',nome:'SIAPE',bancos:['AKI Capital','Amigoz'],bancos_liberados:['Amigoz'],liberado:false}]};
  if(pathname.endsWith('/rpc/admin_promotora_modulos'))return {saque:true,amigoz:{credencial:'propria',configurado:true,teste_ok:true},simuladores:[
   {codigo:'amigoz',nome:'Amigoz',banco:'Amigoz',tipo:'amigoz',ativo:true,liberado:true,pendencia:null},{codigo:'aki_siape',nome:'AKI Capital · SIAPE',banco:'AKI Capital',tipo:'coeficiente',ativo:true,liberado:false,pendencia:'A ApoiarCred ainda não cadastrou as tabelas deste banco.'}]};
  if(pathname.startsWith('/auth/v1/user'))return {id:'00000000-0000-0000-0000-000000000001',email:'operador@exemplo.com'};
