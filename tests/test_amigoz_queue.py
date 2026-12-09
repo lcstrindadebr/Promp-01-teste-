@@ -25,6 +25,7 @@ class QueueTests(unittest.TestCase):
  def test_database_retry_does_not_repeat_provider(self):
   stop=threading.Event();saves=[]
   def db(path,payload):
+   if 'amigoz_credencial' in path:return {}
    if 'claim_' in path:return [JOB]
    saves.append(payload)
    if len(saves)==1:raise RuntimeError('database unavailable')
@@ -35,12 +36,13 @@ class QueueTests(unittest.TestCase):
    self.assertEqual(saves[0],saves[1])
  def test_missing_config_does_not_claim_or_call_provider(self):
   stop=threading.Event()
-  with patch.object(q.amigoz_api,'configuration',return_value=None),patch.object(stop,'wait',side_effect=lambda _:stop.set()),patch.object(q,'process') as provider:
+  with patch.object(q.amigoz_api,'configuration',return_value=None),patch.object(q.amigoz_api,'tenant_has_configuration',return_value=False),patch.object(stop,'wait',side_effect=lambda _:stop.set()),patch.object(q,'process') as provider:
    calls=[];q.run(lambda *args:calls.append(args),stop)
    self.assertEqual(calls,[]);provider.assert_not_called()
  def _run_one(self,job,process_result=None,error=None):
   stop=threading.Event();saved=[];waits=[]
   def db(path,payload):
+   if 'amigoz_credencial' in path:return {}
    if 'claim_' in path:
     if saved:stop.set();return []
     return [job]
@@ -75,4 +77,20 @@ class QueueTests(unittest.TestCase):
   saved,_=self._run_one({**JOB,'tentativas':0},('concluida',{'saque':{'status':'respondido'}},'OK'))
   self.assertEqual(saved[0][0],'/rest/v1/rpc/finish_amigoz_import_job')
   self.assertGreaterEqual(q.INTERVAL,1)
+ def test_tenant_credential_is_used_and_missing_one_waits(self):
+  stop=threading.Event();saved=[]
+  def db(path,payload):
+   if 'amigoz_credencial' in path:return {'tenant_id':'11111111-1111-1111-1111-111111111111','credencial':'propria'}
+   if 'claim_' in path:
+    if saved:stop.set();return []
+    return [JOB]
+   saved.append((path,payload));return True
+  configs={None:{'global':True},'11111111-1111-1111-1111-111111111111':{'empresa':True}}
+  with patch.object(q.amigoz_api,'configuration',side_effect=lambda tenant=None:configs.get(tenant)),patch.object(q,'process',return_value=('concluida',{},'OK')) as provider,patch.object(stop,'wait',side_effect=lambda s:stop.is_set()):
+   q.run(db,stop)
+  self.assertEqual(provider.call_args.args[1],{'empresa':True})
+  stop=threading.Event();saved.clear();configs.pop('11111111-1111-1111-1111-111111111111')
+  with patch.object(q.amigoz_api,'configuration',side_effect=lambda tenant=None:configs.get(tenant)),patch.object(q,'process') as provider,patch.object(stop,'wait',side_effect=lambda s:stop.is_set()):
+   q.run(db,stop)
+  provider.assert_not_called();self.assertEqual(saved[0][0],'/rest/v1/rpc/adiar_amigoz_import_job');self.assertEqual(saved[0][1]['p_segundos'],600)
 if __name__=='__main__':unittest.main()

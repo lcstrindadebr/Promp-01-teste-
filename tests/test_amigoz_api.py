@@ -44,7 +44,7 @@ class AmigozTests(unittest.TestCase):
     amigoz.save_configuration({**CONFIG,'url':'https://other.example.com','senha':''})
 
  def test_auth_uses_login_access_directly_and_refreshes_once(self):
-  with patch.object(amigoz,'SESSION',None),patch.object(amigoz,'request',side_effect=[
+  with patch.dict(amigoz.SESSIONS,clear=True),patch.object(amigoz,'request',side_effect=[
    {'access':'initial','refresh':'renew'},
    amigoz.AmigozError(401,'expired','Token expirado'),
    {'data':{'access':'renewed'}},
@@ -142,28 +142,53 @@ class AmigozTests(unittest.TestCase):
   config.assert_not_called()
 
  def test_partner_consultation_checks_access_and_consumes_one_shared_unit(self):
-  with patch.object(api,'supabase_call',side_effect=[{'id':'fixture'},True,{'admin':False},{'id':'job','lease':'lease'},True]) as rpc,patch.object(amigoz,'configuration',return_value=CONFIG),patch.object(amigoz,'call',side_effect=[[],{}]) as provider:
+  with patch.object(api,'supabase_call',side_effect=[{'id':'fixture'},True,{'credencial':None},{'admin':False},{'id':'job','lease':'lease'},True]) as rpc,patch.object(amigoz,'configuration',return_value=CONFIG),patch.object(amigoz,'call',side_effect=[[],{}]) as provider:
    status,result=api.amigoz_admin('Bearer fixture','POST','/api/admin/amigoz/consultar',
     {'modo':'ambos','cpf':'00000000001','convenio_id':23,'numero_matricula':'1'})
   self.assertEqual(status,200)
   self.assertEqual(provider.call_count,2)
   self.assertEqual(rpc.call_args_list[1].args[1]['p_consume'],False)
   # Margin requests first ask whether the caller is an admin (diagnostics are admin-only).
-  self.assertEqual(rpc.call_args_list[2].args[0],'/rest/v1/rpc/admin_partner_manage')
-  self.assertEqual(rpc.call_args_list[3].args[0],'/rest/v1/rpc/start_amigoz_individual')
-  self.assertEqual(rpc.call_args_list[4].args[1]['p_resultado']['margem']['status'],'respondido')
+  self.assertEqual(rpc.call_args_list[3].args[0],'/rest/v1/rpc/admin_partner_manage')
+  self.assertEqual(rpc.call_args_list[4].args[0],'/rest/v1/rpc/start_amigoz_individual')
+  self.assertEqual(rpc.call_args_list[5].args[1]['p_resultado']['margem']['status'],'respondido')
   self.assertTrue(result['data']['salvo_no_historico'])
 
  def test_exhausted_partner_never_contacts_provider(self):
   from urllib.error import HTTPError
-  with patch.object(api,'supabase_call',side_effect=[{'id':'fixture'},True,HTTPError('',429,'Limit',{},None)]),patch.object(amigoz,'configuration',return_value=CONFIG),patch.object(amigoz,'call') as provider:
+  with patch.object(api,'supabase_call',side_effect=[{'id':'fixture'},True,{'credencial':None},HTTPError('',429,'Limit',{},None)]),patch.object(amigoz,'configuration',return_value=CONFIG),patch.object(amigoz,'call') as provider:
    with self.assertRaises(api.AdminError) as caught:
     api.amigoz_admin('Bearer fixture','POST','/api/admin/amigoz/consultar',{'modo':'saque','cpf':'00000000001','convenio_id':23})
   self.assertEqual(caught.exception.status,429)
   provider.assert_not_called()
 
+ def test_tenant_credential_is_used_for_consultation(self):
+  tenant='11111111-1111-1111-1111-111111111111'
+  with patch.object(api,'supabase_call',side_effect=[{'id':'fixture'},True,{'tenant_id':tenant,'credencial':'propria'},{'id':'job','lease':'lease'},True]),patch.object(amigoz,'configuration',side_effect=lambda t=None:{**CONFIG,'usuario':'empresa'} if t==tenant else CONFIG) as config,patch.object(amigoz,'call',return_value=[]) as provider:
+   api.amigoz_admin('Bearer fixture','POST','/api/admin/amigoz/consultar',{'modo':'saque','cpf':'00000000001'})
+  self.assertEqual(provider.call_args.args[0]['usuario'],'empresa')
+
+ def test_tenant_integration_saves_only_after_login_and_only_admin(self):
+  tenant='11111111-1111-1111-1111-111111111111'
+  ctx={'tenant_id':tenant,'pode_configurar':False,'amigoz':{}}
+  with patch.object(api,'supabase_call',side_effect=[{'id':'fixture'},ctx]),patch.object(amigoz,'save_configuration') as save:
+   with self.assertRaises(api.AdminError) as caught:
+    api.tenant_integrations('Bearer fixture','POST','/api/admin/integracoes/amigoz',CONFIG)
+  self.assertEqual(caught.exception.status,403);save.assert_not_called()
+  ctx={**ctx,'pode_configurar':True}
+  with patch.object(api,'supabase_call',side_effect=[{'id':'fixture'},ctx]) as rpc,patch.object(amigoz,'save_configuration',side_effect=amigoz.AmigozError(401,'amigoz_upstream','x')):
+   with self.assertRaises(api.AdminError) as caught:
+    api.tenant_integrations('Bearer fixture','POST','/api/admin/integracoes/amigoz',CONFIG)
+  self.assertEqual(caught.exception.status,422);self.assertEqual(rpc.call_count,2)
+  saved={**ctx,'amigoz':{'credencial':'propria'}}
+  with patch.object(api,'supabase_call',side_effect=[{'id':'fixture'},ctx,saved]) as rpc,patch.object(amigoz,'save_configuration') as save,patch.object(amigoz,'configuration',return_value=CONFIG):
+   status,body=api.tenant_integrations('Bearer fixture','POST','/api/admin/integracoes/amigoz',CONFIG)
+  self.assertEqual(save.call_args.kwargs,{'tenant':tenant,'test':True})
+  self.assertEqual(rpc.call_args.args[1]['p_estado'],'propria')
+  self.assertNotIn('senha',body['data']['amigoz'])
+
  def test_history_save_failure_preserves_response_and_warns(self):
-  with patch.object(api,'supabase_call',side_effect=[{'id':'fixture'},True,{'id':'job','lease':'lease'},RuntimeError('database unavailable')]),patch.object(amigoz,'configuration',return_value=CONFIG),patch.object(amigoz,'call',return_value=[]):
+  with patch.object(api,'supabase_call',side_effect=[{'id':'fixture'},True,{'credencial':None},{'id':'job','lease':'lease'},RuntimeError('database unavailable')]),patch.object(amigoz,'configuration',return_value=CONFIG),patch.object(amigoz,'call',return_value=[]):
    status,result=api.amigoz_admin('Bearer fixture','POST','/api/admin/amigoz/consultar',{'modo':'saque','cpf':'00000000001','convenio_id':33})
   self.assertEqual(status,200)
   self.assertFalse(result['data']['salvo_no_historico'])

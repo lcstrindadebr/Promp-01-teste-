@@ -10,6 +10,10 @@ const seen=new Set();
  page.on('pageerror',e=>console.log('pageerror',e.message));
  await page.route('**/*',async route=>{
   const url=new URL(route.request().url());
+  if(url.hostname==='app.local'&&url.pathname.startsWith('/api/admin/')){
+   const fixtures=require('./fixtures.cjs');
+   return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(fixtures(url.pathname,url.searchParams,route.request()))});
+  }
   if(url.hostname==='app.local'){
    const file=path.join(dist,decodeURIComponent(url.pathname==='/'?'/index.html':url.pathname));
    if(fs.existsSync(file))return route.fulfill({path:file});
@@ -35,17 +39,27 @@ const seen=new Set();
  // Módulos (pelo menu): saldo (lista; "Solicitar saldo" abre Digi+ ou Master), margem, saque com escolha do banco.
  for(const [id,file,steps] of [['saldo','module-saldo',[]],['saldo','module-saldo-pick',['[data-request-toggle]']],
   ['saldo','module-saldo-master',['[data-request-toggle]','.module-banks input[value="master"]']],['margem','module-margem',[]],
-  ['saque','module-saque',[]],['saque','module-saque-aki',['.module-banks input[value="aki_siape"]']]]){
+  ['saque','module-saque',[]],['saque','saque-historico',[]],['saque','module-saque-aki',['.module-banks input[value="aki_siape"]']]]){
   if(!await page.$(`aside nav [data-module="${id}"]`))continue;
   await page.click(`aside nav [data-module="${id}"]`);await page.waitForTimeout(900);
   for(const step of steps){await page.click(step);await page.waitForTimeout(400);}
-  await page.screenshot({path:path.join(out,file+'.png'),fullPage:false});
+  if(file==='saque-historico'){await page.evaluate(()=>document.querySelector('[data-amigoz-history="0"]')?.click());await page.waitForTimeout(500);}
+  await page.screenshot({path:path.join(out,file+'.png'),fullPage:file==='saque-historico'});
  }
  // Saldo: a lista única (Digi+ e Master), com a coluna Ação.
  if(await page.$('aside nav [data-module="saldo"]')){
   await page.click('aside nav [data-module="saldo"]');await page.waitForTimeout(900);
   await page.screenshot({path:path.join(out,'saldo-lista.png'),fullPage:true});
  }
+ // Configurações › Integrações e API e webhook; Administração › Parceiros (editando um parceiro).
+ await page.evaluate(()=>{navigate('settings');switchSettings('integrations');});await page.waitForTimeout(900);
+ await page.screenshot({path:path.join(out,'integracoes.png'),fullPage:true});
+ await page.evaluate(()=>{navigate('settings');switchSettings('api');});await page.waitForTimeout(700);
+ await page.screenshot({path:path.join(out,'api-webhook.png'),fullPage:false});
+ await page.evaluate(()=>{navigate('admin');switchSettings('partners');});await page.waitForTimeout(900);
+ await page.screenshot({path:path.join(out,'parceiros.png'),fullPage:true});
+ if(await page.$('[data-edit-partner="p1"]')){await page.click('[data-edit-partner="p1"]');await page.waitForTimeout(900);
+  await page.screenshot({path:path.join(out,'parceiro-editar.png'),fullPage:true});}
  // Configurações › Tabelas.
  await page.evaluate(()=>{navigate('settings');switchSettings('tables');});await page.waitForTimeout(900);
  await page.screenshot({path:path.join(out,'tabelas.png'),fullPage:true});

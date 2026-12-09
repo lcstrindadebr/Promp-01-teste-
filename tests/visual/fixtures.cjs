@@ -18,10 +18,32 @@ const pedidos=[
  {id:'p3',modulo:'boleto',provedor:'digimais',nome:'Maria Aparecida Souza',cpf:cpf(0),origem_consulta:'j0',saldo_referencia:12450.37,status:'emitido',
   resultado:{linha_digitavel:'23793381286000000000300000000400184340001245037',valor:12450.37,vencimento:'2026-12-15',link:'https://exemplo.com/boleto.pdf'},created_at:iso(500),respondido_em:iso(420)},
  {id:'p4',modulo:'boleto',provedor:'digimais',nome:'Juliana Martins',cpf:cpf(8),origem_consulta:'j7',saldo_referencia:18750.37,status:'solicitado',resultado:{},created_at:iso(60)}];
+const saqueJobs=names.slice(0,6).map((nome,i)=>({id:'s'+i,cpf:cpf(i),nome:i%2?null:nome,modo:'saque',created_at:iso(20+i*95),consultado_em:iso(19+i*95),
+ status:['concluida','concluida','erro','concluida','revisao','concluida'][i],message:null,
+ resultado:i===1?{situacao:'nao_cliente',saque:{status:'respondido',dados:{ofertas:[]}}}:i===2?{situacao:'erro',saque:{status:'erro',mensagem:'A Amigoz não respondeu a tempo.'}}
+  :{situacao:'concluida',saque:{status:'respondido',dados:{ofertas:Array.from({length:1+i%3},(_,k)=>({convenio_nome:['SIAPE','Governo da Bahia','INSS'][k],numero_matricula:'0'+(41230+i*7+k),valor_saque_disponivel:1830.4+i*412+k*95,limite_cartao:5200+i*300}))}}}}));
+const vpsAdmin=pathname=>{
+ if(pathname==='/api/admin/integracoes')return {data:{tenant_id:'t1',tenant_name:'Promotora Bahia Crédito',pode_configurar:true,
+  amigoz:{liberado:true,credencial:'propria',configurado:true,teste_ok:true,testado_em:iso(42),url:'https://api.amigoz.com.br',usuario:'promotora.bahia'}}};
+ if(pathname==='/api/admin/parceiros'){
+  const access=(saldo,margem)=>({services:[{id:'digimais_saldo_parcela',enabled:saldo,allow_individual:saldo,allow_campaign:saldo,used:0,daily_limit:0},
+   {id:'tjba_margem',enabled:margem,allow_individual:margem,allow_campaign:false,used:0,daily_limit:0}],shared:{used:37,limit:300}});
+  return {data:[
+   {user_id:'p1',tenant_id:'t2',name:'Promotora Bahia Crédito',email:'contato@bahiacredito.com.br',active:true,allow_integrations:true,allow_amigoz:true,shared_quota:true,shared_daily_limit:300,max_usuarios:8,usuarios_ativos:5,members:5,access:access(true,true)},
+   {user_id:'p2',tenant_id:'t3',name:'Consig Fácil',email:'ti@consigfacil.com.br',active:true,allow_integrations:false,allow_amigoz:false,shared_quota:true,shared_daily_limit:null,trial_until:'2026-12-20',max_usuarios:3,usuarios_ativos:1,members:1,access:access(true,false)},
+   {user_id:'p3',tenant_id:'t4',name:'Crédito Sul',email:'adm@creditosul.com.br',active:false,allow_integrations:false,allow_amigoz:true,shared_quota:true,shared_daily_limit:100,max_usuarios:null,usuarios_ativos:12,members:12,access:access(false,true)}]};
+ }
+ return null;
+};
 module.exports=(pathname,params,request)=>{
+ if(pathname.startsWith('/api/admin/'))return vpsAdmin(pathname)||{data:null};
+ if(pathname.endsWith('/rest/v1/amigoz_jobs')&&params?.get('individual')==='eq.true')return params.get('modo')==='in.(saque)'?saqueJobs:[];
+ if(pathname.endsWith('/rpc/admin_promotora_modulos'))return {saque:true,amigoz:{credencial:'propria',configurado:true,teste_ok:true},simuladores:[
+  {codigo:'amigoz',nome:'Amigoz',banco:'Amigoz',tipo:'amigoz',ativo:true,liberado:true,pendencia:null},{codigo:'aki_siape',nome:'AKI Capital · SIAPE',banco:'AKI Capital',tipo:'coeficiente',ativo:true,liberado:false,pendencia:'A ApoiarCred ainda não cadastrou as tabelas deste banco.'}]};
  if(pathname.startsWith('/auth/v1/user'))return {id:'00000000-0000-0000-0000-000000000001',email:'operador@exemplo.com'};
  if(pathname.endsWith('/rpc/my_access'))return {role:'admin',active:true,name:'Operador',daily_limit:null,remaining:null,
   services:['digimais_saldo_parcela','tjba_margem','amigoz_margem'],tenant_id:'t1',tenant_name:'ApoiarCred',
+  tenant:{tenant_id:'t1',tenant_name:'ApoiarCred',role:'administrador',role_name:'Administrador',active:true,permissions:['usuarios.gerenciar','integracoes','clientes.importar']},
   modulos:[{id:'saldo',nome:'Consulta de saldo',descricao:'',icone:'wallet',ordem:1,resultados:[],provedores:[
     {id:'digimais',nome:'Digi+',tipo:'api_robo',servico:'digimais_saldo_parcela',individual:true,lote:true},
     {id:'master',nome:'Master',tipo:'manual',servico:'master_saldo',individual:true,lote:false}]},

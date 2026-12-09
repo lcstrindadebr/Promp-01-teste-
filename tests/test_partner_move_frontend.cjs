@@ -18,7 +18,7 @@ const json=(data,status=200)=>({ok:status<400,status,json:async()=>data,text:asy
   return response([]);
  });
  await run('loadPartners()');
- assert.match(t.get('#partnerList').textContent,/Usuários ativos: 3/);
+ assert.match(t.get('#partnerList').textContent,/Usuários3 ativos/);
  assert.equal(t.get('#partnerList').querySelectorAll('[data-move-partner]').length,3);
  run("movePartner('p2')");
  const targets=[...t.get('#partnerMoveTarget').options].map(o=>o.value);
