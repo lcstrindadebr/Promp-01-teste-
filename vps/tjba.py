@@ -8,13 +8,23 @@ from decimal import Decimal,InvalidOperation
 from datetime import datetime,timezone
 from urllib.parse import urlsplit
 BASE='https://govbahia.consigx.com.br'
+# ConsigX Prefeituras: mesmo sistema, outro endereço e login em duas etapas.
+SAEC='https://saec.consigx.com.br'
 PATH='/Margem/ConsultaMargem.aspx'
 # ConsigX uses the default Chromium HTTPS transport, independent of Digi+ workarounds.
 CHROMIUM_ARGS=('--disable-dev-shm-usage',)
 CPF='#body_cpfTextBox';RESULT_CPF='#body_cpf_nascimentoTextBox';SEARCH='#body_pesquisarButton';GRID='#body_servidorGridView'
 FIELDS={'motivo_situacao':'#body_txtMotivo','matricula':'#body_matriculaTextBox','tipo_servidor':'#body_categoriaTextBox','situacao_atual':'#body_txtSituacao'}
-ROWS={'emprestimo_disponivel':'#body_rptMargens1_headerservico1_0','cartao_disponivel':'#body_rptMargens1_headerservico1_1'}
-CONVENIOS={'tjba':'TRIBUNAL JUSTICA DA BAHIA','dpeba':'DEFENSORIA PUBLICA DO ESTADO DA BAHIA','embasa':'EMPRESA BAIANA DE AGUAS E SANEAMENTO - EMBASA','saeb':'GOVERNO ESTADO DA BAHIA','suprev':'SUPERINTENDENCIA DE PREVIDENCIA'}
+# Dados do vínculo exibidos junto da margem; opcionais (nem todo convênio mostra).
+EXTRA_FIELDS={'data_admissao':'#body_txtDataAdmissao','data_fim_contrato':'#body_txtDataDemissao','lotacao':'#body_txtLotacao'}
+# Governo usa rptMargens1_headerservico1_N; Prefeituras usa rptMargens_headerservico_N.
+ROWS={'emprestimo_disponivel':'#body_rptMargens1_headerservico1_0, #body_rptMargens_headerservico_0','cartao_disponivel':'#body_rptMargens1_headerservico1_1, #body_rptMargens_headerservico_1'}
+NOTICE_BUTTONS='#body_ucModalPopupAvisos1_btnConfirmarPopup'
+CONVENIOS={'tjba':'TRIBUNAL JUSTICA DA BAHIA','dpeba':'DEFENSORIA PUBLICA DO ESTADO DA BAHIA','embasa':'EMPRESA BAIANA DE AGUAS E SANEAMENTO - EMBASA','saeb':'GOVERNO ESTADO DA BAHIA','suprev':'SUPERINTENDENCIA DE PREVIDENCIA',
+ 'pm_camacari':'PREFEITURA CAMACARI','pm_feira_santana':'PREFEITURA FEIRA DE SANTANA','pm_salvador':'PREFEITURA SALVADOR'}
+PORTALS={'pm_camacari':SAEC,'pm_feira_santana':SAEC,'pm_salvador':SAEC}
+def portal(convenio='tjba'):return PORTALS.get(convenio,BASE)
+def portal_host(convenio='tjba'):return urlsplit(portal(convenio)).hostname
 # SAEB e SUPREV só têm margem de empréstimo no ConsigX: não há linha de cartão para ler.
 LOAN_ONLY=frozenset({'saeb','suprev'})
 # Servidor do Governo (SAEB) aposentado: a matrícula aparece como migrada e a margem passa a estar no SUPREV.
@@ -66,7 +76,19 @@ async def report_step(callback,percent,label):
  if callback:await callback(percent,label)
 async def dismiss_cookies(page):
  button=page.locator('#entendi-cookies')
- if await button.is_visible():await button.click(timeout=5000)
+ if await button.is_visible():
+  # O handler global pode fechar o aviso no meio do clique; só falha se continuar aberto.
+  try:await button.click(timeout=5000)
+  except Exception:
+   if await button.is_visible():raise
+async def confirm_notices(page):
+ # Avisos do convênio ("Confirmar leitura") abrem ao entrar; o robô confirma a leitura e segue.
+ button=page.locator(NOTICE_BUTTONS)
+ for _ in range(5):
+  if not await button.is_visible():return
+  await button.click(timeout=5000,no_wait_after=True)
+  try:await button.wait_for(state='hidden',timeout=4000)
+  except Exception:await page.wait_for_load_state('domcontentloaded')
 async def install_handlers(page):
  async def dismiss(target):await target.click(timeout=5000)
  await page.add_locator_handler(page.locator('#entendi-cookies'),dismiss)
@@ -131,7 +153,10 @@ async def inspect_login_notice(page,credentials=None):
    if kind!='cadastro' and not useful:continue
    if kind=='confirmacao' and is_disconnect_confirmation(useful):
     # Keyboard activation targets the actual submit control despite visual overlap.
-    await loc.locator('#ucAjaxModalPopupConfirmacao1_btnConfirmarPopup').press('Enter',timeout=10000,no_wait_after=True)
+    confirm=loc.locator('#ucAjaxModalPopupConfirmacao1_btnConfirmarPopup')
+    # Prefeituras: Enter dispara o botão padrão (Entrar) com a senha já limpa; lá o clique é o que funciona.
+    if str(page.url).startswith(SAEC+'/'):await confirm.click(timeout=10000,no_wait_after=True)
+    else:await confirm.press('Enter',timeout=10000,no_wait_after=True)
     await page.locator('#gvOrgao:visible, #descricaoOrgaoLabel:visible').first.wait_for(state='visible',timeout=20000)
     return
    if kind=='cadastro':message='O portal solicitou complementação de cadastro. Conclua essa etapa manualmente no portal.'
@@ -142,10 +167,11 @@ async def inspect_login_notice(page,credentials=None):
 
 async def login(page,credentials,on_step=None,convenio='tjba'):
  await report_step(on_step,12,'Abrir página pública de login ConsigX')
- response=await page.goto(BASE+'/',wait_until='domcontentloaded',timeout=30000)
+ host=portal_host(convenio)
+ response=await page.goto(portal(convenio)+'/',wait_until='domcontentloaded',timeout=30000)
  if response and response.status>=400:raise Review('sessao_expirada',f'Entrada do portal retornou HTTP {response.status}. Nenhuma credencial foi enviada.',{'http_status':response.status})
  await challenge(page);await dismiss_cookies(page)
- if urlsplit(page.url).hostname!='govbahia.consigx.com.br':raise Review('sessao_expirada','O portal redirecionou a autenticação para outro domínio.')
+ if urlsplit(page.url).hostname!=host:raise Review('sessao_expirada','O portal redirecionou a autenticação para outro domínio.')
  # A reused, authenticated browser may already have the agreement selected.
  if await page.locator('#descricaoOrgaoLabel').is_visible():
   await assert_convenio(page,convenio)
@@ -153,7 +179,8 @@ async def login(page,credentials,on_step=None,convenio='tjba'):
   await report_step(on_step,15,'Identificar formulário de login')
   if not await page.locator('#gvOrgao').is_visible():
    await page.locator('#txtLogin').wait_for(state='visible',timeout=12000)
-   await page.locator('#txtSenha').wait_for(state='visible',timeout=12000)
+   two_step=await page.locator('#txtSenha').count()==0
+   if not two_step:await page.locator('#txtSenha').wait_for(state='visible',timeout=12000)
    await report_step(on_step,18,'Enviar login ao ConsigX')
    await dismiss_cookies(page)
    show_password=page.locator('#chkMostrarSenha')
@@ -162,16 +189,36 @@ async def login(page,credentials,on_step=None,convenio='tjba'):
    await page.locator('#txtLogin').fill(credentials['username'])
    await page.locator('#txtLogin').press('Tab')
    await page.wait_for_function("()=>window.Sys?.WebForms?.PageRequestManager?!Sys.WebForms.PageRequestManager.getInstance().get_isInAsyncPostBack():document.readyState!=='loading'",timeout=12000)
+   if two_step:
+    # Prefeituras: usuário e "Próxima" em uma página, senha na seguinte.
+    await challenge(page)
+    if await page.locator('#txtLogin').input_value()!=credentials['username']:
+     raise Review('sessao_expirada','Campo de login não preservado antes de avançar. Nenhuma credencial foi registrada no log.',{'retryable_login':True})
+    async with page.expect_response(lambda r: r.request.method=='POST' and urlsplit(r.url).hostname==host and urlsplit(r.url).path in ('/','/Default.aspx'),timeout=25000) as first:
+     await page.locator('#Entrar').click(no_wait_after=True)
+    await (await first.value).finished()
+    await page.wait_for_load_state('domcontentloaded')
+    await challenge(page);await dismiss_cookies(page)
+    if not await page.locator('#txtSenha').is_visible():
+     await inspect_login_notice(page,credentials)
+     await page.locator('#txtSenha').wait_for(state='visible',timeout=12000)
+    show_password=page.locator('#chkMostrarSenha')
+    if await show_password.is_visible():await show_password.check(timeout=5000)
    await page.locator('#txtSenha').fill(credentials['password'])
    await challenge(page)
-   if await page.locator('#txtLogin').input_value()!=credentials['username'] or await page.locator('#txtSenha').input_value()!=credentials['password']:
+   if (not two_step and await page.locator('#txtLogin').input_value()!=credentials['username']) or await page.locator('#txtSenha').input_value()!=credentials['password']:
     raise Review('sessao_expirada','Campo de login ou senha não preservado após aguardar a atualização do formulário. Nenhuma credencial foi registrada no log.',{'retryable_login':True})
    # The validated success flow navigates to LoginSelecao.aspx.
-   async with page.expect_response(lambda r: r.request.method=='POST' and urlsplit(r.url).hostname=='govbahia.consigx.com.br' and urlsplit(r.url).path in ('/','/Default.aspx'),timeout=25000) as submitted:
+   async with page.expect_response(lambda r: r.request.method=='POST' and urlsplit(r.url).hostname==host and urlsplit(r.url).path in ('/','/Default.aspx','/LoginSegundaEtapa.aspx'),timeout=25000) as submitted:
     await page.locator('#Entrar').click(no_wait_after=True)
    response=await submitted.value
    await response.finished()
    await page.wait_for_load_state('domcontentloaded')
+   if two_step:
+    # Na segunda etapa a senha vai por postback assíncrono ("processing..."):
+    # espera a seleção de convênio ou um aviso aparecer antes de inspecionar.
+    try:await page.locator('#gvOrgao:visible, #descricaoOrgaoLabel:visible, #ucAjaxModalPopup1_PanelPopup:visible, #ucAjaxModalPopupConfirmacao1_PanelPopup:visible').first.wait_for(state='visible',timeout=20000)
+    except Exception:pass
    await challenge(page);await dismiss_cookies(page)
   await report_step(on_step,22,'Confirmar resposta do login ConsigX')
   await inspect_login_notice(page,credentials)
@@ -201,8 +248,9 @@ async def login(page,credentials,on_step=None,convenio='tjba'):
    # A full document navigation is not required for a successful selection.
    await page.locator('#descricaoOrgaoLabel').wait_for(state='visible',timeout=20000)
    await assert_convenio(page,convenio)
+ await confirm_notices(page)
  await report_step(on_step,28,'Abrir formulário de consulta TJBA')
- await page.goto(BASE+PATH,wait_until='domcontentloaded',timeout=20000)
+ await page.goto(portal(convenio)+PATH,wait_until='domcontentloaded',timeout=20000)
  await dismiss_cookies(page);await challenge(page)
  await page.locator(SEARCH).wait_for(state='visible',timeout=12000)
  await page.locator(CPF).wait_for(state='visible',timeout=12000)
@@ -241,7 +289,7 @@ async def prepare(page,convenio='tjba'):
  if not await page.locator(CPF).is_visible() or not await page.locator(SEARCH).is_visible():
   back=page.locator('#body_voltarButton')
   if await back.is_visible():await back.click();await page.locator(SEARCH).wait_for(state='visible',timeout=12000)
-  else:await page.goto(BASE+PATH,wait_until='domcontentloaded',timeout=20000)
+  else:await page.goto(portal(convenio)+PATH,wait_until='domcontentloaded',timeout=20000)
  if not await page.locator(CPF).is_visible() or not await page.locator(SEARCH).is_visible():
   if await page.locator('#txtSenha').is_visible():
    raise Review('sessao_expirada','O portal voltou ao login antes da pesquisa.',{'diagnostic_code':'SESSAO_EXPIRADA_ANTES_CONSULTA'})
@@ -297,7 +345,7 @@ async def consult(page,cpf,on_step=None,convenio='tjba'):
  await page.locator(CPF).fill(normalize_cpf(cpf))
  await report_step(on_step,50,'Enviar pesquisa e aguardar retorno ConsigX')
  # Wait for an actual postback response, never accept old details from a previous CPF.
- async with page.expect_response(lambda r: r.request.method=='POST' and urlsplit(r.url).hostname=='govbahia.consigx.com.br',timeout=20000) as pending:
+ async with page.expect_response(lambda r: r.request.method=='POST' and urlsplit(r.url).hostname==portal_host(convenio),timeout=20000) as pending:
   await page.locator(SEARCH).click()
  response=await pending.value
  if await response.finished():
@@ -309,7 +357,7 @@ async def consult(page,cpf,on_step=None,convenio='tjba'):
  await page.wait_for_function("""()=>{
  const visible=s=>{const e=document.querySelector(s);return !!e&&e.getClientRects().length>0};
  const body=document.body.innerText.toLowerCase();
- return visible('#body_servidorGridView')||visible('#body_rptMargens1_headerservico1_0')||visible('#txtSenha')||/servidor n[aã]o encontrado|nenhum servidor encontrado|cpf n[aã]o encontrado/.test(body);
+ return visible('#body_servidorGridView')||visible('#body_rptMargens1_headerservico1_0')||visible('#body_rptMargens_headerservico_0')||visible('#txtSenha')||/servidor n[aã]o encontrado|nenhum servidor encontrado|cpf n[aã]o encontrado/.test(body);
  }""",timeout=15000)
  await challenge(page)
  if await page.locator('#txtSenha').is_visible():raise Review('sessao_expirada','A sessão do portal expirou durante a consulta.')
@@ -327,9 +375,10 @@ async def consult(page,cpf,on_step=None,convenio='tjba'):
  await page.wait_for_function("""()=>{
  const visible=s=>{const e=document.querySelector(s);return !!e&&e.getClientRects().length>0};
  const situation=document.querySelector('#body_txtSituacao');
- return visible('#body_rptMargens1_headerservico1_0')||(!!situation&&/migrad/i.test(situation.value||situation.innerText||''));
+ return visible('#body_rptMargens1_headerservico1_0')||visible('#body_rptMargens_headerservico_0')||(!!situation&&/migrad/i.test(situation.value||situation.innerText||''));
  }""",timeout=12000)
  fields={k:await value(page,s) for k,s in FIELDS.items()}
+ fields.update({k:v for k,s in EXTRA_FIELDS.items() if (v:=await value(page,s))})
  # Where available, verify the returned CPF as well as the completed postback.
  returned=await value(page,RESULT_CPF)
  if not returned or normalize_cpf(returned)!=normalize_cpf(cpf):raise Review('erro','O CPF retornado pelo portal não corresponde à consulta.')

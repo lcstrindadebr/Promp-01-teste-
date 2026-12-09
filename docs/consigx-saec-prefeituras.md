@@ -27,4 +27,28 @@ Consignatária exibida: BANCO - DAYCOVAL · Tipo de acesso: CORRESPONDENTE.
 ## Observações
 
 - Manutenção programada informada no portal: 11/12/2026 18:00 até 13/12/2026 23:59.
-- Próximo passo: mapear a consulta de margem dentro do convênio (começando por Camaçari).
+- Testado em 08/12/2026 com um CPF de Camaçari: 4 matrículas (1 ativa), margem lida corretamente.
+
+## Consulta (igual ao Governo da Bahia)
+
+5. Avisos do convênio abrem ao entrar (`#body_ucModalPopupAvisos1_btnConfirmarPopup`,
+   "Confirmar leitura"): o robô confirma e segue.
+6. `/Margem/ConsultaMargem.aspx` — CPF em `#body_cpfTextBox`, `#body_pesquisarButton`.
+7. Várias matrículas: lista `#body_servidorGridView`; o robô escolhe a única **Ativa**.
+8. `/Margem/ConsultaMargemDados.aspx` — dados do servidor e margens. A tabela usa
+   `#body_rptMargens_headerservico_0` (empréstimo) e `_1` (cartão); no Governo é
+   `rptMargens1_headerservico1_N`.
+
+## Diferenças tratadas no robô (`vps/tjba.py`)
+
+- Login em duas etapas (usuário → "Próxima" → senha).
+- "Usuário já logado, deseja desconectar…": aqui o robô **clica** em Confirmar
+  (Enter dispara o botão Entrar com a senha vazia).
+- Dados coletados: margem bruta (total) e disponível de empréstimo e cartão, tipo de
+  servidor (ex.: ESTATUTARIO - SAUDE - GERAL), situação, matrícula, data de
+  admissão e lotação.
+
+## Códigos no sistema
+
+`pm_camacari`, `pm_feira_santana`, `pm_salvador` (UF BA, provedor ConsigX) —
+migração `supabase/upgrade_consigx_prefeituras.sql`.
