@@ -717,3 +717,37 @@ td:has(>.row-action){width:1%;white-space:nowrap}
 .boleto-novo-linha>div{flex:0 1 320px}
 .boletos-table .cell-sub{display:block}
 #boletos>.card+.card{margin-top:16px}
+
+/* Revisão pedida pelo atendente: etiquetas, pedidos esperando o usuário e o aviso que desce do topo. */
+.rev-tag{display:inline-flex;align-items:center;gap:4px;margin:4px 4px 0 0;padding:2px 8px;border-radius:var(--radius-full);font-size:12px;font-weight:600;line-height:1.4}
+.rev-espera{background:var(--c-warning-50);color:var(--c-warning-800);border:1px solid var(--c-warning-200)}
+.rev-respondida{background:var(--c-info-100);color:var(--c-info-600);border:1px solid color-mix(in srgb,var(--c-info-600) 25%,transparent)}
+.at-card .rev-tag{display:flex;width:fit-content;margin:6px 0 0}
+.boletos-table tr.rev-row td{background:var(--c-warning-50)}
+.boletos-table td .rev-tag{display:flex;width:fit-content}
+.rev-pendentes{border-left:4px solid var(--c-warning-600)}
+.rev-list{display:grid;gap:10px}
+.rev-item{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:12px 14px;border:1px solid var(--c-line);border-radius:var(--radius-md);background:var(--c-surface)}
+.rev-item h3{margin:6px 0 2px;font-size:15px}
+.rev-item h3 small{font-weight:400;color:var(--c-text-2)}
+.rev-item p{margin:2px 0 4px}
+.rev-pedido{margin:12px 0;padding:10px 12px;border-radius:var(--radius-md);background:var(--c-warning-50);border:1px solid var(--c-warning-200)}
+.rev-pedido p{margin:6px 0 0;color:var(--c-warning-800)}
+.at-revisao{margin:14px 0;border:1px dashed var(--c-line-strong);border-radius:var(--radius-md);padding:8px 12px}
+.at-revisao summary{cursor:pointer;font-weight:600}
+.at-revisao form{margin-top:10px;display:grid;gap:8px}
+.at-revisao-box{margin:14px 0;padding:12px 14px;border-radius:var(--radius-md)}
+.at-revisao-box h3{margin:0 0 4px;font-size:15px}
+.at-revisao-box p{margin:4px 0}
+.at-revisao-box.espera{background:var(--c-warning-50);border:1px solid var(--c-warning-200);color:var(--c-warning-800)}
+.at-revisao-box.respondida{background:var(--c-info-100);border:1px solid color-mix(in srgb,var(--c-info-600) 25%,transparent)}
+.rev-notice{position:fixed;top:12px;left:50%;z-index:1000;display:flex;align-items:center;gap:12px;width:min(560px,calc(100vw - 32px));padding:12px 14px;
+ background:var(--c-surface);color:var(--c-text);border:1px solid var(--c-warning-200);border-left:4px solid var(--c-warning-600);border-radius:var(--radius-lg);
+ box-shadow:var(--shadow-md);transform:translate(-50%,-140%);opacity:0;transition:transform .35s cubic-bezier(.2,.8,.2,1),opacity .35s}
+.rev-notice.is-in{transform:translate(-50%,0);opacity:1}
+.rev-notice>svg{flex:none;color:var(--c-warning-600)}
+.rev-notice>div{display:grid;gap:2px;flex:1;min-width:0}
+.rev-notice span{color:var(--c-text-2);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rev-notice .rev-notice-close{border:0;background:none;font-size:20px;line-height:1;padding:4px 6px;cursor:pointer;color:var(--c-text-2)}
+@media (prefers-reduced-motion:reduce){.rev-notice{transition:opacity .2s}}
+@media (max-width:640px){.rev-item{flex-direction:column;align-items:flex-start}}

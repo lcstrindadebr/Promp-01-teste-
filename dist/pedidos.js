@@ -28,6 +28,11 @@
  const bankName=id=>({digimais:'Digi+',master:'Master'})[id]||id;
  const kind=p=>p.modulo==='boleto'?'Boleto · '+bankName(p.provedor):'Saldo · '+bankName(p.provedor);
  const open=p=>['aguardando','processando','solicitado'].includes(p.status);
+ // Revisão pedida pelo atendente (upgrade_atendimento_revisao.sql): 'espera' = aguardando o usuário; 'respondida' = voltou ao atendente.
+ const motivos={endereco:'Endereço incorreto',contrato:'Dados do contrato incorretos',telefone:'Telefone inválido',
+  dados_cliente:'Dados do cliente incorretos',protocolo:'Falta o protocolo do 0800',documento:'Falta um documento',outro:'Outro'};
+ const revisao=p=>!p?.revisao_motivo||!open(p)?null:p.revisao_respondida_em?'respondida':'espera';
+ const motivoNome=p=>motivos[p.revisao_motivo]||p.revisao_motivo;
  const access=()=>typeof currentAccess==='object'&&currentAccess?currentAccess:null;
  const isAdmin=()=>authenticated&&access()?.role==='admin'&&access()?.active;
  const can=key=>authenticated&&(isAdmin()||Boolean(access()?.active&&access()?.tenant?.permissions?.includes(key)));
@@ -52,7 +57,7 @@
    const rows=await sbRequest('/rest/v1/pedidos?select=*&order=created_at.desc&limit=200');
    if(at!==authEpoch)return;
    const answered=loaded?rows.filter(p=>!open(p)&&open({status:lastStatus.get(p.id)||''})):[];
-   pedidos=rows;loaded=true;index();
+   pedidos=rows;loaded=true;index();renderPendentes();
    lastStatus=new Map(rows.map(p=>[p.id,p.status]));
    if(answered.length)toast(answered.length===1?`Pedido respondido: ${kind(answered[0])} de ${answered[0].nome}.`:`${answered.length} pedidos foram respondidos.`);
    if(typeof render==='function'&&['home','campaigns'].includes(currentPage))render();
@@ -95,7 +100,7 @@
    saldo:done&&r.saldo_liquidacao!=null?Number(r.saldo_liquidacao):null,
    valorParcela:done&&r.valor_parcela!=null?Number(r.valor_parcela):(p.valor_parcela==null?null:Number(p.valor_parcela)),
    parcelas:done?r.total_parcelas??null:null,
-   message:[open(p)?'Atendimento manual':'',typeof r.fatura_enquadrada==='boolean'?`Fatura enquadrada: ${r.fatura_enquadrada?'sim':'não'} · Saldo credor: ${r.saldo_credor?'sim':'não'}`:'',
+   message:[revisao(p)==='espera'?'Precisa da sua ação: '+motivoNome(p):'',open(p)?'Atendimento manual':'',typeof r.fatura_enquadrada==='boolean'?`Fatura enquadrada: ${r.fatura_enquadrada?'sim':'não'} · Saldo credor: ${r.saldo_credor?'sim':'não'}`:'',
     p.resposta?'Atendente: '+p.resposta:''].filter(Boolean).join(' · ')};
  }
  const baseIndividual=individualRecords;
@@ -134,6 +139,7 @@
  window.pedidoRowActions=function(r,primary,more){
   const p=r._pedido;
   if(p.status==='concluida')boletoParts(byPedido.get(p.id),`<button type="button" class="primary" data-boleto-pedido="${esc(p.id)}">Solicitar boleto</button>`,primary,more);
+  if(revisao(p)==='espera')primary.unshift(`<button type="button" class="primary" data-revisao-open="${esc(p.id)}">Revisar pedido</button>`);
   if(p.status==='aguardando')primary.push(`<button type="button" data-pedido-cancel="${esc(p.id)}">Cancelar pedido</button>`);
  };
  window.boletoAction=r=>{const primary=[],more=[];boletoRowActions(r,primary,more);return primary.concat(more).join('');};
@@ -310,16 +316,18 @@
   };
  }
 
- // ---------- Boleto de quitação: pedir o boleto direto, sem consultar o saldo antes ----------
+ // ---------- Solicitação de boleto: pedir o boleto direto, sem consultar o saldo antes ----------
  const navModules=document.querySelector('aside nav .nav-modules');
  const boletoNav=document.createElement('button');boletoNav.type='button';boletoNav.dataset.page='boletos';
- boletoNav.title='Boleto de quitação';boletoNav.setAttribute('aria-label','Boleto de quitação');boletoNav.hidden=true;
- boletoNav.innerHTML='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/></svg><span>Boleto de quitação</span>';
+ boletoNav.title='Solicitação de boleto';boletoNav.setAttribute('aria-label','Solicitação de boleto');boletoNav.hidden=true;
+ boletoNav.innerHTML='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/></svg><span>Solicitação de boleto</span><b class="nav-badge" hidden></b>';
  boletoNav.onclick=()=>navigate('boletos');
  if(navModules)navModules.after(boletoNav);else document.querySelector('aside nav button[data-page="settings"]')?.before(boletoNav);
  const boletoPage=document.createElement('section');boletoPage.id='boletos';boletoPage.className='hide';boletoPage.setAttribute('aria-labelledby','boletosTitle');
- boletoPage.innerHTML=`<header class="page-head"><div><h1 id="boletosTitle">Boleto de quitação</h1><p>Peça o boleto direto, sem consultar o saldo antes. Um atendente emite o boleto no banco e a resposta aparece aqui.</p></div>
+ boletoPage.innerHTML=`<header class="page-head"><div><h1 id="boletosTitle">Solicitação de boleto</h1><p>Peça o boleto de quitação direto, sem consultar o saldo antes. Um atendente emite o boleto no banco e a resposta aparece aqui.</p></div>
   <div class="page-actions"><button type="button" data-boletos-refresh>Atualizar</button></div></header>
+ <section class="card rev-pendentes" id="revPendentes" hidden aria-labelledby="revPendentesTitle"><div class="heading"><div><h2 id="revPendentesTitle">Precisam da sua ação</h2>
+  <p>O atendente precisa que você confira ou corrija estes pedidos. Depois da sua resposta, o pedido volta para o atendimento.</p></div></div><div id="revPendentesList" class="rev-list"></div></section>
  <section class="card boleto-novo"><h2>Novo pedido de boleto</h2>
   <form id="boletoDiretoForm" novalidate>
    <fieldset class="consultation-options"><legend>Banco</legend><div class="consultation-options-grid">
@@ -335,12 +343,26 @@
  $('#settings')?.before(boletoPage);
  function renderBoletos(){
   const rows=pedidos.filter(p=>p.modulo==='boleto');
-  $('#boletosRows').innerHTML=rows.length?rows.map(p=>`<tr><td>${esc(new Date(p.created_at).toLocaleString('pt-BR'))}</td>
+  renderPendentes();
+  $('#boletosRows').innerHTML=rows.length?rows.map(p=>`<tr${revisao(p)==='espera'?' class="rev-row"':''}><td>${esc(new Date(p.created_at).toLocaleString('pt-BR'))}</td>
    <td><strong>${esc(p.nome)}</strong><span class="cell-sub">${esc(cpfText(p.cpf))}${p.convenio?' · '+esc(p.convenio):''}</span></td>
    <td>${esc(bankName(p.provedor))}<span class="cell-sub">${esc(produtoNome(p.produto))} · ${p.dados?.direto?'pedido direto':'depois do saldo'}</span></td>
-   <td>${pill(p)}</td><td>${resultCell(p)}</td>
-   <td>${p.status==='aguardando'?`<button type="button" data-pedido-cancel="${esc(p.id)}">Cancelar</button>`:''}</td></tr>`).join('')
+   <td>${pill(p)}${revTag(p)}</td><td>${resultCell(p)}</td>
+   <td>${revisao(p)==='espera'?`<button type="button" class="primary" data-revisao-open="${esc(p.id)}">Revisar</button>`:''}${p.status==='aguardando'?`<button type="button" data-pedido-cancel="${esc(p.id)}">Cancelar</button>`:''}</td></tr>`).join('')
    :'<tr><td colspan="6" class="muted">Nenhum pedido de boleto ainda. Use o formulário acima para pedir o primeiro.</td></tr>';
+ }
+ const revTag=p=>revisao(p)==='espera'?`<span class="rev-tag rev-espera">Precisa da sua ação</span>`:revisao(p)==='respondida'?`<span class="rev-tag rev-respondida">Revisão enviada</span>`:'';
+ // Pedidos (boleto e saldo Master) esperando a ação do usuário, no topo da página.
+ function renderPendentes(){
+  const box=$('#revPendentes'),list=pedidos.filter(p=>revisao(p)==='espera');
+  box.hidden=!list.length;
+  $('#revPendentesList').innerHTML=list.map(p=>`<article class="rev-item"><div><span class="rev-tag rev-espera">${esc(motivoNome(p))}</span>
+   <h3>${esc(p.nome)} <small>${esc(kind(p))} · ${esc(cpfText(p.cpf))}</small></h3>${p.revisao_detalhe?`<p>${esc(p.revisao_detalhe)}</p>`:''}
+   <small class="muted">Pedido pelo atendente em ${esc(day(p.revisao_pedida_em))}</small></div>
+   <button type="button" class="primary" data-revisao-open="${esc(p.id)}">Revisar</button></article>`).join('');
+  const n=pedidos.filter(p=>p.modulo==='boleto'&&revisao(p)==='espera').length,b=boletoNav.querySelector('.nav-badge');
+  b.hidden=!n;b.textContent=n>99?'99+':String(n);
+  boletoNav.setAttribute('aria-label',n?`Solicitação de boleto, ${n} pedido(s) precisam da sua ação`:'Solicitação de boleto');
  }
  $('#boletoDiretoCpf').addEventListener('input',e=>{const d=e.target.value.replace(/\D/g,'').slice(0,11);
   e.target.value=d.replace(/^(\d{3})(\d)/,'$1.$2').replace(/^(\d{3})\.(\d{3})(\d)/,'$1.$2.$3').replace(/\.(\d{3})(\d{1,2})$/,'.$1-$2');});
@@ -355,6 +377,106 @@
    onDone:()=>{$('#boletoDiretoCpf').value='';}});
  };
  boletoPage.addEventListener('click',e=>{if(e.target.closest('[data-boletos-refresh]'))loadPedidos(true);});
+
+ // ---------- Revisão pedida pelo atendente: o usuário corrige e responde ----------
+ // Campos que cada motivo deixa corrigir (os mesmos do formulário do boleto).
+ const camposRevisao={
+  endereco:[['cep','CEP','inputmode="numeric" maxlength="9"'],['logradouro','Rua / avenida','maxlength="160"'],['numero','Número','maxlength="20"'],
+   ['complemento','Complemento <small>(se houver)</small>','maxlength="80"',true],['bairro','Bairro','maxlength="160"'],['cidade','Cidade','maxlength="160"'],['uf','Estado (UF)','maxlength="2"']],
+  contrato:[['email','E-mail usado no contrato','type="email" maxlength="160"'],['valor_parcela','Valor da parcela do cartão (R$)','inputmode="decimal"']],
+  telefone:[['telefone','Telefone','inputmode="tel" maxlength="20"']],
+  dados_cliente:[['nome','Nome completo','maxlength="160"'],['convenio','Convênio','maxlength="120"'],['data_nascimento','Data de nascimento','type="date"']],
+  protocolo:[['protocolo','Número do protocolo do 0800 Master','maxlength="40"']]};
+ function valorAtual(p,k){
+  const v=k in (p.dados||{})?p.dados[k]:k==='telefone'?p.telefone:k==='nome'?p.nome:k==='convenio'?p.convenio:k==='valor_parcela'?p.valor_parcela:'';
+  if(v==null)return '';
+  if(k==='cep')return String(v).replace(/^(\d{5})(\d{3})$/,'$1-$2');
+  if(k==='telefone')return phone(v);
+  if(k==='valor_parcela')return moneyInput(v);
+  return String(v);
+ }
+ function revisaoDialog(p){
+  const campos=camposRevisao[p.revisao_motivo]||[];
+  const dialog=document.createElement('dialog');dialog.className='boleto-dialog rev-dialog';dialog.setAttribute('aria-labelledby','revDialogTitle');
+  dialog.innerHTML=`<form method="dialog" novalidate><h2 id="revDialogTitle">Revisar pedido · ${esc(p.nome)}</h2>
+   <p class="muted">${esc(kind(p))} · ${esc(cpfText(p.cpf))}</p>
+   <div class="rev-pedido"><span class="rev-tag rev-espera">${esc(motivoNome(p))}</span>
+    <p>${esc(p.revisao_detalhe||'O atendente pediu que você confira este pedido.')}</p></div>
+   ${campos.length?`<fieldset class="boleto-bloco"><legend>Corrija os dados</legend><div class="boleto-grid">${campos.map(([k,label,attrs,opcional])=>
+    `<div class="boleto-field"><label class="field" for="rev_${k}">${label}</label><input id="rev_${k}" name="${k}" value="${esc(valorAtual(p,k))}" ${attrs}${opcional?'':' required'}></div>`).join('')}</div></fieldset>`:''}
+   <label class="field" for="revResposta">Mensagem para o atendente <small>${campos.length?'(opcional)':''}</small></label>
+   <textarea id="revResposta" maxlength="1000" rows="3" placeholder="${campos.length?'Ex.: corrigi o número da casa.':'Responda ao atendente.'}"></textarea>
+   <p class="boleto-status" role="status"></p>
+   <div class="actions"><button type="submit" value="cancel">Depois</button><button type="button" class="primary" data-rev-send>Enviar ao atendente</button></div></form>`;
+  document.body.append(dialog);dialog.addEventListener('close',()=>dialog.remove());
+  const status=dialog.querySelector('.boleto-status'),send=dialog.querySelector('[data-rev-send]');
+  send.onclick=async()=>{
+   const dados={};
+   for(const [k,,,opcional] of campos){
+    const input=dialog.querySelector(`[name="${k}"]`),v=input.value.trim();
+    if(!v&&!opcional){status.textContent='Preencha todos os campos.';input.focus();return;}
+    if(v!==valorAtual(p,k))dados[k]=v;
+   }
+   const resposta=dialog.querySelector('#revResposta').value.trim();
+   if(!resposta&&!Object.keys(dados).length){status.textContent=campos.length?'Corrija algum dado ou escreva uma mensagem ao atendente.':'Escreva uma resposta ao atendente.';dialog.querySelector(campos.length?'input':'textarea').focus();return;}
+   send.disabled=true;status.textContent='Enviando…';
+   try{
+    await rpc('pedido_revisao_responder',{p_id:p.id,p_resposta:resposta||null,p_dados:dados});
+    dialog.close();toast('Revisão enviada. O pedido voltou para o atendimento.');
+    hideNotice();await loadPedidos(true);checkRevisoes(true);
+   }catch(error){status.textContent=error.message||'Não foi possível enviar.';send.disabled=false;}
+  };
+  if(typeof dialog.showModal==='function')dialog.showModal();else dialog.open=true;
+  dialog.querySelector('input,textarea')?.focus();
+ }
+ async function abrirRevisao(id){
+  let p=pedidos.find(x=>x.id===id);
+  if(!p){await loadPedidos(true);p=pedidos.find(x=>x.id===id);}
+  if(!p)return toast('Pedido não encontrado.');
+  if(revisao(p)!=='espera')return toast('Este pedido não está mais esperando uma revisão sua.');
+  revisaoDialog(p);
+ }
+ document.addEventListener('click',e=>{const b=e.target.closest?.('[data-revisao-open]');if(b){e.preventDefault();abrirRevisao(b.dataset.revisaoOpen);}});
+
+ // Aviso ao entrar: desce do topo, fica alguns segundos e some. Reaparece só quando chega uma revisão nova.
+ const notice=document.createElement('div');notice.className='rev-notice';notice.setAttribute('role','status');notice.setAttribute('aria-live','polite');notice.hidden=true;
+ document.body.append(notice);
+ let noticeTimer=0,avisados=new Set(),revEpoch=-1,checking=false;
+ function hideNotice(){clearTimeout(noticeTimer);notice.classList.remove('is-in');noticeTimer=setTimeout(()=>{notice.hidden=true;},400);}
+ function showNotice(list){
+  clearTimeout(noticeTimer);
+  const first=list[0],n=list.length;
+  notice.innerHTML=`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17v.01"/></svg>
+   <div><strong>${n===1?'Um pedido precisa da sua ação':n+' pedidos precisam da sua ação'}</strong>
+   <span>${esc(first.nome)} · ${esc(motivos[first.motivo]||first.motivo)}${n>1?` e mais ${n-1}`:''}</span></div>
+   <button type="button" class="primary" data-notice-go>${n===1?'Revisar':'Ver pedidos'}</button><button type="button" class="rev-notice-close" data-notice-close aria-label="Fechar aviso">×</button>`;
+  notice.hidden=false;void notice.offsetWidth;notice.classList.add('is-in');
+  noticeTimer=setTimeout(hideNotice,9000);
+  notice.dataset.first=first.id;notice.dataset.count=String(n);
+ }
+ notice.addEventListener('mouseenter',()=>clearTimeout(noticeTimer));
+ notice.addEventListener('mouseleave',()=>{if(!notice.hidden)noticeTimer=setTimeout(hideNotice,4000);});
+ notice.addEventListener('click',e=>{
+  if(e.target.closest('[data-notice-close]'))return hideNotice();
+  if(!e.target.closest('[data-notice-go]'))return;
+  hideNotice();
+  if(notice.dataset.count==='1'||boletoNav.hidden)abrirRevisao(notice.dataset.first);else navigate('boletos');
+ });
+ // Pergunta ao banco quais pedidos esperam o usuário; avisa só dos que ainda não foram avisados nesta sessão.
+ async function checkRevisoes(quiet){
+  if(!authenticated||checking||isAdmin()&&!access()?.tenant)return;
+  if(revEpoch!==authEpoch){avisados=new Set();revEpoch=authEpoch;}
+  checking=true;const at=authEpoch;
+  try{
+   const list=await rpc('pedidos_revisao_pendentes');
+   if(at!==authEpoch||!Array.isArray(list))return;
+   const novos=list.filter(x=>!avisados.has(x.id));
+   for(const x of list)avisados.add(x.id);
+   if(novos.length&&!quiet){showNotice(list);if(!loaded||currentPage==='boletos')loadPedidos(true);}
+  }catch{}finally{checking=false;}
+ }
+ window.checkRevisoes=checkRevisoes;
+ window.mostrarAvisoRevisao=showNotice;
 
  // ---------- Atendimento (equipe ApoiarCred) ----------
  const nav=document.querySelector('aside nav');
@@ -426,12 +548,34 @@
    :`<button type="button" data-at-open="${esc(p.id)}">Ver</button>`;
   return `<article class="at-card atendimento-item at-${esc(p.modulo)}${col==='fila'&&i===0?' is-next':''}" data-at-item="${esc(p.id)}">
    <div class="at-card-top"><span class="at-tag">${esc(kind(p))}</span>${wait}</div>
+   ${atRevTag(p)}
    ${col==='fila'&&i===0?'<span class="at-next">Próximo da fila</span>':''}
    <h3><button type="button" class="at-card-link" data-at-open="${esc(p.id)}">${esc(p.nome)}</button></h3>
    <p class="at-cpf">${esc(cpfText(p.cpf))}</p>
    ${chave(p)?`<p class="at-chave">${esc(chave(p))}</p>`:''}
    <div class="at-card-foot"><span class="at-meta">${esc(p.empresa||'—')}${p.atendente&&col!=='fila'?' · '+esc(p.atendente):''}</span>${acao}</div>
   </article>`;
+ }
+ function atRevTag(p){
+  const st=revisao(p);if(!st)return '';
+  return st==='espera'?`<span class="rev-tag rev-espera" title="${esc(p.revisao_detalhe||'')}">Aguardando o usuário · ${esc(motivoNome(p))}</span>`
+   :`<span class="rev-tag rev-respondida">Usuário respondeu</span>`;
+ }
+ // Bloco de revisão no detalhe do pedido: pedir ao usuário, ver a resposta ou retirar o pedido.
+ function revisaoBloco(p){
+  if(!open(p)||p.status==='aguardando')return '';
+  const st=revisao(p);
+  const form=(titulo,aberto)=>`<details class="at-revisao"${aberto?' open':''}><summary>${titulo}</summary>
+   <form data-at-revisao="${esc(p.id)}"><label class="field">O que precisa ser revisto<select name="motivo" required><option value="">Escolha</option>
+    ${Object.entries(motivos).map(([k,v])=>`<option value="${k}">${esc(v)}</option>`).join('')}</select></label>
+    <label class="field">Explique para o usuário <small>(aparece no aviso dele)</small><textarea name="detalhe" maxlength="500" rows="2" placeholder="Ex.: o CEP não bate com a rua. Confira o endereço do contrato."></textarea></label>
+    <div class="actions"><button type="submit">Enviar ao usuário</button><span class="muted" role="status"></span></div></form></details>`;
+  if(st==='espera')return `<section class="at-revisao-box espera"><h3>Aguardando o usuário · ${esc(motivoNome(p))}</h3>
+   ${p.revisao_detalhe?`<p>${esc(p.revisao_detalhe)}</p>`:''}<small>Pedido em ${esc(day(p.revisao_pedida_em))}. O usuário é avisado ao entrar no sistema.</small>
+   <div class="actions"><button type="button" data-at-revisao-retirar="${esc(p.id)}">Retirar o pedido de revisão</button></div></section>`;
+  if(st==='respondida')return `<section class="at-revisao-box respondida"><h3>Usuário respondeu · ${esc(motivoNome(p))}</h3>
+   ${p.revisao_resposta?`<p>“${esc(p.revisao_resposta)}”</p>`:''}<small>Respondido em ${esc(day(p.revisao_respondida_em))}. Os dados acima já estão corrigidos.</small></section>${form('Pedir outra revisão',false)}`;
+  return form('Precisa de algo do usuário? Pedir revisão',false);
  }
  function visiveis(rows){
   const q=busca.trim().toLowerCase(),d=q.replace(/\D/g,'');
@@ -444,7 +588,7 @@
   $('#atResumo').innerHTML=[
    ['Na fila',naFila.length,naFila.length?`${naFila.filter(p=>p.modulo==='saldo').length} saldo · ${naFila.filter(p=>p.modulo==='boleto').length} boleto`:'Nenhum esperando',''],
    ['Espera mais longa',antigo?waited(antigo.created_at):'—',antigo?esc(antigo.nome):'Fila vazia',antigo?espera(antigo.created_at):''],
-   ['Em atendimento',andamento.length,andamento.length?'Aguardando resposta':'Ninguém em atendimento',''],
+   ['Em atendimento',andamento.length,andamento.length?`${andamento.filter(p=>revisao(p)==='espera').length} aguardando o usuário · ${andamento.filter(p=>revisao(p)==='respondida').length} respondidos por ele`:'Ninguém em atendimento',''],
    ['Respondidos hoje',feitos,`${respondidos.length} nos últimos 30 dias`,'']
   ].map(([t,v,s,tone])=>`<div class="at-kpi${tone?' '+tone:''}"><span>${t}</span><strong>${esc(v)}</strong><small>${s}</small></div>`).join('');
  }
@@ -480,12 +624,13 @@
  function renderDrawer(id,refresh){
   const p=fila.find(x=>x.id===id);if(!p){if(drawer.open)closeDrawer();return;}
   // Não apaga o que o atendente está digitando numa atualização automática.
-  if(refresh&&drawer.querySelector('form[data-at-answer]')&&open(p)&&p.status!=='aguardando')return;
+  if(refresh&&(drawer.querySelector('form[data-at-answer]')||drawer.querySelector('details.at-revisao[open]'))&&open(p)&&p.status!=='aguardando')return;
   drawerId=id;
   drawer.innerHTML=`<header class="at-drawer-head"><div><span class="at-tag">${esc(kind(p))}</span><h2 id="atDrawerTitle">${esc(p.nome)}</h2><p class="at-cpf">${esc(cpfText(p.cpf))}</p></div>
    <div class="at-drawer-state">${pill(p)}<button type="button" class="at-close" data-at-close aria-label="Fechar">×</button></div></header>
    <div class="at-drawer-body">${detalhes(p)}
    ${p.observacao?`<p class="atendimento-obs"><b>Observação:</b> ${esc(p.observacao)}</p>`:''}
+   ${revisaoBloco(p)}
    ${open(p)?(p.status==='aguardando'?`<div class="actions"><button type="button" class="primary" data-at-take="${esc(p.id)}">Assumir pedido</button><span class="muted">Assuma para responder.</span></div>`:answerForm(p))
     :`<div class="atendimento-final">${resultCell(p)}</div>`}</div>`;
   if(!drawer.open){if(typeof drawer.showModal==='function')drawer.showModal();else drawer.open=true;}
@@ -526,8 +671,25 @@
   const t=e.target.closest('button');if(!t)return;
   if(t.matches('[data-at-close]'))closeDrawer();
   else if(t.dataset.atTake)assumir(t);
+  else if(t.dataset.atRevisaoRetirar){
+   t.disabled=true;
+   rpc('atendimento_pedir_revisao',{p_id:t.dataset.atRevisaoRetirar,p_motivo:null}).then(()=>{toast('Pedido de revisão retirado.');return loadFila();})
+    .then(()=>renderDrawer(t.dataset.atRevisaoRetirar)).catch(error=>{$('#atendimentoStatus').textContent=error.message;t.disabled=false;});
+  }
  });
  drawer.addEventListener('submit',async e=>{
+  const rv=e.target.closest('[data-at-revisao]');
+  if(rv){
+   e.preventDefault();
+   const data=Object.fromEntries(new FormData(rv)),status=rv.querySelector('[role="status"]'),button=rv.querySelector('button[type="submit"]');
+   if(!data.motivo){status.textContent='Escolha o que precisa ser revisto.';rv.querySelector('[name="motivo"]').focus();return;}
+   if(data.motivo==='outro'&&!data.detalhe.trim()){status.textContent='Explique o que o usuário precisa fazer.';rv.querySelector('[name="detalhe"]').focus();return;}
+   button.disabled=true;status.textContent='Enviando…';
+   try{await rpc('atendimento_pedir_revisao',{p_id:rv.dataset.atRevisao,p_motivo:data.motivo,p_detalhe:data.detalhe.trim()||null});
+    toast('Pedido de revisão enviado ao usuário.');rv.closest('details').open=false;await loadFila();renderDrawer(rv.dataset.atRevisao);}
+   catch(error){status.textContent=error.message||'Não foi possível pedir a revisão.';button.disabled=false;}
+   return;
+  }
   const f=e.target.closest('[data-at-answer]');if(!f)return;
   e.preventDefault();
   const data=Object.fromEntries(new FormData(f)),status=f.querySelector('[role="status"]'),button=f.querySelector('button[type="submit"]');
@@ -572,7 +734,7 @@
   const on=target==='atendimento',boletos=target==='boletos';
   page.classList.toggle('hide',!on);navButton.classList.toggle('active',on);
   boletoPage.classList.toggle('hide',!boletos);boletoNav.classList.toggle('active',boletos);
-  if(boletos){$('#pageBreadcrumb').textContent='Boleto de quitação';renderBoletos();loadPedidos(true);}
+  if(boletos){$('#pageBreadcrumb').textContent='Solicitação de boleto';renderBoletos();loadPedidos(true);}
   if(on){$('#pageBreadcrumb').textContent='Atendimento';renderFila();loadFila();}
   if(['home','campaigns'].includes(target))loadPedidos();
   return result;
@@ -585,6 +747,7 @@
   if(boletoNav.hidden&&currentPage==='boletos')navigate('dashboard');
   if(!isAdmin()&&currentPage==='atendimento')navigate('dashboard');
   if(authenticated&&!loaded)loadPedidos(true);
+  if(authenticated&&revEpoch!==authEpoch)checkRevisoes();
   if(isAdmin()&&!filaLoaded)loadFila();
   return result;
  };
@@ -592,6 +755,7 @@
   if(document.visibilityState==='hidden'||!authenticated)return;
   if(visible())loadPedidos(true);
   if(isAdmin())loadFila();
+  checkRevisoes();
  },30000);
  document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='hidden'&&visible())loadPedidos(true);});
  window.pedidosRefresh=()=>loadPedidos(true);
