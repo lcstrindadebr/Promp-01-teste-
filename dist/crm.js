@@ -1071,6 +1071,8 @@ async function crmOpenClientProfile(row,selectedId) {
     const [client]=await sbRequest(crmPath('crm_cadastros',{...lookup,limit:1}));
     if(!dialog.open||epoch!==authEpoch)return;
     if(!client)throw Error('Cadastro vinculado não encontrado.');
+    // Aberta pelo endereço (#/clientes/<id>): o título ganha o nome quando o cadastro chega.
+    if(!row.nome&&!row.cpf)dialog.querySelector('h2').textContent='Ficha · '+(client.nome||formatCpf(client.cpf));
     const scope={cpf:'eq.'+client.cpf,user_id:'eq.'+client.user_id};
     const sections=await Promise.allSettled([
       sbRequest(crmPath('crm_vinculos',{...scope,order:'confirmado_em.desc'})),
@@ -1086,7 +1088,7 @@ async function crmOpenClientProfile(row,selectedId) {
     else status.remove();
     const registration=crmElement('section','crm-profile-section');
     registration.append(crmElement('h3','','Cadastro'));
-    for (const [label,value] of [['Nome',client.nome],['CPF',formatCpf(row.cpf)],['Telefone',client.telefone],['Nascimento',client.data_nascimento?.split('-').reverse().join('/')]]) {
+    for (const [label,value] of [['Nome',client.nome],['CPF',formatCpf(row.cpf||client.cpf)],['Telefone',client.telefone],['Nascimento',client.data_nascimento?.split('-').reverse().join('/')]]) {
       registration.append(crmElement('p','',label+': '+(value||'Não informado')));
     }
     for(const agreement of agreements[0]?.convenios||[]) registration.append(crmElement('p','','Convênio: '+[agreement.nome,agreement.uf].filter(Boolean).join(' · ')));

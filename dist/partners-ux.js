@@ -3,7 +3,7 @@
 // Carrega depois de partners.js, promotora-modulos.js e promotora-margem.js.
 (()=>{
  const form=$('#partnerForm'),list=$('#partnerSummary'),step=$('#partnerStepModules');if(!form||!list||!step)return;
- for(const id of ['partnerModules','partnerMargem']){const box=document.getElementById(id);if(box)step.appendChild(box);}
+ for(const id of ['partnerModules','partnerMargem','partnerSaque']){const box=document.getElementById(id);if(box)step.appendChild(box);}
  const checked=id=>!!document.getElementById(id)?.checked;
  const value=id=>document.getElementById(id)?.value;
  const item=(on,title,detail)=>`<li class="${on?'on':'off'}"><strong>${escapeHTML(title)}</strong><span>${escapeHTML(detail)}</span></li>`;
@@ -21,7 +21,7 @@
   const quota={limited:(value('partnerSharedLimit')||'?')+' consultas por dia (compartilhadas)',unlimited:'Consultas ilimitadas',legacy:'Cotas anteriores por serviço'}[value('partnerQuotaMode')]||'';
   const saqueLoaded=!$('#pmBody')?.hidden,saque=checked('pmSaque');
   const banks=[...document.querySelectorAll('#pmSims [data-pm-sim]:checked')].map(b=>b.closest('label')?.querySelector('strong')?.textContent).filter(Boolean);
-  const margem=$('#pmgCount')?.textContent?.trim();
+  const margem=$('#pmgCount')?.textContent?.trim(),saqueConv=$('#psqBody')&&!$('#psqBody').hidden?$('#psqCount')?.textContent?.trim():'';
   list.innerHTML=[
    item(active,(value('partnerName')||'Novo parceiro').trim()||'Novo parceiro',(active?'Acesso ativo':'Acesso suspenso')+(trial?' · teste'+(until?' até '+until.split('-').reverse().join('/'):''):' · regular')),
    item(true,'Usuários',users),
@@ -31,11 +31,12 @@
    saqueLoaded?item(saque,'Saque complementar',saque?(banks.length?'Bancos: '+banks.join(', '):'Marque ao menos um banco'):'Não liberado')
     :item(false,'Saque complementar',editing?'Carregando…':'Configure depois de criar o parceiro'),
    margem?item(true,'Margem por convênio',margem):'',
+   saqueConv?item(true,'Saque por convênio',saqueConv):'',
    item(checked('partnerIntegrations'),'API e webhooks',checked('partnerIntegrations')?'Liberados':'Não liberados'),
   ].join('');
  }
  form.addEventListener('input',render);form.addEventListener('change',render);
- for(const id of ['pmSims','pmBody','pmgCount','partnerEditId']){const el=document.getElementById(id);if(el)new MutationObserver(render).observe(el,{childList:true,subtree:true,attributes:true,characterData:true});}
+ for(const id of ['pmSims','pmBody','pmgCount','psqCount','psqBody','partnerEditId']){const el=document.getElementById(id);if(el)new MutationObserver(render).observe(el,{childList:true,subtree:true,attributes:true,characterData:true});}
  const baseClear=clearPartnerForm;clearPartnerForm=function(...args){const r=baseClear(...args);render();return r;};
  const baseList=$('#partnerList').onclick;
  $('#partnerList').onclick=e=>{const r=baseList?.(e);if(e.target.dataset?.editPartner){render();$('.partner-editor')?.scrollIntoView({behavior:'smooth',block:'start'});}return r;};

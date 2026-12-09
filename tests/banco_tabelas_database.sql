@@ -12,6 +12,10 @@ insert into apoiarcred_private.tenant_grants(tenant_id,permission_key)
  select m.tenant_id,p.key from apoiarcred_private.tenant_members m cross join apoiarcred_private.permissions p
  where m.user_id in (select owner from bt) and (p.key='modulo.saque' or p.key like 'simulador.%')
  on conflict do nothing;
+-- Convênios do Saque liberados nas promotoras de teste (todos os que têm simulador).
+insert into apoiarcred_private.tenant_saque_convenios(tenant_id,convenio)
+ select distinct m.tenant_id,c.convenio from apoiarcred_private.tenant_members m cross join public.simulador_convenios c
+ where m.user_id in (select owner from bt) on conflict do nothing;
 insert into apoiarcred_private.tenant_provedor_api(tenant_id,provedor_id,credencial,configurado,teste_ok)
  select m.tenant_id,'amigoz','apoiarcred',true,true from apoiarcred_private.tenant_members m
  where m.user_id in (select owner from bt) on conflict do nothing;
@@ -90,7 +94,9 @@ begin
  if jsonb_array_length(r->'tabelas')<>0 then raise exception 'Produto sem tabela devolveu tabelas';end if;
  if jsonb_array_length(public.banco_tabelas_listar('aki_siape'))<>3 then raise exception 'Promotora não vê as tabelas do banco liberado';end if;
  select x into c from jsonb_array_elements(public.simuladores_config()) x where x->>'codigo'='aki_siape';
- if not (c->>'pronto')::boolean or jsonb_array_length(c->'tabelas')<>3 then raise exception 'AKI não ficou pronta: %',c;end if;
+ -- Na lista do painel só entram as tabelas dos convênios do Saque liberados na promotora.
+ if not (c->>'pronto')::boolean or jsonb_array_length(c->'tabelas')<>2
+  or exists(select 1 from jsonb_array_elements(c->'tabelas') t where t->>'convenio'<>'amigoz_13') then raise exception 'AKI não ficou pronta: %',c;end if;
 
  -- Lista vazia apaga as tabelas do convênio.
  perform set_config('request.jwt.claim.sub',f.adm::text,true);

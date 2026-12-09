@@ -661,6 +661,9 @@ td:has(>.row-action){width:1%;white-space:nowrap}
 .integration-head h3{margin:0 0 2px;font-size:16px}
 .integration-head p{margin:0;color:var(--c-text-3)}
 .integration-note{margin:12px 0 0;padding:8px 12px;background:var(--c-warning-50);color:var(--c-warning-800);border-radius:var(--radius-sm)}
+.integration-info{margin:12px 0 0;color:var(--c-text-2)}
+.integration-mode{display:inline-block;margin-top:6px;padding:1px 8px;border:1px solid var(--c-line);border-radius:999px;font-size:12px;color:var(--c-text-2)}
+.integration-off{margin:4px 0 0}
 .integration-form{margin-top:12px}
 .integration-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
 .integration-form .actions{margin-top:12px}

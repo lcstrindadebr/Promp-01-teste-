@@ -1,5 +1,7 @@
 # ApoiarCred — Plano diretor v2: plataforma modular
 
+Versão 2.7 · 09/12/2026 (fase 1b concluída: convênios do Saque por promotora, endereço da ficha e do lote, Voltar fecha janelas; Integrações com todos os bancos e teste de conexão).
+Versão 2.6 · 09/12/2026 (credencial Amigoz própria por promotora e aba Integrações; API e webhook separados; limite de usuários por promotora; cadastro de parceiros em etapas; histórico do Saque complementar individual; página Boleto de quitação, sem consultar o saldo antes; seções 10, 12 e 16).
 Versão 2.5 · 08/12/2026 (formulários do boleto Digi+ e Master, um cliente por vez; margem liberada por estado e convênio, por promotora; consulta em lote por módulo, lote do Master com 100 por lote e por dia, AKI Capital como API ainda indisponível, endereço por página; seções 16.1 e 16.7).
 Versão 2.2 · 08/12/2026 (campos do pedido de boleto Digi+ e Master, seção 3.2; estudo do boleto automático, seção 16.5).
 Versão 2.1 · 08/12/2026 (revisão: liberação por promotora, navegação e o que falta — seção 16).
@@ -247,9 +249,9 @@ A confirmação final está na pergunta 6.
 | Aba | Conteúdo |
 |---|---|
 | Empresa e usuários | Dados da empresa, usuários, papéis, exceções e auditoria. Usa as tabelas que já existem. |
-| Bancos e acessos | Um bloco por provedor contratado: modo (API/robô), credenciais da promotora, teste de acesso, horário, status. Senha em branco preserva a atual. |
+| Integrações (bancos e acessos) | Um bloco por provedor contratado: modo (API/robô), credenciais da promotora, teste de acesso, status. Senha em branco preserva a atual. Só o administrador da promotora. |
 | Módulos | Por módulo: regras e tabelas (ex.: tabelas por banco e convênio do Saque complementar). |
-| Integrações | Tokens da API e webhooks, como hoje. |
+| API e webhook | Tokens da API do próprio sistema e webhooks (antiga aba Integrações). |
 
 **Administração** (só ApoiarCred):
 - promotoras e o que cada uma contratou (módulos, bancos, modos, cota, teste);
@@ -317,14 +319,14 @@ A lista detalhada do que falta, em ordem, está na seção 16.
 | Fase | Situação | O que falta |
 |---|---|---|
 | **1 · Fundação** | ✅ entregue | — |
-| **1b · Liberação por promotora, ficha e navegação** (nova, 08/12) | ⏳ em andamento: itens a, b e c entregues e d na primeira etapa (com a credencial Amigoz da ApoiarCred) | Credencial Amigoz própria da promotora; segunda etapa do item d da seção 16.1 |
+| **1b · Liberação por promotora, ficha e navegação** (nova, 08/12) | ✅ entregue (09/12) | — |
 | **2 · Página de módulo** (modelo único, visão `resultados`, `painel_resumo` v2) | ⏳ parcial: saldo com "Solicitar saldo" e lista única Digi+/Master | Modelo único da seção 7, números e lotes por módulo |
 | **3 · Master no saldo (manual)** | ✅ entregue | Pergunta 1: quem atende e em quanto tempo |
 | **4 · Início novo** | ⏳ quase: seções 01–04 no ar | 01 e 03 somarem todos os módulos e os pedidos Master |
-| **5 · Margem e Saque complementar** | ⏳ parcial: banco no Saque, tabelas por convênio | Simulador, Histórico e Horários dentro dos módulos; Campanhas antiga vira atalho |
+| **5 · Margem e Saque complementar** | ⏳ parcial: banco no Saque, tabelas por convênio, histórico das consultas individuais de saque e margem Amigoz (09/12) | Simulador, Histórico e Horários dentro dos módulos; Campanhas antiga vira atalho |
 | **6 · CRM** | ⏳ | Seção 16.3 |
-| **7 · Configurações e Administração** | ⏳ | Seção 16.4 (a liberação por promotora sai antes, na 1b) |
-| **8 · Solicitação de boleto** | ⏳ partes 1 e 2 entregues (pedido manual Digi+ e Master; formulários da seção 3.2 e caixas do saldo Master) | Emissão pelo menu do Digi+ (seção 16.5); página do módulo; pergunta 2 |
+| **7 · Configurações e Administração** | ⏳ quase: Integrações com um bloco por banco contratado e teste de conexão, API e webhook separados, limite de usuários e cadastro de parceiros em etapas (09/12) | Empresa e usuários numa aba só; catálogo de módulos e provedores na Administração |
+| **8 · Solicitação de boleto** | ⏳ partes 1, 2 e 3 entregues (pedido manual Digi+ e Master; formulários da seção 3.2 e caixas do saldo Master; página Boleto de quitação com pedido direto, 09/12) | Emissão pelo menu do Digi+ (seção 16.5) |
 | **9 · Comercialização** | ⏳ | Perguntas 4, 5 e 7 |
 
 ## 13. Riscos e cuidados
@@ -382,7 +384,8 @@ Ordem combinada: primeiro a **ficha do cliente e a liberação por promotora**, 
 - Lotes, consulta individual e API externa recusam convênio não liberado, com mensagem clara.
 - A mesma liberação por convênio vale para os simuladores do Saque complementar (já existe por banco; passa a ser também por promotora).
 - Tela: **Administração › Promotoras › [promotora] › Módulos**, com bancos, estados e convênios marcados.
-- **Entregue (08/12):** tabela `tenant_margem_convenios` e bloco **Consulta de margem** em Administração › Parceiros, com os convênios agrupados por estado (marcar o estado marca todos). O seletor da margem, a importação de lote e a ficha mostram só os liberados; sem nenhum, a promotora vê o aviso no lugar do formulário. O banco recusa, em qualquer caminho (individual, lote ou API externa), a criação de consulta de margem em convênio não liberado. As promotoras atuais ficaram com todos os convênios dos bancos que já consultavam; as novas começam sem nenhum. A liberação por convênio dos simuladores do Saque continua pendente.
+- **Entregue (08/12):** tabela `tenant_margem_convenios` e bloco **Consulta de margem** em Administração › Parceiros, com os convênios agrupados por estado (marcar o estado marca todos). O seletor da margem, a importação de lote e a ficha mostram só os liberados; sem nenhum, a promotora vê o aviso no lugar do formulário. O banco recusa, em qualquer caminho (individual, lote ou API externa), a criação de consulta de margem em convênio não liberado. As promotoras atuais ficaram com todos os convênios dos bancos que já consultavam; as novas começam sem nenhum. A liberação por convênio dos simuladores do Saque foi entregue em 09/12 (abaixo).
+- **Entregue (09/12):** tabela `tenant_saque_convenios` e bloco **Saque complementar: convênios** na etapa 3 do cadastro do parceiro. O botão Simular, as tabelas e os convênios do simulador aparecem só nos convênios liberados; o banco recusa a simulação nos outros (`simulador_liberado`). As promotoras atuais ficaram com todos os convênios dos simuladores que já tinham; as novas começam sem nenhum.
 
 **d) Navegação entre páginas**
 - Pedido da operação (08/12): cada página com o seu endereço na barra do navegador, em vez de um endereço único para o sistema inteiro; recarregar continua na mesma página, sem pedir login de novo (com "Manter conectado").
@@ -394,7 +397,8 @@ Ordem combinada: primeiro a **ficha do cliente e a liberação por promotora**, 
   - Ficha, simulador e outras janelas fecham com Voltar e com Esc.
   - Endereços antigos (`#campaigns` etc.) redirecionam para os novos.
 - Teste: um roteiro em jsdom e um em Playwright que navega por todas as páginas, usa Voltar/Avançar e recarrega, conferindo a página certa a cada passo.
-- **Entregue (08/12), primeira etapa:** `dist/router.js` dá endereço a cada página (`#/inicio`, `#/clientes`, `#/oportunidades`, `#/atendimento`, `#/modulos/<módulo>`, `#/modulos/<módulo>/lotes`, `#/consultas`, `#/lotes`, `#/configuracoes/<aba>`, `#/administracao/<aba>`), com o título da aba do navegador. Recarregar restaura a sessão salva e volta à mesma página. Voltar e Avançar funcionam, e um endereço sem permissão cai no Início. Os embrulhos de `navigate` continuam; trocá-los por ganchos do roteador, e dar endereço à ficha e ao lote aberto, fica para a etapa seguinte.
+- **Entregue (08/12), primeira etapa:** `dist/router.js` dá endereço a cada página (`#/inicio`, `#/clientes`, `#/oportunidades`, `#/atendimento`, `#/modulos/<módulo>`, `#/modulos/<módulo>/lotes`, `#/consultas`, `#/lotes`, `#/configuracoes/<aba>`, `#/administracao/<aba>`), com o título da aba do navegador. Recarregar restaura a sessão salva e volta à mesma página. Voltar e Avançar funcionam, e um endereço sem permissão cai no Início. Os embrulhos de `navigate` continuam (funcionam; trocá-los por ganchos é limpeza, sem efeito para quem usa).
+- **Entregue (09/12), segunda etapa:** a ficha do cliente tem endereço (`#/clientes/<id>`) e o lote aberto também (`#/modulos/<módulo>/lotes/<id>`); recarregar ou abrir um link copiado reabre a ficha ou o lote. Ficha, simulador e as outras janelas fecham com o Voltar do navegador (ficando na mesma página) e com Esc.
 
 **Pronto quando:** uma promotora sem Saque complementar não vê o módulo nem os botões de simular; com Amigoz liberado mas sem API configurada, vê o aviso de configuração e nenhum botão de simular Amigoz; a margem mostra só os estados e convênios liberados; Voltar/Avançar/recarregar funcionam em todas as páginas.
 
@@ -422,6 +426,12 @@ Ordem combinada: primeiro a **ficha do cliente e a liberação por promotora**, 
 - Página **Importações** com o passo "quais módulos rodar".
 
 ### 16.4 Fase 7 · Configurações e Administração
+- **Entregue (09/12), Bancos e acessos:** Configurações › Integrações mostra um bloco por banco contratado, com o modo (API, robô ou atendimento) e a situação: Digi+ e Master pelo acesso da ApoiarCred; ConsigX com os robôs contratados e os logins cadastrados (atalho para Meus robôs); Amigoz com a credencial própria ou a da ApoiarCred e o botão **Testar conexão** (sem pedir a senha; um teste que falha fica registrado e tira a API do ar até passar); AKI "Em breve". Os bancos não contratados aparecem numa linha no fim.
+- **Entregue (09/12):**
+  - Configurações › **Integrações** (só o administrador da promotora): credencial Amigoz própria, testada antes de gravar; AKI "Em breve". A antiga aba virou **API e webhook**.
+  - A credencial vale por promotora em todas as consultas Amigoz (individual, lote e Simular). Promotora marcada como "credencial própria" e ainda sem credencial: as consultas esperam, com o aviso na fila.
+  - **Limite de usuários por promotora** (`tenants.max_usuarios`), definido no cadastro do parceiro. O banco recusa criar ou reativar usuário acima do limite; quem já está ativo não é desativado.
+  - Administração › Parceiros em 4 etapas (Empresa e acesso; Usuários, validade e cota; Módulos e consultas; Integrações), com o resumo "O que este parceiro terá" e cartões com usuários ativos e módulos.
 - **Bancos e acessos**: um bloco por provedor contratado (API: credenciais e teste; simulador: tabelas).
 - Configurações em Empresa e usuários · Bancos e acessos · Módulos · Integrações.
 - Administração › Promotoras: módulos, bancos, estados e convênios liberados (a parte da 1b), cotas e teste.
@@ -441,6 +451,10 @@ Ordem combinada: primeiro a **ficha do cliente e a liberação por promotora**, 
 - Comercialização: marca, contratação e cobrança.
 
 ### 16.6 Já entregue desde a v2.0
+- 09/12:
+  - Saque complementar e margem Amigoz individuais com a lista das consultas e o resultado de cada uma.
+  - Página **Boleto de quitação** (menu próprio, permissão `boleto.solicitar`): pede o boleto Digi+ ou Master direto, sem consultar o saldo antes; um pedido aberto por CPF e banco; lista de todos os pedidos com Cancelar.
+  - Credencial Amigoz por promotora, Integrações, limite de usuários e parceiros em etapas (seção 16.4).
 - Saldo: Digi+ e Master, botão "Solicitar saldo", lista única por ordem de solicitação.
 - Master manual com Atendimento; pedido de boleto Digi+ e Master.
 - Coluna Ação padronizada (ação principal + menu ⋯).

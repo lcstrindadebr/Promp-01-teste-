@@ -9,6 +9,7 @@ const scripts=[...source.matchAll(/<script src="([^"?]+)(?:\?[^"]*)?"/g)].map(m=
 const modulos=[
  {id:'saldo',nome:'Consulta de saldo',descricao:'',icone:'wallet',ordem:1,provedores:[{id:'digimais',nome:'Digi+',tipo:'api_robo',servico:'digimais_saldo_parcela',individual:true,lote:true}],resultados:[]},
  {id:'saque',nome:'Saque complementar',descricao:'',icone:'coin',ordem:4,provedores:[{id:'amigoz',nome:'Amigoz',tipo:'api',servico:'amigoz',individual:true,lote:true}],resultados:[]}];
+const CLIENT='11111111-2222-4333-8444-555555555555',LOTE='aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
 const access={role:'partner',active:true,allow_amigoz:true,services:[{id:'digimais_saldo_parcela',enabled:true,allow_individual:true,allow_campaign:true}],modulos};
 // Abre o painel como depois de recarregar a página no endereço dado, com "Manter conectado".
 async function reload(url,saved=true){
@@ -24,6 +25,7 @@ async function reload(url,saved=true){
   if(u.endsWith('/auth/v1/user'))return json({id:'u1',email:'op@exemplo.com'});
   if(u.endsWith('/rpc/my_access'))return json(access);
   if(u.endsWith('/rpc/painel_resumo'))return json({contagens:[],atencao:[],concluidas_hoje:{},campanhas_ativas:[]});
+  if(u.includes('/rest/v1/crm_cadastros'))return json([{cliente_id:CLIENT,cpf:'00000000191',nome:'Maria Teste',user_id:'u1'}]);
   return json([]);};
  const ctx=dom.getInternalVMContext();
  for(const s of scripts)vm.runInContext(fs.readFileSync('dist/'+s,'utf8'),ctx,{filename:s});
@@ -69,5 +71,38 @@ async function reload(url,saved=true){
  run(`session={access_token:'t',refresh_token:'r',expires_at:Math.floor(Date.now()/1000)+3600,user:{id:'u1',email:'op@exemplo.com'}};`);
  await run('openPanel()');await tick(30);
  assert.equal(run('currentPage'),'clients');assert.equal(w.location.hash,'#/clientes');
+ // Ficha do cliente com endereço próprio; o Voltar fecha a ficha e fica em Clientes.
+ ({w,doc,run}=await reload('https://painel.test/#/clientes/'+CLIENT));
+ assert.equal(run('currentPage'),'clients');
+ let ficha=doc.querySelector('dialog.crm-client-drawer');
+ assert.ok(ficha&&ficha.open,'Ficha aberta pelo endereço');
+ await tick(20);
+ assert.equal(w.location.hash,'#/clientes/'+CLIENT);
+ assert.equal(ficha.querySelector('h2').textContent,'Ficha · Maria Teste','Título com o nome do cadastro');
+ assert.match(ficha.textContent,/CPF: 000\.000\.001-91/);
+ assert.equal(doc.title,'Ficha do cliente · ApoiarCred');
+ w.history.back();await tick(40);
+ assert.ok(!doc.querySelector('dialog.crm-client-drawer[open]'),'Voltar fecha a ficha');
+ assert.equal(run('currentPage'),'clients');assert.equal(w.location.hash,'#/clientes');
+ // Abrir pela lista e fechar pelo botão (ou Esc) tira a entrada do histórico.
+ run(`crmOpenClientProfile({cliente_id:'${CLIENT}',nome:'Maria Teste',cpf:'00000000191'})`);await tick(20);
+ assert.equal(w.location.hash,'#/clientes/'+CLIENT);
+ ficha=doc.querySelector('dialog.crm-client-drawer[open]');ficha.querySelector('header button').click();await tick(40);
+ assert.equal(w.location.hash,'#/clientes','Fechar volta ao endereço da lista');
+ assert.equal(run('currentPage'),'clients');
+ // Simulador (painel role=dialog): Voltar fecha o painel sem trocar de página.
+ run(`coefPanel.hidden=false`);await tick(10);
+ w.history.back();await tick(40);
+ assert.equal(doc.querySelector('#coefPanel').hidden,true,'Voltar fecha o simulador');
+ assert.equal(run('currentPage'),'clients');assert.equal(w.location.hash,'#/clientes');
+
+ // Lote aberto: endereço com o id; recarregar abre o mesmo lote quando a lista chega.
+ ({w,doc,run}=await reload('https://painel.test/#/modulos/saldo/lotes/'+LOTE));
+ assert.equal(run('currentPage'),'campaigns');
+ run(`campaigns=[{id:'${LOTE}',nome:'Lote A',servico:'digimais_saldo_parcela',created_at:new Date().toISOString()}];render();`);await tick(20);
+ assert.equal(run('activeCampaign'),LOTE,'Abre o lote do endereço');
+ assert.equal(w.location.hash,'#/modulos/saldo/lotes/'+LOTE);
+ run(`activeCampaign=null;renderCampaigns();`);await tick(20);
+ assert.equal(w.location.hash,'#/modulos/saldo/lotes','Fechar o lote volta ao endereço da lista');
  console.log('router frontend ok');
 })().catch(e=>{console.error(e);process.exit(1);});

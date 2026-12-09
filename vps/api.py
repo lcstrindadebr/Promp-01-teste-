@@ -280,9 +280,21 @@ def tenant_integrations(auth,method,path,payload):
   own=amigoz.configuration(tenant) if (ctx.get('amigoz') or {}).get('credencial')=='propria' else None
   return {**ctx,'amigoz':{**(ctx.get('amigoz') or {}),**({'url':own['url'],'usuario':own['usuario']} if own else {})}}
  if method=='GET' and path=='/api/admin/integracoes':return 200,{'data':view(context)}
- if method!='POST' or path not in ('/api/admin/integracoes/amigoz','/api/admin/integracoes/amigoz/remover'):
+ if method!='POST' or path not in ('/api/admin/integracoes/amigoz','/api/admin/integracoes/amigoz/remover','/api/admin/integracoes/amigoz/testar'):
   raise AdminError(404,'not_found','Rota não encontrada.')
  if context.get('pode_configurar') is not True:raise AdminError(403,'integrations_forbidden','Apenas o administrador da empresa configura integrações.')
+ if path.endswith('/testar'):
+  # Testa de novo a credencial em uso (a própria ou a da ApoiarCred), sem pedir a senha.
+  own=(context.get('amigoz') or {}).get('credencial')=='propria'
+  config=amigoz.configuration(tenant) if own else amigoz_config_for(actor)
+  if not config:raise AdminError(409,'amigoz_not_configured','A API Amigoz da sua empresa não está configurada.')
+  try:amigoz.session(config,force=True)
+  except amigoz.AmigozError as error:
+   if own:supabase_call('/rest/v1/rpc/tenant_integracao_registrar',dict(p_actor=actor,p_provedor='amigoz',p_estado='falhou'))
+   raise AdminError(422 if error.status in (401,403) else error.status,error.code,
+    'A Amigoz recusou o login. Confira usuário e senha.' if error.status in (401,403) else error.message) from None
+  ctx=supabase_call('/rest/v1/rpc/tenant_integracao_registrar',dict(p_actor=actor,p_provedor='amigoz',p_estado='propria')) if own else context
+  return 200,{'data':view(ctx)}
  if path.endswith('/remover'):
   amigoz.delete_configuration(tenant)
   return 200,{'data':view(supabase_call('/rest/v1/rpc/tenant_integracao_registrar',dict(p_actor=actor,p_provedor='amigoz',p_estado='removida')))}
