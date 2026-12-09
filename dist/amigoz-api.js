@@ -211,6 +211,8 @@ window.amigozOpen=async({modo='saque',uf='',convenio=''}={})=>{
  updateAmigozPanel();
 };
 window.amigozClose=()=>{individualProvider='existing';updateAmigozPanel();};
+// A lista de consultas (amigoz-historico.js) abre um resultado salvo no mesmo quadro.
+window.showAmigozResult=result=>showAmigozResult(result);
 function showAmigozResult(result){
  const output=$('#amigozConsultResults');output.replaceChildren();
  for(const [key,title] of [['saque','Saque complementar'],['margem','Consulta de margem']]){

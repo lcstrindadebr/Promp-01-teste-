@@ -73,7 +73,18 @@ def partner_admin(auth,method,path,payload):
  except urllib.error.HTTPError as error:
   if error.code in (401,403):raise AdminError(403,'admin_required','Apenas administradores podem gerenciar parceiros.')
   raise
- if method=='GET' and path=='/api/admin/parceiros':return 200,{'data':manage('list')}
+ def limits(user=None,maximum=None,save=False):
+  try:return supabase_call('/rest/v1/rpc/admin_tenant_limites',dict(p_actor=actor,p_user=user,p_max=maximum,p_gravar=save))
+  except urllib.error.HTTPError as error:
+   if save and error.code in (400,404,422):raise AdminError(422,'invalid_max_users',database_message(error,'Limite de usuários inválido.')) from None
+   if save:raise
+   return [] # Banco sem a atualização: a lista continua, sem o limite.
+ if method=='GET' and path=='/api/admin/parceiros':
+  rows=manage('list');by_tenant={r.get('tenant_id'):r for r in limits() if isinstance(r,dict)}
+  for row in rows if isinstance(rows,list) else []:
+   info=by_tenant.get(row.get('tenant_id'))
+   if info:row.update(max_usuarios=info.get('max_usuarios'),usuarios_ativos=info.get('usuarios_ativos'))
+  return 200,{'data':rows}
  if method!='POST':raise AdminError(404,'not_found','Rota não encontrada.')
  match=re.fullmatch(r'/api/admin/parceiros/([a-f0-9-]{36})/excluir',path)
  if match:
@@ -113,6 +124,9 @@ def partner_admin(auth,method,path,payload):
     if not isinstance(trial,str) or date.fromisoformat(trial).isoformat()!=trial:raise ValueError()
    except ValueError:raise AdminError(422,'invalid_trial_date','Informe uma data válida para o fim do teste.')
   data['trial_until']=trial
+ max_users=payload.get('max_usuarios','keep')
+ if max_users!='keep' and max_users is not None and (type(max_users) is not int or not 1<=max_users<=10000):
+  raise AdminError(422,'invalid_max_users','Informe um limite de 1 a 10.000 usuários ou deixe sem limite.')
  if path=='/api/admin/parceiros':
   email=payload.get('email');password=payload.get('password')
   if not isinstance(email,str) or not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+',email) or len(email)>254 or not isinstance(password,str) or not 8<=len(password)<=256:
@@ -128,14 +142,17 @@ def partner_admin(auth,method,path,payload):
    try:supabase_call('/auth/v1/admin/users/'+user_id,method='DELETE')
    except Exception:pass
    raise AdminError(503,'profile_not_saved','Não foi possível configurar as permissões. A conta não recebeu acesso. Confira a lista antes de tentar novamente.')
+  if max_users!='keep':limits(user_id,max_users,True)
   return 201,{'data':result}
  match=re.fullmatch(r'/api/admin/parceiros/([a-f0-9-]{36})',path)
  if match:
   data['user_id']=str(uuid.UUID(match.group(1)))
-  try:return 200,{'data':manage('update',data)}
+  try:result=manage('update',data)
   except urllib.error.HTTPError as error:
    if error.code in (400,403,404,422):raise AdminError(422,'profile_not_saved','Não foi possível alterar este parceiro. Confira o cadastro e as permissões.')
    raise
+  if max_users!='keep':limits(data['user_id'],max_users,True)
+  return 200,{'data':result}
  raise AdminError(404,'not_found','Rota não encontrada.')
 
 EMAIL=re.compile(r'[^\s@]+@[^\s@]+\.[^\s@]+')
@@ -241,6 +258,41 @@ def company_users(auth,method,path,payload):
 
 AMIGOZ_REQUESTS=threading.BoundedSemaphore(3)
 
+def amigoz_config_for(actor):
+ """Credencial usada pela consulta do usuário: a da empresa (se cadastrada) ou a da ApoiarCred."""
+ import amigoz_api as amigoz
+ try:info=supabase_call('/rest/v1/rpc/amigoz_credencial',dict(p_tenant=None,p_actor=actor))
+ except Exception:raise AdminError(503,'amigoz_credential_lookup','Não foi possível confirmar a API Amigoz da sua empresa. Tente novamente.') from None
+ info=info[0] if isinstance(info,list) and info else info
+ if isinstance(info,dict) and info.get('credencial')=='propria' and info.get('tenant_id'):
+  return amigoz.configuration(info['tenant_id'])
+ return amigoz.configuration()
+
+def tenant_integrations(auth,method,path,payload):
+ """Configurações › Integrações: o administrador da empresa cadastra a própria API de banco."""
+ import amigoz_api as amigoz
+ actor=session_actor(auth)
+ context=supabase_call('/rest/v1/rpc/tenant_integracoes_contexto',dict(p_actor=actor))
+ context=context[0] if isinstance(context,list) and context else context
+ if not isinstance(context,dict) or not context.get('tenant_id'):raise AdminError(403,'tenant_required','Sua conta não pertence a uma empresa.')
+ tenant=context['tenant_id']
+ def view(ctx):
+  own=amigoz.configuration(tenant) if (ctx.get('amigoz') or {}).get('credencial')=='propria' else None
+  return {**ctx,'amigoz':{**(ctx.get('amigoz') or {}),**({'url':own['url'],'usuario':own['usuario']} if own else {})}}
+ if method=='GET' and path=='/api/admin/integracoes':return 200,{'data':view(context)}
+ if method!='POST' or path not in ('/api/admin/integracoes/amigoz','/api/admin/integracoes/amigoz/remover'):
+  raise AdminError(404,'not_found','Rota não encontrada.')
+ if context.get('pode_configurar') is not True:raise AdminError(403,'integrations_forbidden','Apenas o administrador da empresa configura integrações.')
+ if path.endswith('/remover'):
+  amigoz.delete_configuration(tenant)
+  return 200,{'data':view(supabase_call('/rest/v1/rpc/tenant_integracao_registrar',dict(p_actor=actor,p_provedor='amigoz',p_estado='removida')))}
+ data={k:payload.get(k) for k in ('url','usuario','senha')}
+ try:amigoz.save_configuration(data,tenant=tenant,test=True)
+ except amigoz.AmigozError as error:
+  raise AdminError(422 if error.status in (401,403) else error.status,error.code,
+   'A Amigoz recusou o login. Confira usuário e senha.' if error.status in (401,403) else error.message) from None
+ return 200,{'data':view(supabase_call('/rest/v1/rpc/tenant_integracao_registrar',dict(p_actor=actor,p_provedor='amigoz',p_estado='propria')))}
+
 def amigoz_admin(auth,method,path,payload):
  import amigoz_api as amigoz
  actor=session_actor(auth)
@@ -265,11 +317,11 @@ def amigoz_admin(auth,method,path,payload):
    return 200,{'data':amigoz.public_catalog()}
   if method=='POST' and route=='/configuracao':
    return 200,{'data':amigoz.save_configuration(payload)}
-  config=amigoz.configuration()
+  config=amigoz_config_for(actor) if route=='/consultar' else amigoz.configuration()
   if method=='GET' and route=='/configuracao':
    return 200,{'data':amigoz.public_configuration(config)}
   if method=='POST' and route in ('/testar','/consultar'):
-   if not config:raise AdminError(409,'amigoz_not_configured','Configure as credenciais Amigoz antes de consultar.')
+   if not config:raise AdminError(409,'amigoz_not_configured','A API Amigoz da sua empresa não está configurada. O administrador cadastra em Configurações › Integrações.')
    if route=='/testar':
     amigoz.session(config,force=True)
     return 200,{'data':{'connected':True}}
@@ -380,9 +432,10 @@ class Handler(BaseHTTPRequestHandler):
   try:
    if admin:
     if target.path in ('/api/admin/minio','/api/admin/minio/test'):handler=minio_admin
+    elif target.path=='/api/admin/integracoes' or target.path.startswith('/api/admin/integracoes/'):handler=tenant_integrations
     elif target.path=='/api/admin/minha-senha' or target.path=='/api/admin/usuarios' or target.path.startswith('/api/admin/usuarios/'):handler=company_users
     else:handler=amigoz_admin if target.path.startswith('/api/admin/amigoz/') else partner_admin
-    limited=handler is amigoz_admin and target.path.rsplit('/',1)[-1] in ('consultar','testar')
+    limited=handler is amigoz_admin and target.path.rsplit('/',1)[-1] in ('consultar','testar') or handler is tenant_integrations and target.path=='/api/admin/integracoes/amigoz'
     if limited and not AMIGOZ_REQUESTS.acquire(blocking=False):
      return self.error(503,'amigoz_busy','A Amigoz está ocupada. Os outros serviços continuam disponíveis.')
     try:status,body=handler(auth,self.command,target.path,payload)

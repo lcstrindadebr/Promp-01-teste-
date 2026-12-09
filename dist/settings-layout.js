@@ -1,6 +1,6 @@
 // Configurações organizadas por assunto (docs/plano-diretor.md, Configurações).
 // - Menu lateral da página em grupos: Módulos (Consulta de margem, Tabelas dos simuladores), Empresa
-//   (Integrações e API) e Conta (Minha conta); Administração tem o seu grupo.
+//   (Integrações dos bancos; API e webhook) e Conta (Minha conta); Administração tem o seu grupo.
 // - Cada seção abre com o mesmo cabeçalho: categoria, título e uma frase sobre o que se faz ali.
 // - Um grupo sem nenhuma aba liberada some; com uma única aba, o menu some.
 // Carrega depois de shell.js (que separa Configurações e Administração) e antes de router.js.
@@ -41,7 +41,7 @@
   account.querySelector('#logout')?.closest('.actions')?.classList.add('settings-account-actions');
  }
  // Integrações: mesma categoria em cima do título.
- const api=$('#settings-integrations')?.querySelector('.api-card .section-kicker');if(api)api.textContent='Empresa · API V1';
+ const api=$('#settings-api')?.querySelector('.api-card .section-kicker');if(api)api.textContent='Empresa · API e webhook';
 
  // Grupos do menu: some o rótulo sem aba liberada, e o menu inteiro com uma aba só.
  const setHidden=(el,v)=>{if(el.hidden!==v)el.hidden=v;};

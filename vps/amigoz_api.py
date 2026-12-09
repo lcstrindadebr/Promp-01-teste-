@@ -2,6 +2,7 @@
 import http.client
 import ipaddress
 import json
+import uuid
 import os
 from pathlib import Path
 import re
@@ -44,22 +45,39 @@ def public_catalog():
  return [{key:row[key] for key in fields} for row in CATALOG.values()]
 LOCK = threading.Lock()
 CONFIG_LOCK = threading.Lock()
-SESSION = None
+SESSIONS = {}  # Uma sessão por credencial (ApoiarCred e cada empresa com API própria).
 MAX_RESPONSE = 1024 * 1024
 
 
-def credentials_path():
+def credentials_path(tenant=None):
  directories=os.environ.get('STATE_DIRECTORY','/var/lib/apoiarcred-amigoz').split(os.pathsep)
  directory=next((entry for entry in directories if Path(entry).name=='apoiarcred-amigoz'),directories[0])
- return Path(directory)/'credentials.json'
+ if tenant is None:
+  return Path(directory)/'credentials.json'
+ # Credencial própria de uma empresa: um arquivo por empresa, nunca no banco.
+ folder=Path(directory)/'empresas'
+ folder.mkdir(mode=0o700,exist_ok=True)
+ return folder/(str(uuid.UUID(str(tenant)))+'.json')
 
 
-def configuration():
- path=credentials_path()
+def configuration(tenant=None):
+ path=credentials_path(tenant)
  try:
   return json.loads(path.read_text())
  except FileNotFoundError:
   return None
+
+
+def delete_configuration(tenant):
+ with CONFIG_LOCK:
+  credentials_path(tenant).unlink(missing_ok=True)
+
+
+def tenant_has_configuration():
+ try:
+  return any(credentials_path(uuid.UUID(int=0)).parent.glob('*.json'))
+ except OSError:
+  return False
 
 
 def public_configuration(config):
@@ -81,9 +99,9 @@ def endpoint(value):
   raise AmigozError(422,'invalid_amigoz_url','Informe o endereço HTTPS base da Amigoz, sem caminho ou parâmetros.') from None
 
 
-def save_configuration(payload):
+def save_configuration(payload,tenant=None,test=False):
  with CONFIG_LOCK:
-  previous=configuration() or {}
+  previous=configuration(tenant) or {}
   url='https://'+endpoint(payload.get('url'))
   user=payload.get('usuario')
   corban=payload.get('corban_id') or None
@@ -96,7 +114,9 @@ def save_configuration(payload):
   if not isinstance(password,str) or not 1<=len(password)<=512:
    raise AmigozError(422,'invalid_amigoz_password','Informe a senha da Amigoz para este usuário e endereço.')
   config={'url':url,'usuario':user,'senha':password,'corban_id':corban}
-  path=credentials_path()
+  if test:
+   start_session(config)  # Só grava depois de a Amigoz aceitar o login.
+  path=credentials_path(tenant)
   try:
    return persist_configuration(path,config)
   except OSError:
@@ -216,20 +236,21 @@ def start_session(config,refresh=None):
 
 
 def session(config,failed=None,force=False):
- global SESSION
  if not LOCK.acquire(timeout=5):
   raise AmigozError(503,'amigoz_busy','A conexão Amigoz está ocupada. Tente novamente.')
  try:
-  if SESSION and SESSION[0]==config and not force and SESSION[1]!=failed:
-   return SESSION[1]
-  refresh=SESSION[2] if SESSION and SESSION[0]==config and not force else None
+  key=(config.get('url'),config.get('usuario'),config.get('senha'))
+  current=SESSIONS.get(key)
+  if current and not force and current[0]!=failed:
+   return current[0]
+  refresh=current[1] if current and not force else None
   try:
    token,new_refresh=start_session(config,refresh)
   except AmigozError as error:
    if not refresh or error.status not in (401,403):
     raise
    token,new_refresh=start_session(config)
-  SESSION=(config,token,new_refresh)
+  SESSIONS[key]=(token,new_refresh)
   return token
  finally:
   LOCK.release()

@@ -9,7 +9,7 @@
   <label class="portal-enable"><input type="checkbox" id="pmSaque"> Liberar o módulo Saque complementar</label>
   <div id="pmSims" class="partner-modules-banks" role="group" aria-label="Bancos do Saque complementar"></div>
   <label class="field" for="pmAmigozCred">API Amigoz da promotora</label>
-  <select id="pmAmigozCred"><option value="">Não configurada</option><option value="apoiarcred">Usar a credencial da ApoiarCred</option></select>
+  <select id="pmAmigozCred"><option value="">Não configurada</option><option value="apoiarcred">Usar a credencial da ApoiarCred</option><option value="propria" id="pmAmigozOwn" hidden>Credencial própria da promotora</option></select>
   <small class="muted">Sem API configurada, o Amigoz não aparece para a promotora: nem consulta, nem botão Simular.</small>
  </div>
  <p id="pmStatus" role="status" class="muted"></p>`;
@@ -47,7 +47,8 @@
    const data=await sbRequest('/rest/v1/rpc/admin_promotora_modulos',{method:'POST',body:JSON.stringify({p_tenant:tenant})});
    if(mine!==generation||epoch!==authEpoch)return;
    state=data;$('#pmSaque').checked=!!data.saque;
-   $('#pmAmigozCred').value=data.amigoz?.credencial==='apoiarcred'?'apoiarcred':'';
+   const cred=data.amigoz?.credencial;$('#pmAmigozOwn').hidden=cred!=='propria';
+   $('#pmAmigozCred').value=cred==='apoiarcred'||cred==='propria'?cred:'';
    render();$('#pmHint').hidden=true;$('#pmBody').hidden=false;
   }catch(error){
    if(mine!==generation)return;

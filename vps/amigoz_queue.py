@@ -25,6 +25,15 @@ def process(job, config):
  return status,result,message
 
 
+def config_for(call,job):
+ """Credencial da empresa dona da consulta: a própria (Configurações › Integrações) ou a da ApoiarCred."""
+ info=call('/rest/v1/rpc/amigoz_credencial',{'p_tenant':job.get('tenant_id'),'p_actor':job.get('user_id')})
+ info=info[0] if isinstance(info,list) and info else info
+ if isinstance(info,dict) and info.get('credencial')=='propria' and info.get('tenant_id'):
+  return amigoz_api.configuration(info['tenant_id'])
+ return amigoz_api.configuration()
+
+
 def next_step(job,status,result,error=None):
  """Decide o que fazer com uma consulta que falhou: None (gravar o resultado) ou ('passageira',None).
  Recusa da Amigoz (400 sem motivo de limite) é o resultado do cliente: grava na hora, sem nova tentativa."""
@@ -47,8 +56,7 @@ def run(call, stop):
  last=0.0
  while not stop.is_set():
   try:
-   config=amigoz_api.configuration()
-   if not config:
+   if not amigoz_api.configuration() and not amigoz_api.tenant_has_configuration():
     stop.wait(10)
     continue # Keep queued work until an administrator supplies credentials.
    jobs=call('/rest/v1/rpc/claim_amigoz_import_job',{'p_versao':2})
@@ -61,6 +69,19 @@ def run(call, stop):
    wait=last+INTERVAL-time.monotonic()
    if wait>0 and stop.wait(wait):
     break
+   try:
+    config=config_for(call,job)
+   except Exception:
+    config=False # Banco fora: devolve a consulta para a fila sem chamar a Amigoz.
+   if not config:
+    path,payload='/rest/v1/rpc/adiar_amigoz_import_job',dict(p_id=job['id'],p_lease=job['lease'],p_segundos=600 if config is None else 60,
+     p_message='Aguardando a API Amigoz da empresa (Configurações › Integrações).' if config is None else 'Na fila',p_resultado=None)
+    try:
+     call(path,payload)
+    except Exception:
+     pass # O prazo da reserva devolve a consulta à fila.
+    stop.wait(1)
+    continue
    last=time.monotonic()
    failure=None
    try:

@@ -6,7 +6,7 @@
 (function(){
  if(typeof history?.pushState!=='function')return;
  const pages={dashboard:'inicio',clients:'clientes',opportunities:'oportunidades',atendimento:'atendimento'};
- const tabs={operation:'operacao',tables:'tabelas',integrations:'integracoes',account:'conta',users:'usuarios',robots:'robos',
+ const tabs={operation:'operacao',tables:'tabelas',integrations:'integracoes',api:'api-webhook',account:'conta',users:'usuarios',robots:'robos',
   'digimais-api':'api-digimais',partners:'parceiros','amigoz-api':'api-amigoz',simuladores:'simuladores',minio:'armazenamento'};
  const tabBySlug=Object.fromEntries(Object.entries(tabs).map(([k,v])=>[v,k]));
  const titles={inicio:'Início',clientes:'Clientes',oportunidades:'Oportunidades',atendimento:'Atendimento',consultas:'Consulta individual',lotes:'Consulta em lote'};
