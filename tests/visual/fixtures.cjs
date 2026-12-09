@@ -17,7 +17,11 @@ const pedidos=[
   resultado:{saldo_liquidacao:18430.55,valor_parcela:512.3,total_parcelas:64},resposta:'Saldo confirmado no Master.',created_at:iso(240),respondido_em:iso(200)},
  {id:'p3',modulo:'boleto',provedor:'digimais',nome:'Maria Aparecida Souza',cpf:cpf(0),origem_consulta:'j0',saldo_referencia:12450.37,status:'emitido',
   resultado:{linha_digitavel:'23793381286000000000300000000400184340001245037',valor:12450.37,vencimento:'2026-12-15',link:'https://exemplo.com/boleto.pdf'},created_at:iso(500),respondido_em:iso(420)},
- {id:'p4',modulo:'boleto',provedor:'digimais',nome:'Juliana Martins',cpf:cpf(8),origem_consulta:'j7',saldo_referencia:18750.37,status:'solicitado',resultado:{},created_at:iso(60)}];
+ {id:'p4',modulo:'boleto',provedor:'digimais',nome:'Juliana Martins',cpf:cpf(8),origem_consulta:'j7',saldo_referencia:18750.37,status:'solicitado',resultado:{},created_at:iso(60),
+  produto:'cartao_consignado',dados:{email:'juliana.martins@exemplo.com',cep:'40000000',logradouro:'Rua das Flores',numero:'12',bairro:'Pituba',cidade:'Salvador',uf:'BA',valor_parcela:412.9},
+  revisao_motivo:'endereco',revisao_detalhe:'O CEP não bate com a rua informada. Confira o endereço no contrato do cliente.',revisao_pedida_em:iso(35)},
+ {id:'p5',modulo:'boleto',provedor:'master',nome:'Carlos Eduardo Lima',cpf:cpf(5),status:'solicitado',resultado:{},created_at:iso(90),produto:'cartao_beneficio',dados:{direto:true},
+  revisao_motivo:'protocolo',revisao_pedida_em:iso(80),revisao_respondida_em:iso(20),revisao_resposta:'Protocolo 0800 informado: 2026120912345.'}];
 const saqueJobs=names.slice(0,6).map((nome,i)=>({id:'s'+i,cpf:cpf(i),nome:i%2?null:nome,modo:'saque',created_at:iso(20+i*95),consultado_em:iso(19+i*95),
  status:['concluida','concluida','erro','concluida','revisao','concluida'][i],message:null,
  resultado:i===1?{situacao:'nao_cliente',saque:{status:'respondido',dados:{ofertas:[]}}}:i===2?{situacao:'erro',saque:{status:'erro',mensagem:'A Amigoz não respondeu a tempo.'}}
@@ -65,6 +69,7 @@ module.exports=(pathname,params,request)=>{
    {id:'saque',nome:'Saque complementar',descricao:'',icone:'coin',ordem:4,resultados:[],provedores:[
     {id:'amigoz',nome:'Amigoz',tipo:'api',servico:'amigoz',individual:true,lote:true}]}]};
  if(pathname.endsWith('/rest/v1/pedidos'))return pedidos;
+ if(pathname.endsWith('/rpc/pedidos_revisao_pendentes'))return pedidos.filter(p=>p.revisao_motivo&&!p.revisao_respondida_em).map(p=>({id:p.id,modulo:p.modulo,provedor:p.provedor,nome:p.nome,motivo:p.revisao_motivo,detalhe:p.revisao_detalhe,pedida_em:p.revisao_pedida_em}));
  // Simuladores e convênios dos clientes (só alguns têm convênio no CRM: só eles têm "Simular").
  if(pathname.endsWith('/rpc/simuladores_config'))return [
   {codigo:'amigoz',nome:'Amigoz',banco:'Amigoz',tipo:'amigoz',ativo:true,consultas_digimais:true,convenios:['amigoz_13','amigoz_5'],tabelas:[]},

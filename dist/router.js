@@ -11,7 +11,7 @@
  const tabs={operation:'operacao',tables:'tabelas',integrations:'integracoes',api:'api-webhook',account:'conta',users:'usuarios',robots:'robos',
   'digimais-api':'api-digimais',partners:'parceiros','amigoz-api':'api-amigoz',simuladores:'simuladores',minio:'armazenamento'};
  const tabBySlug=Object.fromEntries(Object.entries(tabs).map(([k,v])=>[v,k]));
- const titles={inicio:'Início',clientes:'Clientes',oportunidades:'Oportunidades',atendimento:'Atendimento',boleto:'Boleto de quitação',consultas:'Consulta individual',lotes:'Consulta em lote'};
+ const titles={inicio:'Início',clientes:'Clientes',oportunidades:'Oportunidades',atendimento:'Atendimento',boleto:'Solicitação de boleto',consultas:'Consulta individual',lotes:'Consulta em lote'};
  const moduleName=id=>(typeof moduleById==='function'&&moduleById(id)?.nome)||id;
  const chosen=()=>typeof chosenModule==='function'?chosenModule():null;
  let applying=false,ready=false,timer=0,pendingLote=null,pendingSince=0;

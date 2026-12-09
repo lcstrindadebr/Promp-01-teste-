@@ -1,5 +1,6 @@
 # ApoiarCred — Plano diretor v2: plataforma modular
 
+Versão 2.8 · 09/12/2026 (menu "Solicitação de boleto"; revisão pelo usuário no Atendimento: etiqueta nos cards, aviso ao entrar e correção dos dados).
 Versão 2.7 · 09/12/2026 (fase 1b concluída: convênios do Saque por promotora, endereço da ficha e do lote, Voltar fecha janelas; Integrações com todos os bancos e teste de conexão).
 Versão 2.6 · 09/12/2026 (credencial Amigoz própria por promotora e aba Integrações; API e webhook separados; limite de usuários por promotora; cadastro de parceiros em etapas; histórico do Saque complementar individual; página Boleto de quitação, sem consultar o saldo antes; seções 10, 12 e 16).
 Versão 2.5 · 08/12/2026 (formulários do boleto Digi+ e Master, um cliente por vez; margem liberada por estado e convênio, por promotora; consulta em lote por módulo, lote do Master com 100 por lote e por dia, AKI Capital como API ainda indisponível, endereço por página; seções 16.1 e 16.7).
@@ -79,6 +80,7 @@ Isso muda três coisas:
 - **Pendente:** o formato da resposta e o tempo de emissão (perguntas 2 e 3).
 - **Entregue (08/12):** pedido de boleto um cliente por vez (pergunta 3 respondida: sem lote), com a escolha do produto (cartão consignado ou cartão benefício) nos dois bancos; os campos do Digi+ com o bloco "Dados do contrato Digi+"; o Master com nome, CPF e convênio e o protocolo do 0800 obrigatório quando a fatura está enquadrada; as caixas "Fatura enquadrada" e "Saldo credor" obrigatórias na resposta do saldo Master no Atendimento, que aparecem no resultado e no pedido. O banco confere todos os campos (`supabase/upgrade_boleto_campos.sql`). Falta definir os números do módulo.
 - **Entregue (08/12, entrega):** pergunta 2 respondida. No Digi+, o próprio Digi+ envia o boleto ao e-mail do contrato; o atendente só responde "Enviado ao e-mail" (valor e vencimento opcionais) e a linha mostra para qual e-mail foi. No Master, o atendente anexa o PDF (1 a 5 arquivos de até 10 MB) no lugar da linha digitável; os arquivos ficam no bucket privado `boletos` do Supabase Storage e quem pediu baixa pelo botão "Baixar boleto (PDF)" (`supabase/upgrade_boleto_entrega.sql`).
+- **Entregue (09/12, revisão pelo usuário):** o menu e a página passam a se chamar **Solicitação de boleto**. No Atendimento, o atendente pode **Pedir revisão** de um pedido aberto, com o motivo (endereço incorreto, dados do contrato, telefone, dados do cliente, falta o protocolo do 0800, documento, outro) e o que o usuário precisa fazer; o pedido fica com ele. Os cards ganham a etiqueta "Aguardando o usuário · motivo" ou "Usuário respondeu", e o número "Em atendimento" conta os dois. O usuário recebe um aviso que desce no topo ao entrar (some em 9 s), vê o número no menu e a seção "Precisam da sua ação", e corrige só os campos do motivo (ou escreve uma resposta). O banco aceita só os campos do formulário e confere CEP, UF, e-mail, telefone e valor (`supabase/upgrade_atendimento_revisao.sql`).
 
 ### 3.3 Consulta de margem
 - **Entrada:** CPF e convênio.
@@ -452,6 +454,7 @@ Ordem combinada: primeiro a **ficha do cliente e a liberação por promotora**, 
 
 ### 16.6 Já entregue desde a v2.0
 - 09/12:
+  - Menu **Solicitação de boleto** e revisão pelo usuário no Atendimento (seção 3.2).
   - Saque complementar e margem Amigoz individuais com a lista das consultas e o resultado de cada uma.
   - Página **Boleto de quitação** (menu próprio, permissão `boleto.solicitar`): pede o boleto Digi+ ou Master direto, sem consultar o saldo antes; um pedido aberto por CPF e banco; lista de todos os pedidos com Cancelar.
   - Credencial Amigoz por promotora, Integrações, limite de usuários e parceiros em etapas (seção 16.4).

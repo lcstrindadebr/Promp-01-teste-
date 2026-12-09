@@ -74,11 +74,18 @@ const seen=new Set();
  if(await page.$('aside nav button[data-page="atendimento"]:not([hidden])')){
   await page.evaluate(()=>navigate('atendimento'));await page.waitForTimeout(800);
   await page.screenshot({path:path.join(out,'atendimento.png'),fullPage:true});
+  if(await page.$('[data-at-open="p4"]')){await page.evaluate(()=>document.querySelector('.at-col-andamento [data-at-open="p4"]').click());await page.waitForTimeout(400);
+   await page.screenshot({path:path.join(out,'atendimento-revisao.png')});await page.keyboard.press('Escape');await page.waitForTimeout(200);}
  }
- // Boleto de quitação direto: a página e o formulário aberto (Digi+).
+ // Solicitação de boleto: a página e o formulário aberto (Digi+).
  if(await page.$('aside nav button[data-page="boletos"]:not([hidden])')){
   await page.evaluate(()=>navigate('boletos'));await page.waitForTimeout(800);
   await page.screenshot({path:path.join(out,'boletos.png'),fullPage:true});
+  // Aviso de revisão (desce do topo) e a janela de correção.
+  await page.evaluate(()=>window.mostrarAvisoRevisao?.([{id:'p4',nome:'Juliana Martins',motivo:'endereco'}]));await page.waitForTimeout(600);
+  await page.screenshot({path:path.join(out,'revisao-aviso.png'),clip:{x:0,y:0,width:Number(process.env.W||1440),height:220}});
+  if(await page.$('#revPendentes [data-revisao-open]')){await page.click('#revPendentes [data-revisao-open]');await page.waitForTimeout(400);
+   await page.screenshot({path:path.join(out,'revisao-dialog.png')});await page.keyboard.press('Escape');await page.waitForTimeout(200);}
   await page.fill('#boletoDiretoCpf','52998224725');await page.click('#boletoDiretoForm button[type="submit"]');await page.waitForTimeout(300);
   await page.evaluate(()=>document.querySelector('.boleto-dialog [name="produto"]')?.click());await page.waitForTimeout(300);
   await page.screenshot({path:path.join(out,'boleto-direto-dialog.png')});await page.keyboard.press('Escape');
