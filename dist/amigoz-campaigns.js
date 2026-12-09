@@ -27,7 +27,7 @@ function amigozCampaignCards(groups,{query,phase,service,allowed}){
 // Saque: "com saque disponível" e "sem oferta" são resultados diferentes (o banco conta cada um).
 const amigozHasSaque=row=>row.modo!=='margem'&&row.com_saque!=null;
 function amigozResultSummary(row){
- return amigozHasSaque(row)?`${row.com_saque} com saque disponível · ${row.sem_oferta} sem oferta`:`${row.concluidas} concluídos`;
+ return amigozHasSaque(row)?`${row.com_saque} com saque disponível · ${row.sem_oferta} sem oferta${row.nao_cliente?` · ${row.nao_cliente} não são clientes`:''}`:`${row.concluidas} concluídos`;
 }
 
 async function refreshAmigozCampaignList(){
@@ -55,6 +55,8 @@ choices.className='actions';choices.hidden=true;
 const loteChoices=[['Digi+','digimais_saldo_parcela'],['Master','master_saldo'],['ConsigX','tjba_margem'],['Amigoz · margem','amigoz_margem'],['Amigoz · saque','amigoz_saque']];
 function openLoteChoice(service){
  choices.hidden=true;newCampaign.setAttribute('aria-expanded','false');
+ // Saque: só CPFs (sem estado e convênio). Margem: importação com estado e convênio.
+ if(service==='amigoz_saque'&&typeof openAmigozSaqueLote==='function'){openAmigozSaqueLote();return;}
  if(service==='amigoz_margem'||service==='amigoz_saque'){crmOpenClientImport(true,service);return;}
  if(service==='master_saldo'){if(typeof openMasterLote==='function')openMasterLote();return;}
  const select=$('#serviceSelect');
@@ -104,14 +106,17 @@ amigozDetail.innerHTML=`<div class="heading amigoz-detail-head"><div><span class
 <div class="amigoz-detail-stats" id="amigozCampaignStats"></div>
 <div class="card tablecard"><div class="tablehead"><div><h2>Clientes da campanha</h2><p class="muted">Resultado de cada CPF consultado na Amigoz.</p></div>
 <div class="filters"><input id="amigozCampaignSearch" placeholder="CPF" aria-label="Buscar por CPF" inputmode="numeric">
-<select id="amigozCampaignFilter" aria-label="Filtrar resultado"><option value="">Todos os resultados</option><option value="fila">Na fila ou consultando</option><option value="com_saque">Com saque disponível</option><option value="sem_oferta">Sem oferta</option><option value="concluida">Concluídas (todas)</option><option value="falha">Com falha</option></select></div></div>
-<div class="scroll"><table><thead><tr><th>Cliente</th><th>Resultado</th><th>Saque disponível</th><th>Detalhe</th><th>Consultado em</th></tr></thead><tbody id="amigozCampaignRows"></tbody></table></div>
+<select id="amigozCampaignFilter" aria-label="Filtrar resultado"><option value="">Todos os resultados</option><option value="fila">Na fila ou consultando</option><option value="com_saque">Com saque disponível</option><option value="sem_oferta">Sem oferta</option><option value="nao_cliente">Não é cliente</option><option value="concluida">Concluídas (todas)</option><option value="falha">Com falha</option></select></div></div>
+<div class="scroll"><table><thead><tr><th>Cliente</th><th>Resultado</th><th>Saque disponível</th><th>Convênio · matrícula</th><th>Detalhe</th><th>Consultado em</th></tr></thead><tbody id="amigozCampaignRows"></tbody></table></div>
 <div class="actions amigoz-detail-pager"><button type="button" id="amigozCampaignPrev">Anterior</button><span id="amigozCampaignPage" class="muted"></span><button type="button" id="amigozCampaignNext">Próxima</button></div></div>`;
 $('#campaignDetail').after(amigozDetail);
 let amigozPage=1,amigozRequest=0,amigozLoaded=[];
 const amigozMoney=v=>Number.isFinite(Number(v))?Number(v).toLocaleString('pt-BR',{style:'currency',currency:'BRL'}):'—';
+function amigozOffers(r){return (r.resultado?.saque?.dados?.ofertas||[]).filter(o=>o&&!o.erro_informado);}
+// Convênio e matrícula vêm da resposta da Amigoz (a consulta de saque vai só com o CPF).
+function amigozOfferPlace(o){return o?[o.convenio_nome||o.convenio_cliente,o.numero_matricula||o.numeroMatricula].filter(Boolean).join(' · '):'';}
 function amigozOffer(r){
- const offers=(r.resultado?.saque?.dados?.ofertas||[]).filter(o=>o&&!o.erro_informado);
+ const offers=amigozOffers(r);
  const eligible=offers.filter(o=>String(o.elegivel).toLowerCase()==='sim'&&Number(o.valor_saque_disponivel)>0);
  return eligible.sort((a,b)=>b.valor_saque_disponivel-a.valor_saque_disponivel)[0]||null;
 }
@@ -119,11 +124,14 @@ function amigozRowStatus(r){
  if(r.status==='aguardando')return r.tentativas>0?['Nova tentativa','wait']:['Na fila','wait'];
  if(r.status==='processando')return ['Consultando','run'];
  if(r.status==='concluida')return r.modo==='margem'?['Concluída','ok']:amigozOffer(r)?['Com saque disponível','ok']:['Sem oferta','muted'];
+ if(r.status==='nao_cliente')return ['Não é cliente','muted'];
  return [r.status==='revisao'?'Revisão':'Erro','err'];
 }
 function amigozRowDetail(r){
  const offer=amigozOffer(r);
- if(offer)return [offer.nome_oferta,offer.limite_cartao!=null?'limite '+amigozMoney(offer.limite_cartao):''].filter(Boolean).join(' · ');
+ if(r.status==='nao_cliente')return 'A Amigoz não localizou o CPF.';
+ const total=amigozOffers(r).length;
+ if(offer)return [offer.nome_oferta,offer.limite_cartao!=null?'limite '+amigozMoney(offer.limite_cartao):'',total>1?total+' ofertas':''].filter(Boolean).join(' · ');
  if(r.status==='aguardando')return r.tentativas>0?r.message||'':'';
  // Motivo informado pela Amigoz quando ela recusa a consulta.
  const reason=r.resultado?.saque?.detalhe?' Amigoz: '+r.resultado.saque.detalhe:'';
@@ -138,7 +146,7 @@ function renderAmigozDetailHead(){
  $('#amigozCampaignCount').textContent=fmt.format(processed)+' de '+fmt.format(row.leads)+' clientes';
  const stat=(label,value,filter)=>`<button type="button" class="campaign-group-stat" data-amigoz-filter="${filter}" ${value?'':'disabled'}><span>${label}</span><strong>${fmt.format(value)}</strong></button>`;
  $('#amigozCampaignStats').innerHTML=stat('Leads',row.leads,'')+stat('Na fila ou consultando',row.pendentes,'fila')
-  +(amigozHasSaque(row)?stat('Com saque disponível',row.com_saque,'com_saque')+stat('Sem oferta',row.sem_oferta,'sem_oferta'):stat('Concluídas',row.concluidas,'concluida'))
+  +(amigozHasSaque(row)?stat('Com saque disponível',row.com_saque,'com_saque')+stat('Sem oferta',row.sem_oferta,'sem_oferta')+stat('Não é cliente',row.nao_cliente||0,'nao_cliente'):stat('Concluídas',row.concluidas,'concluida'))
   +stat('Com falha',row.atencao,'falha');
  const retry=$('#amigozCampaignRetry');retry.hidden=!row.atencao;
  retry.textContent='Refazer '+fmt.format(row.atencao)+' com falha';
@@ -148,26 +156,26 @@ function amigozQuery(id,page,size){
  let q='/rest/v1/amigoz_jobs?select=id,nome,cpf,status,message,resultado,consultado_em,modo,tentativas&import_id=eq.'+encodeURIComponent(id);
  if(session?.user?.id)q+='&user_id=eq.'+encodeURIComponent(session.user.id);
  if(filter==='fila')q+='&status=in.(aguardando,processando)';else if(filter==='concluida')q+='&status=eq.concluida';
- else if(filter==='com_saque')q+='&com_saque=is.true';else if(filter==='sem_oferta')q+='&status=eq.concluida&com_saque=is.false';else if(filter==='falha')q+='&status=in.(erro,revisao)';
+ else if(filter==='com_saque')q+='&com_saque=is.true';else if(filter==='sem_oferta')q+='&status=eq.concluida&com_saque=is.false';else if(filter==='falha')q+='&status=in.(erro,revisao)';else if(filter==='nao_cliente')q+='&status=eq.nao_cliente';
  if(cpf)q+='&cpf=like.'+encodeURIComponent(cpf+'*');
  return q+'&order=created_at.asc,id.asc&limit='+size+'&offset='+((page-1)*(size-1));
 }
 async function loadAmigozPage(){
  const id=amigozActive;if(!id)return;const request=++amigozRequest,epoch=authEpoch;
  const body=$('#amigozCampaignRows');
- if(!amigozLoaded.length)body.innerHTML='<tr><td colspan="5" class="empty">Carregando clientes…</td></tr>';
+ if(!amigozLoaded.length)body.innerHTML='<tr><td colspan="6" class="empty">Carregando clientes…</td></tr>';
  try{
   const rows=await sbRequest(amigozQuery(id,amigozPage,AMIGOZ_PAGE+1));
   if(request!==amigozRequest||epoch!==authEpoch||id!==amigozActive)return;
   amigozLoaded=rows.slice(0,AMIGOZ_PAGE);
   body.innerHTML=amigozLoaded.map(r=>{const [label,tone]=amigozRowStatus(r),offer=amigozOffer(r);
    return `<tr><td><strong>${escapeHTML(r.nome||'CPF '+formatCpf(r.cpf))}</strong><span class="cell-sub">${escapeHTML(formatCpf(r.cpf))}</span></td>
-   <td><span class="pill ${tone}">${escapeHTML(label)}</span></td><td class="amount">${offer?amigozMoney(offer.valor_saque_disponivel):'—'}</td>
+   <td><span class="pill ${tone}">${escapeHTML(label)}</span></td><td class="amount">${offer?amigozMoney(offer.valor_saque_disponivel):'—'}</td><td><span class="cell-sub">${escapeHTML(amigozOfferPlace(offer||amigozOffers(r)[0])||'—')}</span></td>
    <td><span class="cell-sub">${escapeHTML(amigozRowDetail(r))}</span></td><td>${r.consultado_em?new Date(r.consultado_em).toLocaleString('pt-BR'):'—'}</td></tr>`;}).join('')
-   ||'<tr><td colspan="5" class="empty">Nenhum cliente com esses filtros.</td></tr>';
+   ||'<tr><td colspan="6" class="empty">Nenhum cliente com esses filtros.</td></tr>';
   $('#amigozCampaignPrev').disabled=amigozPage<=1;$('#amigozCampaignNext').disabled=rows.length<=AMIGOZ_PAGE;
   $('#amigozCampaignPage').textContent='Página '+amigozPage;
- }catch(error){if(request===amigozRequest&&epoch===authEpoch)body.innerHTML=`<tr><td colspan="5" class="empty">Não foi possível carregar: ${escapeHTML(error.message)}</td></tr>`;}
+ }catch(error){if(request===amigozRequest&&epoch===authEpoch)body.innerHTML=`<tr><td colspan="6" class="empty">Não foi possível carregar: ${escapeHTML(error.message)}</td></tr>`;}
 }
 function openAmigozCampaign(id){
  activeCampaign=null;amigozActive=id;amigozPage=1;amigozLoaded=[];
@@ -214,11 +222,11 @@ $('#amigozCampaignExport').onclick=async()=>{
   }
   // Mesma planilha das outras campanhas: telefone e simulação Amigoz por tabela no fim de cada linha.
   const cell=v=>{const t=String(v??'').replace(/^[=+@\-]/,"'$&");return /[;"\n]/.test(t)?'"'+t.replace(/"/g,'""')+'"':t;};
-  let rows=[['Nome','CPF','Telefone','Resultado','Saque disponível','Oferta','Detalhe','Consultado em'],...all.map(r=>{
-   const offer=amigozOffer(r);return [r.nome,formatCpf(r.cpf),r.telefone||'',amigozRowStatus(r)[0],offer?String(offer.valor_saque_disponivel).replace('.',','):'',offer?.nome_oferta||'',amigozRowDetail(r),r.consultado_em?new Date(r.consultado_em).toLocaleString('pt-BR'):''];})];
+  let rows=[['Nome','CPF','Telefone','Resultado','Saque disponível','Oferta','Convênio','Matrícula','Detalhe','Consultado em'],...all.map(r=>{
+   const offer=amigozOffer(r);return [r.nome,formatCpf(r.cpf),r.telefone||'',amigozRowStatus(r)[0],offer?String(offer.valor_saque_disponivel).replace('.',','):'',offer?.nome_oferta||'',(offer||amigozOffers(r)[0])?.convenio_nome||'',(offer||amigozOffers(r)[0])?.numero_matricula||(offer||amigozOffers(r)[0])?.numeroMatricula||'',amigozRowDetail(r),r.consultado_em?new Date(r.consultado_em).toLocaleString('pt-BR'):''];})];
   if(typeof amigozAppendExport==='function'){
    button.textContent='Simulando '+all.length.toLocaleString('pt-BR')+'…';
-   rows=await amigozAppendExport(rows,all.map(r=>({cpf:r.cpf,convenio:r.convenio||'',matricula:r.numero_matricula||undefined})));
+   rows=await amigozAppendExport(rows,all.map(r=>{const o=amigozOffer(r)||amigozOffers(r)[0];return {cpf:r.cpf,convenio:o?.convenio||r.convenio||'',matricula:o?.numero_matricula||o?.numeroMatricula||r.numero_matricula||undefined};}));
    if(epoch!==authEpoch)return;
    if(typeof amigozCsvCells==='function')rows=[rows[0],...rows.slice(1).map(amigozCsvCells)];
   }

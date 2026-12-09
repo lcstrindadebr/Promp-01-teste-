@@ -34,7 +34,7 @@ const json=body=>({ok:true,status:200,json:async()=>body,text:async()=>JSON.stri
   {id:'saque',nome:'Saque complementar',descricao:'',icone:'coin',ordem:4,provedores:[{id:'amigoz',nome:'Amigoz',tipo:'api',servico:'amigoz',individual:true,lote:true}],resultados:[]}];
  const services=[{id:'digimais_saldo_parcela',enabled:true,allow_individual:true,allow_campaign:true},{id:'tjba_margem',enabled:true,allow_individual:true,allow_campaign:true}];
  run(`authenticated=true;session={access_token:'t',expires_at:Date.now()/1000+3600,user:{id:'u1',email:'op@exemplo.com'}};currentAccess=${JSON.stringify({role:'partner',active:true,allow_amigoz:true,services,modulos})};applyAccessUi();navigate('dashboard');`);
- run(`crmOpenClientImport=(...a)=>{window.__import=a;};`);
+ run(`crmOpenClientImport=(...a)=>{window.__import=a;};openAmigozSaqueLote=()=>{window.__import=['saque_cpf'];};`);
  await tick(20);
  assert.equal(doc.querySelector('[data-consultation="campaigns"]').textContent,'Em lote','Aba Em lote');
 
@@ -91,7 +91,7 @@ const json=body=>({ok:true,status:200,json:async()=>body,text:async()=>JSON.stri
  assert.equal(doc.querySelector('[data-master-lote]'),null,'Lote Master fora do saque');
  assert.ok(doc.querySelector('[data-amigoz-campaign="az1"]'),'Lote Amigoz de saque no Saque complementar');
  doc.querySelector('[data-new-lote]').click();await tick();
- assert.deepEqual([...w.__import],[true,'amigoz_saque'],'Abre direto o lote Amigoz só de saque');
+ assert.deepEqual([...w.__import],['saque_cpf'],'Abre direto o lote Amigoz de saque só com CPFs');
 
  // Vindo do Início (sem módulo escolhido): todos os lotes.
  run(`navigate('dashboard');navigate('campaigns');`);await tick(30);

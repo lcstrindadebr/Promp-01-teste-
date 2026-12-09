@@ -16,13 +16,13 @@ MAX_TRANSIENT=5 # Repetições por consulta antes de gravar como erro.
 
 
 def process(job, config):
- payload={'cpf':job['cpf'],'convenio_id':int(job['convenio'].removeprefix('amigoz_')),
-          'modo':job['modo'],'numero_matricula':job.get('numero_matricula')}
+ # Saque: só o CPF. Margem: o convênio da consulta.
+ payload={'cpf':job['cpf'],'modo':job['modo']}
+ if job['modo']!='saque':
+  payload.update(convenio_id=int(job['convenio'].removeprefix('amigoz_')),numero_matricula=job.get('numero_matricula'))
  result=amigoz_api.consultation(config,payload)
- operations=[result[key] for key in ('saque','margem') if key in result]
- failed=[value for value in operations if value.get('status')!='respondido']
- status='erro' if len(failed)==len(operations) else 'revisao' if failed else 'concluida'
- return status,result,'Resultado parcial; confira os detalhes.' if failed and status=='revisao' else 'Consulta finalizada.'
+ status,message=amigoz_api.job_status(result)
+ return status,result,message
 
 
 def next_step(job,status,result,error=None):
@@ -51,7 +51,7 @@ def run(call, stop):
    if not config:
     stop.wait(10)
     continue # Keep queued work until an administrator supplies credentials.
-   jobs=call('/rest/v1/rpc/claim_amigoz_import_job',{})
+   jobs=call('/rest/v1/rpc/claim_amigoz_import_job',{'p_versao':2})
    if not jobs:
     stop.wait(idle)
     idle=min(30,idle*2) # Empty queue: 3 s, 6 s, 12 s ... up to 30 s between checks.

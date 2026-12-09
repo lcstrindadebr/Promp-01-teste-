@@ -250,18 +250,32 @@ def normalized(value):
  return ' '.join(re.findall(r'[a-z0-9]+',unicodedata.normalize('NFKD',str(value)).encode('ascii','ignore').decode().lower()))
 
 
-def saque_result(response,convenio):
+def offer_convenio(reference):
+ """Convênio do catálogo para o convenio_cliente devolvido pela Amigoz (por id ou nome); None se não houver."""
+ if reference is None:
+  return None
+ for row in CATALOG.values():
+  if str(reference)==str(row['id']) or normalized(reference)==normalized(row['nome']):
+   return row
+ return None
+
+
+def saque_result(response):
+ """Todas as ofertas devolvidas para o CPF, cada uma com o convênio e a matrícula informados pela Amigoz."""
  if not isinstance(response,list) or any(not isinstance(item,dict) for item in response):
   raise AmigozError(502,'amigoz_saque_response','O formato do resultado de saque não corresponde ao OpenAPI.')
- fields=('elegivel','valor_saque_disponivel','valor_saque_minimo','limite_cartao','limite_disponivel_cliente','status','nome_oferta','numeroMatricula','numero_matricula','nome_matricula')
- matched=[]
+ fields=('elegivel','valor_saque_disponivel','valor_saque_minimo','limite_cartao','limite_disponivel_cliente','status','nome_oferta','numeroMatricula','numero_matricula','nome_matricula','convenio_cliente')
+ offers=[]
  for item in response:
-  reference=item.get('convenio_cliente')
-  if str(reference)==str(convenio['id']) or normalized(reference)==normalized(convenio['nome']):
-   row={key:item.get(key) for key in fields if type(item.get(key)) in (str,int,float,bool,type(None))}
-   row['erro_informado']=bool(item.get('error'))
-   matched.append(row)
- return {'ofertas':matched,'total_sem_correspondencia':len(response)-len(matched)}
+  row={key:item.get(key) for key in fields if type(item.get(key)) in (str,int,float,bool,type(None))}
+  row['erro_informado']=bool(item.get('error'))
+  convenio=offer_convenio(item.get('convenio_cliente'))
+  if convenio:
+   row.update(convenio='amigoz_'+str(convenio['id']),convenio_nome=convenio['nome'],uf=convenio['uf'])
+  else:
+   row['convenio_nome']=str(item.get('convenio_cliente') or '') or None
+  offers.append(row)
+ return {'ofertas':offers}
 
 
 def margin_result(value):
@@ -274,14 +288,18 @@ def margin_result(value):
 
 
 def consultation(config,payload,before_request=None,diagnostics=None):
+ # Saque complementar: a chamada leva só o CPF; o convênio e a matrícula vêm na resposta da Amigoz.
+ # Margem: precisa do convênio (e da averbadora) escolhido.
  mode=payload.get('modo')
  convenio_id=payload.get('convenio_id')
- convenio=CATALOG.get(convenio_id) if type(convenio_id) is int else None
+ convenio=CATALOG.get(convenio_id) if type(convenio_id) is int and mode!='saque' else None
  raw_cpf=payload.get('cpf')
  cpf=re.sub(r'[.\-\s]','',raw_cpf) if isinstance(raw_cpf,str) else ''
- if mode not in ('saque','margem','ambos') or not convenio or not re.fullmatch(r'[0-9]{11}',cpf):
-  raise AmigozError(422,'invalid_amigoz_query','Informe CPF, convênio e tipo de consulta válidos.')
- margin={'cpf':cpf,'convenio':str(convenio_id),'averbadora':str(convenio['averbadora'])}
+ if mode not in ('saque','margem','ambos') or not re.fullmatch(r'[0-9]{11}',cpf):
+  raise AmigozError(422,'invalid_amigoz_query','Informe CPF e tipo de consulta válidos.')
+ if mode!='saque' and not convenio:
+  raise AmigozError(422,'invalid_amigoz_query','Informe o convênio para consultar a margem.')
+ margin={'cpf':cpf,'convenio':str(convenio_id),'averbadora':str(convenio['averbadora'])} if convenio else None
  if mode in ('margem','ambos') and convenio['averbadora'] is not None:
   # OpenAPI ConsultaQueryParams: these nullable fields are optional.
   for field,label in (('numero_matricula','matrícula'),('senha_servidor','senha do servidor')):
@@ -292,7 +310,9 @@ def consultation(config,payload,before_request=None,diagnostics=None):
     margin[field]=value
  if before_request and (mode!='margem' or convenio['averbadora'] is not None):
   before_request()
- result={'cpf':f'{cpf[:3]}.{cpf[3:6]}.{cpf[6:9]}-{cpf[9:]}','convenio_id':convenio_id}
+ result={'cpf':f'{cpf[:3]}.{cpf[3:6]}.{cpf[6:9]}-{cpf[9:]}'}
+ if convenio:
+  result['convenio_id']=convenio_id
  for operation,path,body in (('saque','/api/simulacao/v2/saque-complementar',{'cpf':cpf}),
                              ('margem','/api/consulta-margem',margin)):
   if mode not in (operation,'ambos'):
@@ -305,7 +325,7 @@ def consultation(config,payload,before_request=None,diagnostics=None):
     value=call(config,path,body,record_response=lambda entry:diagnostics.update(margem=entry))
    else:
     value=call(config,path,body)
-   data=saque_result(value,convenio) if operation=='saque' else margin_result(value)
+   data=saque_result(value) if operation=='saque' else margin_result(value)
    result[operation]={'status':'respondido','dados':data}
   except AmigozError as error:
    if operation=='margem' and diagnostics is not None:
@@ -329,3 +349,26 @@ def transient(operation):
  if status==429 or (isinstance(status,int) and status>=500):
   return True
  return status==400 and bool(LIMIT_TEXT.search(operation.get('detalhe') or ''))
+
+
+# A Amigoz recusa o CPF que não é cliente dela (ex.: "Cliente não localizado"): é um resultado, não uma falha.
+NOT_CLIENT_TEXT=re.compile(r'(?i)(cliente|cpf)[^.]{0,40}n[ãa]o (localizad|encontrad|identificad|cadastrad)|n[ãa]o (localizad|encontrad|identificad)[^.]{0,20}(cliente|cpf)')
+
+
+def not_client(operation):
+ return (isinstance(operation,dict) and operation.get('status')=='erro' and operation.get('http_status') in (400,404)
+         and bool(NOT_CLIENT_TEXT.search(str(operation.get('detalhe') or operation.get('mensagem') or ''))))
+
+
+def job_status(result):
+ """Situação da consulta para gravar: (status, mensagem)."""
+ operations=[result[key] for key in ('saque','margem') if isinstance(result.get(key),dict)]
+ saque=result.get('saque')
+ if not_client(saque) and all(op is saque or op.get('status')!='respondido' for op in operations):
+  return 'nao_cliente','Não é cliente da Amigoz.'
+ failed=[op for op in operations if op.get('status')!='respondido']
+ if operations and len(failed)==len(operations):
+  return 'erro','Consulta finalizada.'
+ if failed:
+  return 'revisao','Resultado parcial; confira os detalhes.'
+ return 'concluida','Consulta finalizada.'

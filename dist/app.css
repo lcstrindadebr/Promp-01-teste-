@@ -151,6 +151,8 @@ nav button[hidden],.settings-tabs button[hidden],#newCampaignPanel[hidden],#part
 #amigozConsultResults { display: grid; gap: 16px; margin-top: 20px; }
 #amigozConsultResults > section { padding: 16px; border: 1px solid var(--line); border-radius:var(--radius-md); background: var(--consult-surface); }
 #amigozConsultResults h3 { margin: 0 0 8px; }
+#amigozConsultResults dl.amigoz-offer { margin: 12px 0 0; padding-top: 12px; border-top: 1px solid var(--line); }
+#amigozConsultResults .amigoz-not-client { font-weight: 600; }
 #amigozConsultResults dl { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 6px 12px; max-width: 520px; }
 #amigozConsultResults dd { margin: 0; font-weight:600; overflow-wrap: anywhere; }
 @media (max-width: 600px) {
