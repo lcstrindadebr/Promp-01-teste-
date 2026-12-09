@@ -34,6 +34,17 @@ const vpsAdmin=pathname=>{
    {id:'consigx',nome:'ConsigX',modo:'Robô',acesso:'propria',servicos:'Consulta de margem nas consignatárias',liberado:true,robos:2,logins:1,logins_ativos:1},
    {id:'amigoz',nome:'Amigoz',modo:'API',acesso:'propria',servicos:'Saque complementar e margem consignável',liberado:true},
    {id:'aki',nome:'AKI Capital',modo:'API',acesso:'em_breve',servicos:'Saque complementar pela API da AKI Capital',liberado:false}]}};
+ if(pathname==='/api/admin/usuarios'){
+  const todas=['consulta.digimais.individual','consulta.digimais.campanha','consulta.master.individual','consulta.master.campanha','consulta.consigx.individual','consulta.consigx.campanha',
+   'consulta.amigoz.individual','consulta.amigoz.campanha','modulo.saque','simulador.amigoz','simulador.aki_siape','boleto.solicitar','dados.ver_empresa','oportunidade.mover',
+   'clientes.importar','clientes.exportar','dados.excluir','funil.configurar','acesso.portais','integracoes','usuarios.gerenciar'];
+  const op=todas.filter(k=>k.startsWith('consulta.')||k.startsWith('simulador.')||['modulo.saque','boleto.solicitar','oportunidade.mover'].includes(k));
+  return {data:{empresa:{actor_role:'administrador',catalog:todas.map(key=>({key,description:key})),roles:[
+    {code:'administrador',name:'Administrador',permissions:todas},{code:'gestor',name:'Gestor',permissions:op.concat(['dados.ver_empresa','clientes.importar','clientes.exportar','funil.configurar'])},
+    {code:'operador',name:'Operador',permissions:op},{code:'leitura',name:'Leitura',permissions:['dados.ver_empresa']}]},
+   usuarios:[{user_id:'me',name:'Operador',email:'operador@exemplo.com',role:'administrador',role_name:'Administrador',active:true,owner:true,overrides:{}},
+    {user_id:'u2',name:'Carla Souza',email:'carla@exemplo.com',role:'leitura',role_name:'Leitura',active:true,overrides:{'modulo.saque':true,'consulta.amigoz.individual':true,'simulador.amigoz':true}}]}};
+ }
  if(pathname==='/api/admin/parceiros'){
   const access=(saldo,margem)=>({services:[{id:'digimais_saldo_parcela',enabled:saldo,allow_individual:saldo,allow_campaign:saldo,used:0,daily_limit:0},
    {id:'tjba_margem',enabled:margem,allow_individual:margem,allow_campaign:false,used:0,daily_limit:0}],shared:{used:37,limit:300}});

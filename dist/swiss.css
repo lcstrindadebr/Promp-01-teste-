@@ -341,7 +341,7 @@ aside nav button[data-page="atendimento"][hidden]{display:none}
 .atendimento-final{margin-top:16px;padding-top:14px;border-top:1px solid var(--c-line-soft)}
 @media (max-width:760px){.atendimento-resposta .three,.boleto-resumo{grid-template-columns:1fr}.atendimento-item header{flex-direction:column}}
 /* Saldo: lista primeiro; o formulário aparece em "Solicitar saldo". Saque por coeficiente. Coluna Ação. */
-.request-bar{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin:0 0 20px;padding:16px 20px;border:1px solid var(--c-line);border-radius:var(--radius-md);background:var(--c-surface,#fff)}
+.request-bar{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin:0 0 20px;padding:16px 20px;border:1px solid var(--c-line);border-radius:var(--radius-md);background:var(--c-surface)}
 .request-bar h2{margin:0;font-size:1.05rem}
 .request-bar p{margin:4px 0 0;color:var(--c-text-3);font-size:.875rem}
 #home.request-closed .consultation-workspace,#home.request-pick .consultation-workspace{display:none}
@@ -458,7 +458,7 @@ td:has(>.row-action){width:1%;white-space:nowrap}
 .partner-margem-all{display:inline-flex;align-items:center;min-width:24px;min-height:24px}
 .partner-margem-list{display:grid;gap:6px;padding:0 10px 10px}
 @media (min-width:720px){.partner-margem-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.margem-empty-notice{margin:8px 0 0;padding:12px 16px;background:var(--c-surface,#fff);border-radius:6px}
+.margem-empty-notice{margin:8px 0 0;padding:12px 16px;background:var(--c-surface);border-radius:6px}
 /* Pedido de boleto (seção 3.2): produto e campos de cada banco */
 .boleto-dialog{max-width:680px;max-height:calc(100dvh - 32px);overflow:auto}
 .boleto-produto,.boleto-bloco{border:0;padding:0;margin:18px 0 0;min-width:0}
@@ -751,3 +751,20 @@ td:has(>.row-action){width:1%;white-space:nowrap}
 .rev-notice .rev-notice-close{border:0;background:none;font-size:20px;line-height:1;padding:4px 6px;cursor:pointer;color:var(--c-text-2)}
 @media (prefers-reduced-motion:reduce){.rev-notice{transition:opacity .2s}}
 @media (max-width:640px){.rev-item{flex-direction:column;align-items:flex-start}}
+
+/* Usuários da empresa: acesso por módulo */
+.cu-acesso{margin:20px 0 8px}
+.cu-acesso h4{margin:0 0 4px;font-size:15px}
+.cu-acesso > .muted{margin:0 0 12px}
+.cu-grupo{border:1px solid var(--c-line);border-radius:8px;padding:8px 14px;margin:0 0 10px;background:var(--c-surface)}
+.cu-grupo.is-on{border-color:var(--c-ink)}
+.cu-grupo legend{float:left;width:100%;padding:0;font-weight:600}
+.cu-grupo legend + *{clear:both}
+.cu-modulo{display:inline-flex;align-items:center;gap:8px;cursor:pointer;min-height:32px}
+.cu-modulo input,.cu-item input{width:18px;height:18px;margin:0;accent-color:var(--c-brand-600)}
+.cu-itens{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:4px 16px;padding:4px 0 2px}
+.cu-itens[hidden]{display:none}
+.cu-item{display:flex;align-items:center;gap:8px;min-height:36px;cursor:pointer;font-size:14px}
+.cu-nota{margin:6px 0 0;font-size:13px}
+.cu-aviso{margin:6px 0 0;font-size:13px;color:var(--c-warning-800)}
+.cu-resumo{margin:8px 0 0;padding:10px 12px;border-left:3px solid var(--c-brand-600);background:var(--c-brand-50);font-size:14px}
