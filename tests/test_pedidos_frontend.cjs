@@ -92,8 +92,18 @@ const now=new Date().toISOString();
    {id:'job-2',servico:'digimais_saldo_parcela',nome:'Pedro',cpf:'000.000.002-72',status:'Concluída',saldo:5000,valorParcela:200,parcelas:24,created_at:'${oldest}',date:'${oldest}'},
    {id:'job-3',servico:'digimais_saldo_parcela',nome:'João',cpf:'000.000.003-53',status:'Cliente · saldo indisponível',saldo:0,created_at:'${oldest}',date:'${oldest}'}];render();`);
   await tick(5);
+  // Filtro por banco: escolher o Master em "Solicitar saldo" mostra só os pedidos do Master.
+  const filtro=doc.querySelector('.saldo-filtro'),names=()=>[...doc.querySelectorAll('#rows tr')].map(r=>r.querySelector('strong')?.textContent);
+  assert.equal(filtro.hidden,false,'Filtro aparece com Digi+ e Master');
+  assert.equal(filtro.querySelector('[aria-pressed="true"]').dataset.saldoFiltro,'master');
+  assert.deepEqual(names(),['Carlos Lima','Ana Souza','Bia Rocha'],'Só Master');
+  assert.match(filtro.textContent,/Todos 6.*Digi\+ 3.*Master 3/s,'Contagem por banco');
+  assert.match(doc.querySelector('#resultsDescription').textContent,/Pedidos de saldo ao Master/);
+  filtro.querySelector('[data-saldo-filtro="digimais"]').click();await tick(5);
+  assert.deepEqual(names(),['Maria','Pedro','João'],'Só Digi+');
+  filtro.querySelector('[data-saldo-filtro="todos"]').click();await tick(5);
   const rows=[...doc.querySelectorAll('#rows tr')];
-  assert.deepEqual(rows.map(r=>r.querySelector('strong').textContent),['Carlos Lima','Ana Souza','Maria','Pedro','João','Bia Rocha'],'Ordem de solicitação');
+  assert.deepEqual(rows.map(r=>r.querySelector('strong').textContent),['Carlos Lima','Ana Souza','Maria','Pedro','João','Bia Rocha'],'Todos: ordem de solicitação');
   assert.match(rows[0].textContent,/Master · Prefeitura de Salvador.*Aguardando|Master · Prefeitura de Salvador.*fila/s);
   assert.ok(rows[0].querySelector('.row-action > [data-pedido-cancel="p-new"]'),'Pedido na fila: Cancelar é a ação');
   assert.match(rows[1].textContent,/Saldo confirmado.*R\$\s?8\.000,40.*72 parcelas/s);

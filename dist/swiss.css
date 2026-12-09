@@ -768,3 +768,10 @@ td:has(>.row-action){width:1%;white-space:nowrap}
 .cu-nota{margin:6px 0 0;font-size:13px}
 .cu-aviso{margin:6px 0 0;font-size:13px;color:var(--c-warning-800)}
 .cu-resumo{margin:8px 0 0;padding:10px 12px;border-left:3px solid var(--c-brand-600);background:var(--c-brand-50);font-size:14px}
+
+/* Consulta de saldo: filtro da lista por banco */
+.saldo-filtro{margin:12px 24px}
+.saldo-filtro[hidden]{display:none}
+.saldo-filtro button{min-height:36px}
+.saldo-filtro .count{display:inline-block;min-width:20px;margin-left:6px;padding:0 6px;border-radius:10px;background:var(--c-surface-2);color:var(--c-text-2);font-size:12px;font-weight:600}
+.saldo-filtro button[aria-pressed="true"] .count{background:rgba(255,255,255,.22);color:#fff}
