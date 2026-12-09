@@ -244,7 +244,10 @@ function validateImportClassification(headers, rows, expected = null) {
  const agreementAliases = {
    tribunaldejusticadabahia:'tjba',tribunaldejustica:'tjba',
    defensoriapublicadabahia:'dpeba',defensoriapublica:'dpeba',
-   governodabahia:'saeb',governobasaeb:'saeb',suprevprevidencia:'suprev'
+   governodabahia:'saeb',governobasaeb:'saeb',suprevprevidencia:'suprev',
+   prefeituradecamacari:'pm_camacari',prefeituracamacari:'pm_camacari',camacari:'pm_camacari',
+   prefeiturafeiradesantana:'pm_feira_santana',prefeituradefeiradesantana:'pm_feira_santana',feiradesantana:'pm_feira_santana',
+   prefeituradesalvador:'pm_salvador',prefeiturasalvador:'pm_salvador',salvador:'pm_salvador'
  };
  const aliases = {uf:stateAliases,convenio:agreementAliases};
  const groups = {uf:['uf','estado'],convenio:['convenio','orgao convenio']};

@@ -1,4 +1,4 @@
-const convenioLabels={tjba:'TJBA',dpeba:'DPEBA',embasa:'EMBASA',saeb:'Governo BA · SAEB',suprev:'SUPREV'};
+const convenioLabels={tjba:'TJBA',dpeba:'DPEBA',embasa:'EMBASA',saeb:'Governo BA · SAEB',suprev:'SUPREV',pm_camacari:'Prefeitura de Camaçari',pm_feira_santana:'Prefeitura de Feira de Santana',pm_salvador:'Prefeitura de Salvador'};
 // Horário de atendimento no ConsigX (Brasília). Mesmos valores de public.consigx_horarios, que o robô respeita:
 // fora do horário as consultas ficam agendadas e voltam sozinhas na abertura.
 const consigxHorarios={saeb:{abre:'07:00',fecha:'20:00'},suprev:{abre:'07:00',fecha:'22:00'}};

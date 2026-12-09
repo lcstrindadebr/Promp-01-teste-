@@ -428,3 +428,12 @@ class LoanOnlyAndMigrationTests(unittest.IsolatedAsyncioTestCase):
    result=await s.run({'cpf':'191','user_id':'u','convenio':'saeb'},{'enabled':True,'revision':'rev','username':'U'},AsyncMock())
   self.assertEqual(result['status'],'revisao');self.assertNotIn('convenio',result,'Job stays in SAEB when SUPREV fails')
   self.assertIn('Matrícula migrada no SAEB; falha ao consultar no SUPREV.',result['message'])
+class PrefeiturasTests(unittest.TestCase):
+ def test_prefeituras_usam_portal_saec(self):
+  for code in ('pm_camacari','pm_feira_santana','pm_salvador'):
+   self.assertIn(code,tjba.CONVENIOS);self.assertEqual(tjba.portal_host(code),'saec.consigx.com.br')
+  self.assertEqual(tjba.portal('tjba'),tjba.BASE);self.assertEqual(tjba.portal('saeb'),tjba.BASE)
+  self.assertEqual(tjba.norm('PREFEITURA CAMAÇARI'),tjba.norm(tjba.CONVENIOS['pm_camacari']))
+ def test_margem_aceita_tabela_das_prefeituras(self):
+  self.assertIn('#body_rptMargens_headerservico_0',tjba.ROWS['emprestimo_disponivel'])
+  self.assertIn('#body_rptMargens_headerservico_1',tjba.ROWS['cartao_disponivel'])
