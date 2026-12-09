@@ -75,6 +75,14 @@ const seen=new Set();
   await page.evaluate(()=>navigate('atendimento'));await page.waitForTimeout(800);
   await page.screenshot({path:path.join(out,'atendimento.png'),fullPage:true});
  }
+ // Boleto de quitação direto: a página e o formulário aberto (Digi+).
+ if(await page.$('aside nav button[data-page="boletos"]:not([hidden])')){
+  await page.evaluate(()=>navigate('boletos'));await page.waitForTimeout(800);
+  await page.screenshot({path:path.join(out,'boletos.png'),fullPage:true});
+  await page.fill('#boletoDiretoCpf','52998224725');await page.click('#boletoDiretoForm button[type="submit"]');await page.waitForTimeout(300);
+  await page.evaluate(()=>document.querySelector('.boleto-dialog [name="produto"]')?.click());await page.waitForTimeout(300);
+  await page.screenshot({path:path.join(out,'boleto-direto-dialog.png')});await page.keyboard.press('Escape');
+ }
  // Menu de conta aberto (quando existir).
  if(await page.$('#accountMenuButton')){await page.click('#accountMenuButton');await page.waitForTimeout(200);
   await page.screenshot({path:path.join(out,'account-menu.png'),clip:{x:Math.max(0,Number(process.env.W||1440)-540),y:0,width:Math.min(540,Number(process.env.W||1440)),height:260}});await page.keyboard.press('Escape');}

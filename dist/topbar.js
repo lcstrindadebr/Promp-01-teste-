@@ -13,8 +13,8 @@
 
  // Onde estou: o caminho sai do topo e fica logo acima do título de cada página (grupo do menu / página).
  const crumb=top.querySelector(':scope > span');
- const groupOf={dashboard:'Visão geral',clients:'Comercial',opportunities:'Comercial',home:'Módulos',campaigns:'Módulos',settings:'Sistema',atendimento:'Sistema'};
- const headingOf={dashboard:'#dashboardTitle',clients:'#clientsTitle',opportunities:'#crmOpportunitiesTitle',home:'#consultationTitle',campaigns:'#campaigns h1',settings:'#settings > h1',atendimento:'#atendimentoTitle'};
+ const groupOf={dashboard:'Visão geral',clients:'Comercial',opportunities:'Comercial',home:'Módulos',campaigns:'Módulos',settings:'Sistema',atendimento:'Sistema',boletos:'Módulos'};
+ const headingOf={dashboard:'#dashboardTitle',clients:'#clientsTitle',opportunities:'#crmOpportunitiesTitle',home:'#consultationTitle',campaigns:'#campaigns h1',settings:'#settings > h1',atendimento:'#atendimentoTitle',boletos:'#boletosTitle'};
  let groupLabel=null;
  if(crumb){
   crumb.classList.add('page-crumb');
@@ -25,7 +25,7 @@
  }
  function placeCrumb(){
   if(!crumb)return;
-  const heading=document.querySelector(headingOf[currentPage]||'');
+  const heading=headingOf[currentPage]?document.querySelector(headingOf[currentPage]):null;
   if(!heading){if(crumb.parentElement!==top)top.prepend(crumb);return;}
   const admin=currentPage==='settings'&&$('#settings')?.dataset.mode==='admin';
   groupLabel.textContent=admin?'Sistema':groupOf[currentPage]||'Central de consultas';
