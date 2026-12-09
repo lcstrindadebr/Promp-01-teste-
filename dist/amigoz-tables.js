@@ -2,7 +2,8 @@
 // Cada tabela tem banco, estado e convênio, produto, nome, taxa de juros mensal e coeficiente
 // (valor bruto = parcela ÷ coeficiente). Salva com admin_banco_tabelas_salvar, que substitui as tabelas
 // do banco no convênio. Planilha: baixar o modelo e importar; linhas de outros convênios também entram.
-// Só a equipe ApoiarCred altera; as demais contas veem as tabelas sem editar.
+// Bancos da ApoiarCred: só a equipe altera. Cada empresa cadastra os próprios bancos e tabelas
+// (permissão tabelas.gerenciar; tenant_banco_salvar/tenant_banco_excluir), que só ela vê e usa.
 const bankTablesPanel = $('#settings-tables');
 bankTablesPanel.innerHTML = `
  <section class="card">
@@ -10,6 +11,18 @@ bankTablesPanel.innerHTML = `
   <fieldset id="bankTableControls" disabled>
    <div class="bank-table-toolbar">
     <label>Banco<select id="bankTableBank"></select></label>
+    <span class="bank-own-actions" data-manage-only hidden>
+     <button id="bankOwnNew" type="button">Novo banco</button>
+     <button id="bankOwnRename" type="button" data-own-only hidden>Renomear</button>
+     <button id="bankOwnDelete" type="button" class="danger" data-own-only hidden>Excluir banco</button>
+    </span>
+   </div>
+   <form id="bankOwnForm" class="bank-table-toolbar bank-own-form" hidden>
+    <label>Nome do banco<input id="bankOwnName" maxlength="60" autocomplete="off" placeholder="Ex.: Banco Pan"></label>
+    <button type="submit" class="primary" id="bankOwnSave">Salvar banco</button>
+    <button type="button" id="bankOwnCancel">Cancelar</button>
+   </form>
+   <div class="bank-table-toolbar" data-has-bank>
     <label>Estado<select id="bankTableUf"></select></label>
     <label>Convênio<select id="bankTableAgreement"></select></label>
    </div>
@@ -40,7 +53,10 @@ const bankTableAliases = {banco:['banco'],uf:['estado','uf'],convenio:['convenio
  nome:['nome','tabela','nome_da_tabela'],taxa:['taxa','taxa_mensal','taxa_de_juros_mensal','taxa_de_juros','juros','taxa_mensal_%','taxa_%'],
  coeficiente:['coeficiente','coef','fator','multiplicador']};
 let bankTableState = null, bankTableBusy = false;
-const bankTableAdmin = () => Boolean(authenticated && currentAccess?.active && currentAccess.role==='admin');
+// Pode alterar o banco aberto (o servidor diz em "editavel"); pode cadastrar bancos da empresa.
+const bankTableAdmin = () => Boolean(authenticated && currentAccess?.active && bankTableState?.banks.find(b=>b.codigo===bankTableState.bank)?.editavel);
+const bankTableManage = () => Boolean(authenticated && currentAccess?.active && (currentAccess.role==='admin'||currentAccess.tenant?.permissions?.includes('tabelas.gerenciar')));
+const bankTableOwn = () => Boolean(bankTableState?.banks.find(b=>b.codigo===bankTableState.bank)?.proprio);
 function bankTableStatus(text) { $('#bankTableStatus').textContent=text; }
 const bankTableNumber = value => {
  if(typeof value==='number')return value;
@@ -97,8 +113,12 @@ function bankTableOpen(bank,agreement) {
  bankTableRender();
 }
 function bankTableRender() {
- const s=bankTableState,admin=bankTableAdmin();
+ const s=bankTableState,admin=bankTableAdmin(),hasBank=Boolean(s.bank);
  for(const el of bankTablesPanel.querySelectorAll('[data-admin-only]'))el.hidden=!admin;
+ for(const el of bankTablesPanel.querySelectorAll('[data-manage-only]'))el.hidden=!bankTableManage();
+ for(const el of bankTablesPanel.querySelectorAll('[data-own-only]'))el.hidden=!(admin&&bankTableOwn());
+ for(const el of bankTablesPanel.querySelectorAll('[data-has-bank]'))el.hidden=!hasBank;
+ $('#bankTableBank').disabled=!hasBank;
  $('#bankTableHead').innerHTML='<tr>'+bankTableColumns.map(c=>`<th>${escapeHTML(c[1])}</th>`).join('')+(admin?'<th><span class="sr-only">Excluir</span></th>':'')+'</tr>';
  const body=$('#bankTableRows');body.replaceChildren();
  s.rows.forEach((row,index)=>{
@@ -118,8 +138,9 @@ function bankTableRender() {
   if(admin){const td=document.createElement('td'),b=document.createElement('button');b.type='button';b.className='danger';b.textContent='Excluir';b.dataset.remove=index;td.append(b);tr.append(td);}
   body.append(tr);
  });
- if(!s.rows.length)body.innerHTML=`<tr><td class="bank-table-empty" colspan="${bankTableColumns.length+1}">${s.agreement?'Nenhuma tabela neste convênio.'+(admin?' Adicione uma tabela ou importe uma planilha.':''):'Escolha o estado e o convênio.'}</td></tr>`;
- $('#bankTableScope').textContent=s.agreement?`${bankTableBankName(s.bank)} · ${bankTableAgreementName(s.agreement)}. Valor bruto = parcela ÷ coeficiente.`:'';
+ if(!s.rows.length)body.innerHTML=`<tr><td class="bank-table-empty" colspan="${bankTableColumns.length+1}">${!hasBank?(bankTableManage()?'Nenhum banco ainda. Clique em Novo banco para cadastrar o primeiro banco da sua empresa.':'Nenhum banco liberado para você.'):s.agreement?'Nenhuma tabela neste convênio.'+(admin?' Adicione uma tabela ou importe uma planilha.':''):'Escolha o estado e o convênio.'}</td></tr>`;
+ $('#bankTableScope').textContent=s.agreement?`${bankTableBankName(s.bank)} · ${bankTableAgreementName(s.agreement)}. Valor bruto = parcela ÷ coeficiente.`
+  +(admin?'':bankTableOwn()?' Só o administrador da empresa altera.':' Banco da ApoiarCred: só a equipe ApoiarCred altera.'):'';
 }
 // Lê os campos da tela para a lista em memória.
 function bankTableCollect() {
@@ -152,16 +173,20 @@ async function loadAmigozTables(preferred,force=false) {
    typeof loadSimuladores==='function'?loadSimuladores(true):null
   ]);
   if(epoch!==authEpoch||!authenticated)return;
-  const banks=(simuladores||[]).map(x=>({codigo:x.codigo,label:x.banco+(x.nome!==x.banco?' · '+x.nome.replace(x.banco+' · ',''):'')}));
-  if(!banks.length)throw Error('Nenhum banco disponível.');
+  const banks=(simuladores||[]).map(x=>({codigo:x.codigo,editavel:Boolean(x.editavel??(currentAccess?.role==='admin'&&!x.proprio)),proprio:Boolean(x.proprio),
+   label:x.banco+(x.nome!==x.banco?' · '+x.nome.replace(x.banco+' · ',''):'')+(x.proprio?' (da empresa)':'')}));
   const lists=await Promise.all(banks.map(b=>sbRequest('/rest/v1/rpc/banco_tabelas_listar',{method:'POST',body:JSON.stringify({p_banco:b.codigo})})));
   if(epoch!==authEpoch||!authenticated)return;
   bankTableState={epoch,catalog:[...catalog].sort((a,b)=>a.uf.localeCompare(b.uf)||a.nome.localeCompare(b.nome,'pt-BR')),banks,
    tables:Object.fromEntries(banks.map((b,i)=>[b.codigo,lists[i]||[]])),rows:[],dirty:false};
   $('#bankTableBank').replaceChildren(...banks.map(b=>new Option(b.label,b.codigo)));
   const [bank,agreement]=(preferred||'').split('|');
-  const startBank=banks.some(b=>b.codigo===bank)?bank:banks[0].codigo;
-  bankTableOpen(startBank,agreement||bankTableState.tables[startBank][0]?.convenio||'');
+  if(!banks.length){
+   bankTableState.bank='';bankTableState.agreement='';bankTableFillUfs('');$('#bankTableAgreement').replaceChildren();bankTableRender();
+  }else{
+   const startBank=banks.some(b=>b.codigo===bank)?bank:banks[0].codigo;
+   bankTableOpen(startBank,agreement||bankTableState.tables[startBank][0]?.convenio||'');
+  }
   bankTableStatus('');
  }catch(error){if(epoch===authEpoch)bankTableStatus(error.message);}
  finally{bankTableBusy=false;if(epoch===authEpoch)$('#bankTableControls').disabled=!bankTableState;}
@@ -252,7 +277,9 @@ $('#bankTableFile').onchange=async()=>{
    return bankTableStatus(`${tables.length} tabela(s) lidas da planilha. `+(problem?'Corrija antes de salvar: '+problem:'Confira e clique em Salvar tabelas.'));
   }
   // Planilha com outros convênios (ou bancos): confere tudo e salva cada convênio de uma vez.
-  for(const [key,tables] of groups){const problem=bankTableValidate(tables);if(problem){const [b,a]=key.split('|');throw Error(`${bankTableBankName(b)} · ${bankTableAgreementName(a)}: ${problem}`);}}
+  for(const [key,tables] of groups){const [b,a]=key.split('|');
+   if(!s.banks.find(x=>x.codigo===b)?.editavel)throw Error(`${bankTableBankName(b)}: você não pode alterar as tabelas deste banco.`);
+   const problem=bankTableValidate(tables);if(problem)throw Error(`${bankTableBankName(b)} · ${bankTableAgreementName(a)}: ${problem}`);}
   const names=[...groups.keys()].map(k=>{const [b,a]=k.split('|');return `${bankTableBankName(b)} · ${bankTableAgreementName(a)} (${groups.get(k).length})`;});
   if(!(await askConfirm(`${imported.length} tabela(s) em ${groups.size} convênio(s): ${names.join('; ')}. As tabelas atuais desses convênios serão substituídas.`,{title:'Importar tabelas?',confirmLabel:'Importar'})))return;
   if(s.dirty&&!(await bankTableLeave()))return;
@@ -327,10 +354,44 @@ $('#bankTableSave').onclick=async()=>{
   if(epoch===authEpoch)bankTableStatus('Tabelas salvas.');
  }
 };
+// Bancos da empresa: criar, renomear e excluir.
+let bankOwnEditing=null;
+function bankOwnOpen(code){
+ bankOwnEditing=code;$('#bankOwnForm').hidden=false;
+ $('#bankOwnName').value=code?(bankTableState.banks.find(b=>b.codigo===code)?.label||'').replace(/ \(da empresa\)$/,''):'';
+ $('#bankOwnSave').textContent=code?'Salvar nome':'Criar banco';$('#bankOwnName').focus();
+}
+$('#bankOwnNew').onclick=async()=>{if(bankTableState&&!(await bankTableLeave()))return;bankOwnOpen(null);};
+$('#bankOwnRename').onclick=()=>bankOwnOpen(bankTableState?.bank);
+$('#bankOwnCancel').onclick=()=>{$('#bankOwnForm').hidden=true;bankOwnEditing=null;};
+$('#bankOwnForm').onsubmit=async e=>{
+ e.preventDefault();if(bankTableBusy)return;
+ const nome=$('#bankOwnName').value.trim();
+ if(nome.length<2)return bankTableStatus('Informe o nome do banco.');
+ const epoch=authEpoch;bankTableBusy=true;bankTableStatus('Salvando banco…');
+ let code=null;
+ try{code=await sbRequest('/rest/v1/rpc/tenant_banco_salvar',{method:'POST',body:JSON.stringify({p_codigo:bankOwnEditing,p_nome:nome})});}
+ catch(error){if(epoch===authEpoch)bankTableStatus(error.message);}
+ finally{bankTableBusy=false;}
+ if(!code||epoch!==authEpoch)return;
+ const created=!bankOwnEditing;$('#bankOwnForm').hidden=true;bankOwnEditing=null;
+ await loadAmigozTables(code+'|',true);
+ if(epoch===authEpoch)bankTableStatus(created?`Banco ${nome} criado. Escolha o estado e o convênio e adicione as tabelas.`:'Nome salvo.');
+};
+$('#bankOwnDelete').onclick=async()=>{
+ const s=bankTableState;if(!s?.bank||!bankTableOwn()||bankTableBusy)return;
+ const name=bankTableBankName(s.bank).replace(/ \(da empresa\)$/,'');
+ if(!(await askConfirm(`O banco ${name} e todas as tabelas dele serão excluídos. O banco deixa de aparecer no Saque complementar.`,{title:'Excluir banco?',confirmLabel:'Excluir',danger:true})))return;
+ const epoch=authEpoch;bankTableBusy=true;bankTableStatus('Excluindo…');let ok=false;
+ try{await sbRequest('/rest/v1/rpc/tenant_banco_excluir',{method:'POST',body:JSON.stringify({p_codigo:s.bank})});ok=true;}
+ catch(error){if(epoch===authEpoch)bankTableStatus(error.message);}
+ finally{bankTableBusy=false;}
+ if(ok&&epoch===authEpoch){await loadAmigozTables('',true);bankTableStatus(`Banco ${name} excluído.`);}
+};
 const bankTablesReset=resetApiSettings;
 resetApiSettings=function(){
  bankTablesReset();
- bankTableState=null;
+ bankTableState=null;$('#bankOwnForm').hidden=true;bankOwnEditing=null;
  $('#bankTableRows').replaceChildren();$('#bankTableHead').replaceChildren();
  $('#bankTableControls').disabled=true;
  bankTableStatus('');

@@ -31,7 +31,8 @@
  // Tabelas dos simuladores: quem não é da equipe só consulta.
  const tables=$('#settings-tables')?.querySelector('.card');
  const tablesText=()=>isAdmin()?'Tabelas de cada banco por estado e convênio: produto, nome, taxa mensal e coeficiente. Adicione, edite, exclua ou importe uma planilha.'
-  :'Tabelas de cada banco por estado e convênio: produto, nome, taxa mensal e coeficiente. Só a equipe ApoiarCred altera.';
+  :currentAccess?.tenant?.permissions?.includes('tabelas.gerenciar')?'Cadastre os bancos da sua empresa e as tabelas de cada um por estado e convênio: produto, nome, taxa mensal e coeficiente. Os bancos da ApoiarCred só a equipe ApoiarCred altera.'
+  :'Tabelas de cada banco por estado e convênio: produto, nome, taxa mensal e coeficiente. Só o administrador da empresa altera.';
  head(tables,'Módulos · Simuladores','Tabelas dos simuladores',tablesText());
  // Minha conta: quem está conectado, histórico de consultas e sair.
  const account=$('#authState')?.closest('.card');
