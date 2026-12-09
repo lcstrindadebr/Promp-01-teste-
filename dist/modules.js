@@ -172,11 +172,11 @@ function commonStateOf(moduleId,codigo){return moduleResult(moduleId,codigo)?.es
  const esc=v=>typeof escapeHTML==='function'?escapeHTML(v):String(v);
  const stateName=uf=>uf==='BA'?'Bahia':typeof amigozStateLabel==='function'?amigozStateLabel(uf):uf;
  const hasProvider=(m,id)=>m.provedores.some(p=>p.id===id&&p.individual);
- // Convênios da margem: os do ConsigX (Bahia) e os do Amigoz que informam a averbadora.
+ // Convênios da margem: os do ConsigX (catálogo, carregado por loadConsigxConvenios em tjba.js) e os do Amigoz que informam a averbadora.
  function margemOptions(){
   const m=moduleById('margem');if(!m)return [];
   const rows=[];
-  if(hasProvider(m,'consigx'))for(const o of $('#convenioSelect')?.options||[])rows.push({value:'consigx:'+o.value,uf:'BA',nome:o.textContent,codigo:o.value});
+  if(hasProvider(m,'consigx'))for(const o of $('#convenioSelect')?.options||[])rows.push({value:'consigx:'+o.value,uf:o.dataset.uf||'BA',nome:o.textContent,codigo:o.value});
   if(hasProvider(m,'amigoz'))for(const r of amigozMargem)rows.push({value:'amigoz:'+r.id,uf:r.uf,nome:r.nome,codigo:'amigoz_'+r.id});
   // Só os convênios liberados para a promotora (null: todos, equipe ApoiarCred).
   return margemLiberados?rows.filter(r=>margemLiberados.includes(r.codigo)):rows;
@@ -335,7 +335,7 @@ function commonStateOf(moduleId,codigo){return moduleResult(moduleId,codigo)?.es
   opening=true;
   try{
    navigate('home');
-   if(id==='margem'){renderBanks();await Promise.all([loadAmigozMargem(),loadMargemLiberados()]);}
+   if(id==='margem'){renderBanks();await Promise.all([loadAmigozMargem(),loadMargemLiberados(),typeof loadConsigxConvenios==='function'?loadConsigxConvenios():null]);}
    if(id==='saque'&&typeof loadSimuladores==='function')await loadSimuladores();
    renderBanks();
    await applyBank();
