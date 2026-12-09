@@ -54,7 +54,12 @@ begin
  exception when invalid_parameter_value then null;end;
  begin perform public.pedido_revisao_responder(r.id,null,'{"cep":"123"}');raise exception 'CEP inválido';
  exception when invalid_parameter_value then null;end;
- r:=public.pedido_revisao_responder(r.id,'Corrigido conforme o contrato.','{"cep":"41.820-020","logradouro":"Av. Tancredo Neves","numero":"620","uf":"ba"}');
+ begin perform public.pedido_revisao_responder(r.id,null,'{"cpf":"11144477735"}');raise exception 'Alterou o CPF';
+ exception when invalid_parameter_value then null;end;
+ begin perform public.pedido_revisao_responder(r.id,null,'{"produto":"pix"}');raise exception 'Produto inválido';
+ exception when invalid_parameter_value then null;end;
+ r:=public.pedido_revisao_responder(r.id,'Corrigido conforme o contrato.','{"cep":"41.820-020","logradouro":"Av. Tancredo Neves","numero":"620","uf":"ba","produto":"cartao_beneficio","valor_parcela":"399,90"}');
+ if r.produto<>'cartao_beneficio' or r.dados ? 'produto' or r.valor_parcela<>399.90 or (r.dados->>'valor_parcela')::numeric<>399.90 then raise exception 'Outros dados da proposta: %',row_to_json(r);end if;
  if r.dados->>'cep'<>'41820020' or r.dados->>'uf'<>'BA' or r.dados->>'logradouro'<>'Av. Tancredo Neves' or r.dados->>'email'<>'m@x.com'
   or r.revisao_respondida_em is null or r.revisao_resposta<>'Corrigido conforme o contrato.' then raise exception 'Correção: %',row_to_json(r);end if;
  if public.pedidos_revisao_pendentes()<>'[]' then raise exception 'Continua pendente depois de responder';end if;
