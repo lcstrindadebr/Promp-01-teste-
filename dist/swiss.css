@@ -708,3 +708,9 @@ td:has(>.row-action){width:1%;white-space:nowrap}
 @media (max-width:900px){.partner-editor-grid{grid-template-columns:1fr}.partner-summary{position:static}.partner-facts{grid-template-columns:1fr 1fr}}
 .partner-step small{display:block;margin-top:4px;color:var(--c-text-3)}
 .partner-summary,.partner-summary h4,.partner-summary li strong{color:var(--c-text)}
+
+/* Boleto de quitação direto */
+.boleto-novo-linha{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-top:12px}
+.boleto-novo-linha>div{flex:0 1 320px}
+.boletos-table .cell-sub{display:block}
+#boletos>.card+.card{margin-top:16px}

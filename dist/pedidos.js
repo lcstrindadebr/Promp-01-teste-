@@ -56,11 +56,12 @@
    lastStatus=new Map(rows.map(p=>[p.id,p.status]));
    if(answered.length)toast(answered.length===1?`Pedido respondido: ${kind(answered[0])} de ${answered[0].nome}.`:`${answered.length} pedidos foram respondidos.`);
    if(typeof render==='function'&&['home','campaigns'].includes(currentPage))render();
+   if(currentPage==='boletos')renderBoletos();
   }catch(error){
    if(at===authEpoch&&error.status===404){loaded=true;pedidos=[];}
   }finally{loading=false;}
  }
- const visible=()=>authenticated&&document.visibilityState!=='hidden'&&['home','campaigns'].includes(currentPage);
+ const visible=()=>authenticated&&document.visibilityState!=='hidden'&&['home','campaigns','boletos'].includes(currentPage);
 
  // Saldo Master: "Fatura enquadrada" e "Saldo credor", informados pelo atendente.
  const caixas=r=>typeof r?.fatura_enquadrada==='boolean'?`<span class="cell-sub">Fatura enquadrada: ${r.fatura_enquadrada?'sim':'não'} · Saldo credor: ${r.saldo_credor?'sim':'não'}</span>`:'';
@@ -80,7 +81,7 @@
   const r=p.resultado||{},parts=[];
   if(p.modulo==='saldo'&&p.status==='concluida')parts.push(`<strong>${money(r.saldo_liquidacao)}</strong><span class="cell-sub">Parcela ${money(r.valor_parcela)}${r.total_parcelas?' · '+esc(r.total_parcelas)+' parcelas':''}</span>${caixas(r)}`);
   else if(p.modulo==='boleto'&&p.status==='emitido')parts.push(entrega(p));
-  else if(open(p))parts.push(`<span class="cell-sub">${p.modulo==='saldo'?'Convênio '+esc(p.convenio||'—')+' · parcela '+money(p.valor_parcela):'Saldo de referência '+money(p.saldo_referencia)}</span>`);
+  else if(open(p))parts.push(`<span class="cell-sub">${p.modulo==='saldo'?'Convênio '+esc(p.convenio||'—')+' · parcela '+money(p.valor_parcela):p.dados?.direto?'Pedido direto, sem consulta de saldo':'Saldo de referência '+money(p.saldo_referencia)}</span>`);
   if(p.resposta)parts.push(`<span class="cell-sub">Atendente: ${esc(p.resposta)}</span>`);
   return parts.join('')||'—';
  }
@@ -172,13 +173,16 @@
     <div class="boleto-field"><span class="field">CPF</span><p class="boleto-fixo">${esc(cpfText(origem.cpf))}</p></div>
     ${field('boleto_convenio','Convênio','required maxlength="120" list="masterConvenios"',origem.convenio)}
    </div></fieldset>
+   ${origem.direto?`<fieldset class="boleto-bloco"><legend>Se a fatura estiver enquadrada</legend>
+    <p class="boleto-aviso">Ligue para o 0800 Master (<a href="tel:08008810011">0800 88 10011</a>) e informe o número do protocolo. Sem enquadramento, deixe em branco.</p>
+    ${field('boleto_protocolo','Número do protocolo do 0800 Master <small>(se houver)</small>','maxlength="40" autocomplete="off"')}</fieldset>`:''}
    ${enq?`<fieldset class="boleto-bloco boleto-contrato"><legend><span class="boleto-contrato-titulo"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></svg>Fatura enquadrada</span><span class="boleto-contrato-selo">Protocolo obrigatório</span></legend>
     <p class="boleto-aviso">A fatura deste cliente está enquadrada. Ligue para o 0800 Master (<a href="tel:08008810011">0800 88 10011</a>) e informe o número do protocolo.</p>
     ${field('boleto_protocolo','Número do protocolo do 0800 Master','required maxlength="40" autocomplete="off"')}</fieldset>`:''}`;
   dialog.innerHTML=`<form method="dialog" novalidate><h2 id="boletoDialogTitle">Solicitar boleto de quitação · ${esc(bankName(origem.banco))}</h2>
   <p class="muted">${master?'O pedido vai para um atendente, que emite o boleto no Master e anexa aqui o PDF.':'O pedido vai para um atendente, que emite o boleto no Digi+. O Digi+ envia o boleto para o e-mail do contrato do cliente.'} Um cliente por vez.</p>
-  <dl class="boleto-resumo"><div><dt>Cliente</dt><dd>${esc(origem.nome)}</dd></div><div><dt>CPF</dt><dd>${esc(cpfText(origem.cpf))}</dd></div>
-  <div><dt>Saldo devedor</dt><dd>${money(origem.saldo)}</dd></div>${origem.parcela!=null?`<div><dt>Parcela</dt><dd>${money(origem.parcela)}</dd></div>`:''}
+  <dl class="boleto-resumo"><div><dt>Cliente</dt><dd>${esc(origem.nome||'Preencha abaixo')}</dd></div><div><dt>CPF</dt><dd>${esc(cpfText(origem.cpf))}</dd></div>
+  ${origem.direto?'<div><dt>Saldo devedor</dt><dd>Sem consulta de saldo</dd></div>':`<div><dt>Saldo devedor</dt><dd>${money(origem.saldo)}</dd></div>`}${origem.parcela!=null?`<div><dt>Parcela</dt><dd>${money(origem.parcela)}</dd></div>`:''}
   ${master&&(enq!=null||origem.saldo_credor!=null)?`<div><dt>Fatura enquadrada</dt><dd>${simNao(enq)}</dd></div><div><dt>Saldo credor</dt><dd>${simNao(origem.saldo_credor)}</dd></div>`:''}</dl>
   <fieldset class="boleto-produto"><legend>Produto</legend><div class="boleto-produto-opcoes">
    <label><input type="radio" name="produto" value="cartao_consignado"><span><strong>Cartão consignado</strong></span></label>
@@ -231,9 +235,10 @@
    }
    confirm.disabled=true;status.textContent='Enviando pedido…';
    try{
-    await rpc('pedido_boleto',{...(origem.consulta?{p_consulta:origem.consulta}:{p_pedido:origem.pedido}),
-     p_observacao:dialog.querySelector('textarea').value.trim()||null,p_produto:produto,p_dados:dados});
-    dialog.close();toast(master?'Boleto solicitado. O PDF aparece na coluna Ação quando for emitido.':'Boleto solicitado. O Digi+ envia o boleto para o e-mail do cliente quando for emitido.');
+    const observacao=dialog.querySelector('textarea').value.trim()||null;
+    if(origem.direto)await rpc('pedido_boleto_direto',{p_banco:origem.banco,p_cpf:origem.cpf,p_observacao:observacao,p_produto:produto,p_dados:dados});
+    else await rpc('pedido_boleto',{...(origem.consulta?{p_consulta:origem.consulta}:{p_pedido:origem.pedido}),p_observacao:observacao,p_produto:produto,p_dados:dados});
+    dialog.close();origem.onDone?.();toast(master?'Boleto solicitado. O PDF aparece na coluna Ação quando for emitido.':'Boleto solicitado. O Digi+ envia o boleto para o e-mail do cliente quando for emitido.');
     await loadPedidos(true);
    }catch(error){status.textContent=error.message||'Não foi possível solicitar o boleto.';confirm.disabled=false;}
   };
@@ -304,6 +309,52 @@
    finally{button.disabled=false;}
   };
  }
+
+ // ---------- Boleto de quitação: pedir o boleto direto, sem consultar o saldo antes ----------
+ const navModules=document.querySelector('aside nav .nav-modules');
+ const boletoNav=document.createElement('button');boletoNav.type='button';boletoNav.dataset.page='boletos';
+ boletoNav.title='Boleto de quitação';boletoNav.setAttribute('aria-label','Boleto de quitação');boletoNav.hidden=true;
+ boletoNav.innerHTML='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/></svg><span>Boleto de quitação</span>';
+ boletoNav.onclick=()=>navigate('boletos');
+ if(navModules)navModules.after(boletoNav);else document.querySelector('aside nav button[data-page="settings"]')?.before(boletoNav);
+ const boletoPage=document.createElement('section');boletoPage.id='boletos';boletoPage.className='hide';boletoPage.setAttribute('aria-labelledby','boletosTitle');
+ boletoPage.innerHTML=`<header class="page-head"><div><h1 id="boletosTitle">Boleto de quitação</h1><p>Peça o boleto direto, sem consultar o saldo antes. Um atendente emite o boleto no banco e a resposta aparece aqui.</p></div>
+  <div class="page-actions"><button type="button" data-boletos-refresh>Atualizar</button></div></header>
+ <section class="card boleto-novo"><h2>Novo pedido de boleto</h2>
+  <form id="boletoDiretoForm" novalidate>
+   <fieldset class="consultation-options"><legend>Banco</legend><div class="consultation-options-grid">
+    <label><input type="radio" name="boletoBanco" value="digimais" checked><span><strong>Digi+</strong><small>O Digi+ envia o boleto ao e-mail do contrato do cliente</small></span></label>
+    <label><input type="radio" name="boletoBanco" value="master"><span><strong>Master</strong><small>O atendente anexa o PDF do boleto aqui</small></span></label>
+   </div></fieldset>
+   <div class="boleto-novo-linha"><div><label class="field" for="boletoDiretoCpf">CPF do cliente</label><input id="boletoDiretoCpf" inputmode="numeric" maxlength="14" placeholder="000.000.000-00" autocomplete="off" required></div>
+    <button class="primary" type="submit">Preencher pedido</button></div>
+   <p id="boletoDiretoStatus" role="status" class="muted"></p>
+  </form></section>
+ <section class="card"><div class="heading"><div><h2>Pedidos de boleto</h2><p>Todos os pedidos de boleto (diretos e depois do saldo), do mais recente para o mais antigo.</p></div></div>
+  <div class="table-wrap"><table class="boletos-table"><thead><tr><th>Data</th><th>Cliente</th><th>Banco e produto</th><th>Situação</th><th>Boleto</th><th>Ação</th></tr></thead><tbody id="boletosRows"></tbody></table></div></section>`;
+ $('#settings')?.before(boletoPage);
+ function renderBoletos(){
+  const rows=pedidos.filter(p=>p.modulo==='boleto');
+  $('#boletosRows').innerHTML=rows.length?rows.map(p=>`<tr><td>${esc(new Date(p.created_at).toLocaleString('pt-BR'))}</td>
+   <td><strong>${esc(p.nome)}</strong><span class="cell-sub">${esc(cpfText(p.cpf))}${p.convenio?' · '+esc(p.convenio):''}</span></td>
+   <td>${esc(bankName(p.provedor))}<span class="cell-sub">${esc(produtoNome(p.produto))} · ${p.dados?.direto?'pedido direto':'depois do saldo'}</span></td>
+   <td>${pill(p)}</td><td>${resultCell(p)}</td>
+   <td>${p.status==='aguardando'?`<button type="button" data-pedido-cancel="${esc(p.id)}">Cancelar</button>`:''}</td></tr>`).join('')
+   :'<tr><td colspan="6" class="muted">Nenhum pedido de boleto ainda. Use o formulário acima para pedir o primeiro.</td></tr>';
+ }
+ $('#boletoDiretoCpf').addEventListener('input',e=>{const d=e.target.value.replace(/\D/g,'').slice(0,11);
+  e.target.value=d.replace(/^(\d{3})(\d)/,'$1.$2').replace(/^(\d{3})\.(\d{3})(\d)/,'$1.$2.$3').replace(/\.(\d{3})(\d{1,2})$/,'.$1-$2');});
+ $('#boletoDiretoForm').onsubmit=e=>{
+  e.preventDefault();
+  const cpf=$('#boletoDiretoCpf').value.replace(/\D/g,''),banco=boletoPage.querySelector('[name="boletoBanco"]:checked')?.value;
+  if(!/^\d{11}$/.test(cpf)){$('#boletoDiretoStatus').textContent='Informe o CPF com 11 números.';$('#boletoDiretoCpf').focus();return;}
+  if(!can('boleto.solicitar')){$('#boletoDiretoStatus').textContent='Solicitação de boleto não liberada para este usuário.';return;}
+  $('#boletoDiretoStatus').textContent='';
+  const conhecido=pedidos.find(p=>p.cpf===cpf&&p.nome);
+  boletoDialog({direto:true,banco,cpf,nome:conhecido?.nome||'',convenio:conhecido?.convenio||'',telefone:conhecido?.telefone||'',
+   onDone:()=>{$('#boletoDiretoCpf').value='';}});
+ };
+ boletoPage.addEventListener('click',e=>{if(e.target.closest('[data-boletos-refresh]'))loadPedidos(true);});
 
  // ---------- Atendimento (equipe ApoiarCred) ----------
  const nav=document.querySelector('aside nav');
@@ -518,8 +569,10 @@
  const baseNavigate=navigate;
  navigate=function(target,...rest){
   const result=baseNavigate(target,...rest);
-  const on=target==='atendimento';
+  const on=target==='atendimento',boletos=target==='boletos';
   page.classList.toggle('hide',!on);navButton.classList.toggle('active',on);
+  boletoPage.classList.toggle('hide',!boletos);boletoNav.classList.toggle('active',boletos);
+  if(boletos){$('#pageBreadcrumb').textContent='Boleto de quitação';renderBoletos();loadPedidos(true);}
   if(on){$('#pageBreadcrumb').textContent='Atendimento';renderFila();loadFila();}
   if(['home','campaigns'].includes(target))loadPedidos();
   return result;
@@ -528,6 +581,8 @@
  applyAccessUi=function(...args){
   const result=baseAccess(...args);
   navButton.hidden=!isAdmin();
+  boletoNav.hidden=!can('boleto.solicitar');
+  if(boletoNav.hidden&&currentPage==='boletos')navigate('dashboard');
   if(!isAdmin()&&currentPage==='atendimento')navigate('dashboard');
   if(authenticated&&!loaded)loadPedidos(true);
   if(isAdmin()&&!filaLoaded)loadFila();

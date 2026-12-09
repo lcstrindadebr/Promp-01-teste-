@@ -29,7 +29,7 @@ function page(access){
  a.run(`currentAccess={role:'admin',active:true,services:[{id:'digimais_saldo_parcela',enabled:true},{id:'tjba_margem',enabled:true}]};applyAccessUi();`);
  await tick();
  const order=[...a.doc.querySelectorAll('aside nav button')].filter(b=>!b.hidden||b.dataset.page==='admin').map(b=>b.dataset.page||'módulo:'+b.dataset.module);
- assert.deepEqual(order,['dashboard','clients','opportunities','módulo:saldo','módulo:margem','módulo:saque','atendimento','settings','admin'],'Menu na ordem do trabalho (Atendimento só para a equipe ApoiarCred)');
+ assert.deepEqual(order,['dashboard','clients','opportunities','módulo:saldo','módulo:margem','módulo:saque','boletos','atendimento','settings','admin'],'Menu na ordem do trabalho (Atendimento só para a equipe ApoiarCred)');
  assert.deepEqual([...a.doc.querySelectorAll('aside nav .nav-group')].map(g=>g.textContent),['Comercial','Módulos','Sistema'],'Grupos do menu');
  assert.equal(a.doc.querySelector('aside nav .nav-group:last-of-type').nextElementSibling.dataset.page,'atendimento','Sistema: Atendimento (equipe) e depois Configurações');
  assert.equal(a.doc.querySelector('[data-page="admin"]').hidden,false,'Administrador vê Administração');
