@@ -29,7 +29,7 @@ amigozControls.innerHTML = `
   <button id="amigozCloseMarginDiagnostic" type="button" autofocus>Fechar</button></div>
   <pre class="log-code" tabindex="0" aria-label="Corpo da resposta"><code id="amigozMarginDiagnosticText"></code></pre>
  </dialog></details>`;
-document.querySelector('.amigoz-disclaimer').textContent = 'Simulação preliminar com coeficientes observados e IOF estimado. Valores sujeitos à confirmação no banco.';
+document.querySelector('.amigoz-disclaimer').textContent = 'Simulação preliminar pelas tabelas do convênio (Configurações › Tabelas): limite = parcela ÷ coeficiente; troco sem desconto de IOF. Valores sujeitos à confirmação no banco.';
 
 function coefficientRequest(name, body) {
   return sbRequest('/rest/v1/rpc/'+name, {method:'POST', body:JSON.stringify(body)});
@@ -53,7 +53,7 @@ function coefficientResultCards(result) {
   const title={limite_insuficiente:'Limite insuficiente',pre_aprovada_sem_troco:'Pré-aprovada sem troco',pre_aprovada_com_troco:'Pré-aprovada com troco',quitacao_pendente:'Quitação pendente'}[table.situacao]||'Simulação indisponível';
   return `<article class="card amigoz-option">
     <div class="amigoz-option-top"><h4>${table.nome_tabela?escapeHTML(table.nome_tabela)+' · ':''}${Number(table.taxa).toFixed(2).replace('.',',')}% <small>a.m.</small></h4></div>
-    <p class="amigoz-option-term">96 parcelas · simulação preliminar</p><p><strong>${title}</strong></p><dl>
+    <p class="amigoz-option-term">${table.produto&&typeof simProducts!=='undefined'&&simProducts[table.produto]?escapeHTML(simProducts[table.produto])+' · ':''}96 parcelas · simulação preliminar</p><p><strong>${title}</strong></p><dl>
     <div class="amigoz-troco"><dt>Troco estimado</dt><dd class="amigoz-cash">${table.troco==null?'Pendente':brl(table.troco)}</dd></div>
     <div class="amigoz-amount-row"><dt>Limite do cartão</dt><dd>${brl(table.limite)}</dd></div>
     <div class="amigoz-amount-row"><dt>Valor da quitação</dt><dd>${table.quitacao == null ? 'Não informado' : brl(table.quitacao)}</dd></div>

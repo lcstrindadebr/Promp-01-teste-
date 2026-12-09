@@ -5,7 +5,9 @@
 // Simuladores por coeficiente abrem a janela "Simulador de valor liberado", no mesmo padrão do Amigoz,
 // e calculam no banco (public.simular_coeficientes).
 let simConfig=null,simConfigEpoch=-1,simConfigLoading=null,simLegacy=false;
-const simProducts={cartao_beneficio:'Cartão Benefício',cartao_credito:'Cartão Crédito'};
+// Produtos das tabelas (Configurações › Tabelas): cada tabela é de um produto.
+const simProducts={emprestimo_novo:'Empréstimo novo',compra_divida:'Compra de dívida',refinanciamento:'Refinanciamento',portabilidade:'Portabilidade',
+ cartao_consignado_saque:'Cartão consignado com saque',cartao_beneficio_saque:'Cartão benefício com saque'};
 const simMoney=v=>Number(v).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 
 function loadSimuladores(force=false){
@@ -119,8 +121,9 @@ coefPanel.innerHTML=`<div class="amigoz-dialog"><header class="amigoz-header"><d
 document.body.append(coefPanel);
 let coefSource=null,coefLast=null,coefBusy=false,coefQueued=false,coefGeneration=0,coefReturnFocus=null,coefMargins=[],coefMarginAuto=true;
 const coefMarginProducts={beneficio:'Cartão benefício',consignado:'Cartão consignado',cartao:'Cartão',emprestimo:'Empréstimo'};
-// Margem que combina com o produto escolhido: benefício para Cartão Benefício; consignado ou cartão para Cartão Crédito.
-const coefMarginMatch={cartao_beneficio:['beneficio'],cartao_credito:['consignado','cartao']};
+// Margem que combina com o produto escolhido: benefício, consignado/cartão ou empréstimo.
+const coefMarginMatch={cartao_beneficio_saque:['beneficio'],cartao_consignado_saque:['consignado','cartao'],
+ emprestimo_novo:['emprestimo'],compra_divida:['emprestimo'],refinanciamento:['emprestimo'],portabilidade:['emprestimo']};
 // Aceita "1.234,56", "1234,56", "1234.56" e "R$ 1.234,56".
 function simParseMoney(text){
  let s=String(text??'').replace(/[^\d.,]/g,'');if(!/\d/.test(s))return null;
@@ -183,15 +186,14 @@ function coefSyncStale(){
 async function openCoefSimulator({simulador,jobId=null,convenio='',cpf='',nome='',parcela=null,saldo=null}){
  await loadSimuladores();
  const sim=(simConfig||[]).find(s=>s.codigo===simulador);if(!sim)return toast('Simulador indisponível.');
- // Tabelas do convênio, se ele tiver as próprias; senão as gerais do banco.
- const scope=convenio&&sim.tabelas.some(t=>t.convenio===convenio)?convenio:'';
- const tabelas=sim.tabelas.filter(t=>(t.convenio||'')===scope);
- const products=Object.keys(simProducts).filter(p=>tabelas.some(t=>t.ativa&&t.produto===p));
+ // Só as tabelas do convênio do cliente.
+ const tabelas=convenio?sim.tabelas.filter(t=>t.convenio===convenio):[];
+ const products=Object.keys(simProducts).filter(p=>tabelas.some(t=>t.produto===p));
  coefSource={sim,jobId,convenio};coefLast=null;coefQueued=false;coefGeneration++;
  $('#coefBank').textContent='SIMULADOR DE VALOR LIBERADO';$('#coefTitle').textContent=sim.nome;
  $('#coefClient').textContent=[nome,cpf&&formatCpf(String(cpf).replace(/\D/g,''))].filter(Boolean).join(' · ');
- $('#coefProduto').replaceChildren(...products.map(p=>new Option(`${simProducts[p]} (${tabelas.filter(t=>t.ativa&&t.produto===p).length})`,p)));
- $('#coefProdutoHint').textContent=products.length?'Cada produto tem as próprias tabelas.':'Nenhuma tabela ativa neste simulador.';
+ $('#coefProduto').replaceChildren(...products.map(p=>new Option(`${simProducts[p]} (${tabelas.filter(t=>t.produto===p).length})`,p)));
+ $('#coefProdutoHint').textContent=products.length?'Cada produto tem as próprias tabelas.':convenio?'Nenhuma tabela deste banco no convênio do cliente.':'Cliente sem convênio: não há tabela para simular.';
  $('#coefParcela').value=simFormatMoney(parcela);$('#coefSaldo').value=simFormatMoney(saldo);
  $('#coefModo').value=parcela>0?'original':'margin';$('#coefMargem').value='';$('#coefTotal').value='';coefFields();
  loadCoefMargins(cpf,coefGeneration);
@@ -205,7 +207,7 @@ async function calculateCoef(){
  // Uma mudança durante um cálculo (ex.: trocar o produto) recalcula assim que ele termina.
  if(coefBusy){coefQueued=true;return;}
  const inputs=coefInputs();
- if(!inputs.produto)return void($('#coefStatus').textContent='Nenhuma tabela ativa neste simulador.');
+ if(!inputs.produto)return void($('#coefStatus').textContent=coefSource.convenio?'Nenhuma tabela deste banco no convênio do cliente.':'Cliente sem convênio: não há tabela para simular.');
  if(['original','aggregate'].includes(inputs.modo)&&!(inputs.parcela>0)){$('#coefStatus').textContent='Digite o valor da parcela atual.';$('#coefParcela').focus();return;}
  if(['aggregate','margin'].includes(inputs.modo)&&!(inputs.margem>0)){$('#coefStatus').textContent='Escolha uma margem do cliente ou informe o valor da margem.';($('#coefMargemSelect').value==='manual'?$('#coefMargem'):$('#coefMargemSelect')).focus();return;}
  if(inputs.modo==='manual'&&!(inputs.total>0)){$('#coefStatus').textContent='Informe a parcela total desejada.';$('#coefTotal').focus();return;}
@@ -229,12 +231,12 @@ function renderCoefResult(result,inputs){
   margin:' (só a margem, sem compra de dívida)',manual:' (parcela total informada)'}[inputs.modo]||'');
  $('#coefCards').innerHTML=tables.map(t=>{
   const top=best!==null&&Number(t.liberado)===best&&best>0;
-  return `<article class="card amigoz-option${top?' amigoz-best':''}"><div class="amigoz-option-top"><h4>Tabela ${escapeHTML(t.codigo)}</h4>${top?'<span class="amigoz-best-label">Maior valor liberado</span>':''}</div>
-<p class="amigoz-option-term">${escapeHTML(t.nome)} · coeficiente ${escapeHTML(String(t.coeficiente).replace('.',','))}</p><dl>
+  return `<article class="card amigoz-option${top?' amigoz-best':''}"><div class="amigoz-option-top"><h4>${escapeHTML(t.nome)}</h4>${top?'<span class="amigoz-best-label">Maior valor liberado</span>':''}</div>
+<p class="amigoz-option-term">${escapeHTML(Number(t.taxa).toLocaleString('pt-BR',{maximumFractionDigits:4}))}% a.m. · coeficiente ${escapeHTML(String(t.coeficiente).replace('.',','))}</p><dl>
 <div class="amigoz-troco"><dt>Valor liberado</dt><dd class="amigoz-cash${t.saldo_maior?' amigoz-unavailable':''}">${simMoney(t.liberado)}</dd>${t.saldo_maior?'<p>Saldo devedor maior que o valor bruto.</p>':''}</div>
 <div class="amigoz-amount-row"><dt>Valor bruto</dt><dd>${simMoney(t.bruto)}</dd></div>
 <div class="amigoz-amount-row"><dt>Saldo devedor</dt><dd>${simMoney(result.saldo)}</dd></div></dl></article>`;
- }).join('')||'<p class="muted">Nenhuma tabela ativa para este produto.</p>';
+ }).join('')||'<p class="muted">Nenhuma tabela para este produto no convênio.</p>';
  $('#coefStatus').textContent='Simulação atualizada. Compare as tabelas abaixo.';
 }
 function closeCoef(){coefPanel.hidden=true;$('#appShell').inert=false;coefGeneration++;coefReturnFocus?.focus?.();}
