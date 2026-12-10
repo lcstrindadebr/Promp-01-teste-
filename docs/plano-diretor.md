@@ -1,5 +1,6 @@
 # ApoiarCred — Plano diretor v2: plataforma modular
 
+Versão 2.10 · 10/12/2026 (boleto Digi+ pela IA, com o prompt definido pela equipe e chat de teste; bancos e tabelas por empresa; um só botão Simular; marca própria opcional para as promotoras).
 Versão 2.9 · 09/12/2026 (usuários da empresa: acesso por módulo, com o resumo do menu; o Saque só aparece com a consulta Amigoz ou um simulador).
 Versão 2.8 · 09/12/2026 (menu "Solicitação de boleto"; revisão pelo usuário no Atendimento: etiqueta nos cards, aviso ao entrar e correção dos dados).
 Versão 2.7 · 09/12/2026 (fase 1b concluída: convênios do Saque por promotora, endereço da ficha e do lote, Voltar fecha janelas; Integrações com todos os bancos e teste de conexão).
@@ -329,7 +330,7 @@ A lista detalhada do que falta, em ordem, está na seção 16.
 | **5 · Margem e Saque complementar** | ⏳ parcial: banco no Saque, tabelas por convênio, histórico das consultas individuais de saque e margem Amigoz (09/12) | Simulador, Histórico e Horários dentro dos módulos; Campanhas antiga vira atalho |
 | **6 · CRM** | ⏳ | Seção 16.3 |
 | **7 · Configurações e Administração** | ⏳ quase: Integrações com um bloco por banco contratado e teste de conexão, API e webhook separados, limite de usuários e cadastro de parceiros em etapas (09/12) | Empresa e usuários numa aba só; catálogo de módulos e provedores na Administração |
-| **8 · Solicitação de boleto** | ⏳ partes 1, 2 e 3 entregues (pedido manual Digi+ e Master; formulários da seção 3.2 e caixas do saldo Master; página Boleto de quitação com pedido direto, 09/12) | Emissão pelo menu do Digi+ (seção 16.5) |
+| **8 · Solicitação de boleto** | ⏳ partes 1, 2 e 3 entregues (pedido manual Digi+ e Master; formulários da seção 3.2 e caixas do saldo Master; página Boleto de quitação com pedido direto, 09/12) | Parte 4 (10/12): boleto Digi+ pela IA, entregue e desligado até a equipe escrever o prompt e configurar a chave. Falta validar com um CPF autorizado (seção 16.5) |
 | **9 · Comercialização** | ⏳ | Perguntas 4, 5 e 7 |
 
 ## 13. Riscos e cuidados
@@ -347,7 +348,7 @@ A lista detalhada do que falta, em ordem, está na seção 16.
 | 1 | ~~Master: robô ou API?~~ Respondida: **manual**, por atendente. Falta: quem atende (equipe ApoiarCred ou cada promotora) e em quanto tempo | Fase 3 |
 | 2 | Boleto: o que volta (PDF, linha digitável, valor, validade)? Na hora ou depois? **Respondida (08/12):** Digi+ envia ao e-mail do cliente; Master, PDF anexado. | Fase 8 |
 | 3 | Boleto em lote ou só um cliente por vez? **Respondida (08/12): um cliente por vez.** | Fase 8 |
-| 4 | Marca: as promotoras usam ApoiarCred ou a própria? | Fase 9 |
+| 4 | Marca: as promotoras usam ApoiarCred ou a própria? **Respondida (10/12):** ApoiarCred por padrão; a promotora que quiser pode usar a própria marca (logo e nome no painel). | Fase 9 |
 | 5 | A promotora contrata módulos sozinha pelo sistema, ou sempre via ApoiarCred? | Fase 9 |
 | 6 | Confirmar a visibilidade padrão do CRM (seção 9.5) | Fase 5 |
 | 7 | Cobrança: por consulta, por módulo ou mensalidade? | Fase 9 |
@@ -446,14 +447,21 @@ Ordem combinada: primeiro a **ficha do cliente e a liberação por promotora**, 
   - formulários novos da seção 3.2: cartão consignado ou benefício, os campos de cada banco e o bloco de dados do contrato Digi+;
   - no saldo Master, as caixas "Fatura enquadrada" e "Saldo credor"; com fatura enquadrada, o protocolo do 0800 é obrigatório;
   - página do módulo.
-- Boleto Digi+ automático (estudo de 08/12/2026):
-  - O chat do Digi+ tem duas camadas: um **menu automático**, que funciona 24h (Empréstimo Consignado → Boleto → CPF → opções), e um **especialista humano**, das 8h às 18h.
-  - **Caminho escolhido:** emitir pelo menu automático, com a mesma API HTTP que já consulta o saldo (`vps/digimais_api.py`). Antes de construir, falta fazer uma conversa de teste com um CPF autorizado para ver se o menu emite o boleto e o que volta (PDF, linha digitável ou link).
-  - **Quando cair no especialista:** o pedido vai para um atendente da promotora, com os dados já preenchidos.
-  - **Fora do plano:** uma IA se apresentar como o próprio cliente. Só seria possível uma IA que se declare **representante** autorizada da promotora, e apenas se o Digi+ aceitar esse formato.
-- Comercialização: marca, contratação e cobrança.
+- Boleto Digi+ pela IA (decisão de 10/12/2026; substitui o estudo de 08/12):
+  - O **menu automático não emite o boleto**. Quem emite é o atendente humano do Digi+, das 8h às 18h.
+  - **O caminho:** o robô (Chromium) abre o chat, informa nome, telefone e CPF e, no lugar de Saldo ou Parcela, escolhe a opção que chama o atendente. A partir daí uma **IA (Claude)** conversa com o atendente para pedir o boleto.
+  - **O prompt é da equipe ApoiarCred:** Administração › IA do boleto. Ali ficam o prompt, o texto do botão que chama o atendente, o limite de mensagens, o liga/desliga, um **chat de teste** (a equipe faz o papel do atendente) e as últimas conversas reais.
+  - **Regras fixas, fora do prompt:** a IA se apresenta como assistente da correspondente, autorizada pelo cliente; nunca diz ser o cliente nem uma pessoa; usa só os dados do pedido.
+  - **Desfecho:** "Boleto enviado" deixa o pedido como emitido (enviado ao e-mail do cliente). "Equipe assume", "Encerrado" ou falha devolvem o pedido para a fila do Atendimento, com a observação da IA. Cada pedido passa pela IA uma vez só. Ela atende de segunda a sexta, das 8h às 18h, uma conversa por vez.
+  - **Chave da IA:** só na VPS (instalador, opção 9). Fallback automático do servidor quando o modelo recusa.
+  - **Falta:** escrever o prompt, testar no chat de teste e validar uma conversa real com um CPF autorizado (confirmar o texto do botão do atendente).
+- Comercialização: marca própria opcional (pergunta 4), contratação e cobrança (módulos de comercialização com API Pix e preço de cada item, depois do plano diretor).
 
 ### 16.6 Já entregue desde a v2.0
+- 10/12:
+  - **Boleto Digi+ pela IA** (seção 16.5): Administração › IA do boleto, robô que pede o atendente e a IA que conversa (`supabase/upgrade_ia_boleto.sql`, `vps/ia_boleto.py`).
+  - **Bancos e tabelas por empresa:** o parceiro cadastra os próprios bancos e tabelas em Configurações › Tabelas; outra empresa não vê, e a ApoiarCred não altera (`supabase/upgrade_bancos_tenant.sql`).
+  - **Um só botão Simular:** o banco se escolhe na janela, entre os que têm tabela no convênio do cliente; simular não depende do Saque nem da API Amigoz liberada (`supabase/upgrade_simular_unico.sql`).
 - 09/12:
   - Menu **Solicitação de boleto** e revisão pelo usuário no Atendimento (seção 3.2).
   - **Atendimento pela equipe ApoiarCred:** a permissão "Atendimento" (`atendimento.atender`) libera a fila de pedidos dos parceiros para usuários da empresa ApoiarCred; só essa empresa pode dar a permissão, e o papel Administrador já vem com ela (`supabase/upgrade_atendimento_equipe.sql`).

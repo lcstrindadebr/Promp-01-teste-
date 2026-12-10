@@ -2,13 +2,13 @@
 let apiTokenEpoch=0,apiCatalog=[],apiTokensLoading=false;
 const settingsRoot=$('#settings');
 // Abas agrupadas: Módulos (o que cada módulo precisa), Empresa, Conta; depois Administração (só para quem administra).
-const settingsGroups=[['operation','Meus robôs'],['tables','Tabelas dos simuladores'],['integrations','Integrações'],['api','API e webhook'],['account','Minha conta'],['users','Usuários da empresa'],['robots','Robôs e monitoramento'],['digimais-api','Log da API Digi+'],['partners','Parceiros'],['amigoz-api','API Amigoz'],['simuladores','Simuladores'],['minio','Armazenamento MinIO']];
+const settingsGroups=[['operation','Meus robôs'],['tables','Tabelas dos simuladores'],['integrations','Integrações'],['api','API e webhook'],['account','Minha conta'],['users','Usuários da empresa'],['robots','Robôs e monitoramento'],['digimais-api','Log da API Digi+'],['partners','Parceiros'],['amigoz-api','API Amigoz'],['simuladores','Simuladores'],['ia-boleto','IA do boleto'],['minio','Armazenamento MinIO']];
 const settingsAdminStart='robots';
 const settingsNavGroups={operation:['Módulos','personal'],integrations:['Empresa','personal'],account:['Conta','personal'],users:['Administração','admin']};
 const settingsNav=document.createElement('div');settingsNav.className='settings-tabs';settingsNav.setAttribute('role','tablist');settingsNav.setAttribute('aria-label','Seções das configurações');settingsNav.setAttribute('aria-orientation','vertical');
 settingsNav.innerHTML=settingsGroups.map(([id,label],i)=>(settingsNavGroups[id]?`<span class="settings-nav-group" role="presentation" data-nav-group="${settingsNavGroups[id][1]}">${settingsNavGroups[id][0]}</span>`:'')+`<button type="button" id="settings-tab-${id}" role="tab" aria-controls="settings-${id}" aria-selected="${i===0}" tabindex="${i===0?0:-1}" data-settings-section="${id}">${label}</button>`).join('');
 settingsRoot.insertBefore(settingsNav,settingsRoot.querySelector('.portal-card'));
-for(const [id,label] of settingsGroups){const section=document.createElement('section');section.id='settings-'+id;section.className='settings-panel';section.setAttribute('role','tabpanel');section.setAttribute('aria-labelledby','settings-tab-'+id);section.hidden=id!=='operation';settingsRoot.appendChild(section);if(['amigoz-api','minio'].includes(id))$('#settings-tab-'+id).hidden=true;}
+for(const [id,label] of settingsGroups){const section=document.createElement('section');section.id='settings-'+id;section.className='settings-panel';section.setAttribute('role','tabpanel');section.setAttribute('aria-labelledby','settings-tab-'+id);section.hidden=id!=='operation';settingsRoot.appendChild(section);if(['amigoz-api','minio','ia-boleto'].includes(id))$('#settings-tab-'+id).hidden=true;}
 $('#settings-operation').appendChild(settingsRoot.querySelector('.portal-card'));
 $('#settings-robots').appendChild(settingsRoot.querySelector('.robot-health'));$('#settings-robots').appendChild(settingsRoot.querySelector('.monitor-card'));
 $('#settings-account').appendChild($('#authState').closest('.card'));

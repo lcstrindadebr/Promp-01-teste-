@@ -7,7 +7,7 @@
 (function(){
  const nav=document.querySelector('aside nav');if(!nav)return;
  const aside=nav.closest('aside');
- const ADMIN=['users','robots','digimais-api','partners','amigoz-api','simuladores','minio'];
+ const ADMIN=['users','robots','digimais-api','partners','amigoz-api','simuladores','ia-boleto','minio'];
  const button=page=>nav.querySelector(`button[data-page="${page}"]`);
 
  // Administração: mesmo destino (página de configurações), outro grupo de abas.

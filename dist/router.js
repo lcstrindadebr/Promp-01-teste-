@@ -9,7 +9,7 @@
  if(typeof history?.pushState!=='function')return;
  const pages={dashboard:'inicio',clients:'clientes',opportunities:'oportunidades',atendimento:'atendimento',boletos:'boleto'};
  const tabs={operation:'operacao',tables:'tabelas',integrations:'integracoes',api:'api-webhook',account:'conta',users:'usuarios',robots:'robos',
-  'digimais-api':'api-digimais',partners:'parceiros','amigoz-api':'api-amigoz',simuladores:'simuladores',minio:'armazenamento'};
+  'digimais-api':'api-digimais',partners:'parceiros','amigoz-api':'api-amigoz',simuladores:'simuladores','ia-boleto':'ia-boleto',minio:'armazenamento'};
  const tabBySlug=Object.fromEntries(Object.entries(tabs).map(([k,v])=>[v,k]));
  const titles={inicio:'Início',clientes:'Clientes',oportunidades:'Oportunidades',atendimento:'Atendimento',boleto:'Solicitação de boleto',consultas:'Consulta individual',lotes:'Consulta em lote'};
  const moduleName=id=>(typeof moduleById==='function'&&moduleById(id)?.nome)||id;
