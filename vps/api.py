@@ -259,25 +259,35 @@ def company_users(auth,method,path,payload):
 IA_REQUESTS=threading.BoundedSemaphore(2)
 
 def ia_boleto_admin(auth,method,path,payload):
- """Administração › IA do boleto: situação da chave e chat de teste (a equipe faz o papel do atendente)."""
- import ia_boleto
+ """Administração › IA do boleto: fornecedor, modelo e chave (salvos só na VPS) e chat de teste."""
+ import ia_boleto,ia_provedores
  actor=session_actor(auth)
  try:supabase_call('/rest/v1/rpc/admin_partner_manage',dict(p_actor=actor,p_action='check',p_input={}))
  except urllib.error.HTTPError as error:
   if error.code in (401,403):raise AdminError(403,'admin_required','Apenas a equipe ApoiarCred configura a IA do boleto.') from None
   raise
- if method=='GET' and path=='/api/admin/ia-boleto':return 200,{'data':ia_boleto.situacao_chave()}
- if method!='POST' or path!='/api/admin/ia-boleto/teste':raise AdminError(404,'not_found','Rota não encontrada.')
- prompt=payload.get('prompt');mensagens=payload.get('mensagens');pedido=payload.get('pedido') or {}
- if not isinstance(prompt,str) or len(prompt)>20000:raise AdminError(422,'invalid_prompt','O prompt pode ter até 20.000 caracteres.')
- if not isinstance(mensagens,list) or len(mensagens)>80 or any(not isinstance(m,dict) or m.get('de') not in ('ia','atendente') or not isinstance(m.get('texto'),str) or len(m['texto'])>4000 for m in mensagens):
-  raise AdminError(422,'invalid_messages','Conversa de teste inválida.')
- if not isinstance(pedido,dict) or any(not isinstance(v,(str,int,float,type(None))) or len(str(v))>300 for v in pedido.values()) or len(pedido)>20:
-  raise AdminError(422,'invalid_order','Dados do cliente de teste inválidos.')
- if not IA_REQUESTS.acquire(blocking=False):raise AdminError(503,'ia_busy','A IA está ocupada com outro teste. Tente de novo.')
- try:return 200,{'data':ia_boleto.responder(prompt,pedido,mensagens)}
- except ia_boleto.IAErro as error:raise AdminError(422,'ia_error',str(error)) from None
- finally:IA_REQUESTS.release()
+ try:
+  if method=='GET' and path=='/api/admin/ia-boleto':return 200,{'data':ia_provedores.publico(ia_provedores.ler())}
+  if method!='POST':raise AdminError(404,'not_found','Rota não encontrada.')
+  if path=='/api/admin/ia-boleto/credencial':return 200,{'data':ia_provedores.salvar(payload)}
+  if path=='/api/admin/ia-boleto/modelos':
+   provedor=payload.get('provedor')
+   if provedor not in ia_provedores.PROVEDORES:raise AdminError(422,'invalid_provider','Escolha o fornecedor da IA.')
+   chave=payload.get('chave')
+   chave=ia_provedores.validar_chave(chave) if chave else ia_provedores.ler()['chaves'].get(provedor)
+   if not chave:raise AdminError(422,'ia_key_missing','Informe a chave para carregar os modelos.')
+   return 200,{'data':{'modelos':ia_provedores.modelos(provedor,chave)[:200]}}
+  if path!='/api/admin/ia-boleto/teste':raise AdminError(404,'not_found','Rota não encontrada.')
+  prompt=payload.get('prompt');mensagens=payload.get('mensagens');pedido=payload.get('pedido') or {}
+  if not isinstance(prompt,str) or len(prompt)>20000:raise AdminError(422,'invalid_prompt','O prompt pode ter até 20.000 caracteres.')
+  if not isinstance(mensagens,list) or len(mensagens)>80 or any(not isinstance(m,dict) or m.get('de') not in ('ia','atendente') or not isinstance(m.get('texto'),str) or len(m['texto'])>4000 for m in mensagens):
+   raise AdminError(422,'invalid_messages','Conversa de teste inválida.')
+  if not isinstance(pedido,dict) or any(not isinstance(v,(str,int,float,type(None))) or len(str(v))>300 for v in pedido.values()) or len(pedido)>20:
+   raise AdminError(422,'invalid_order','Dados do cliente de teste inválidos.')
+  if not IA_REQUESTS.acquire(blocking=False):raise AdminError(503,'ia_busy','A IA está ocupada com outro teste. Tente de novo.')
+  try:return 200,{'data':ia_boleto.responder(prompt,pedido,mensagens)}
+  finally:IA_REQUESTS.release()
+ except ia_provedores.IAErro as error:raise AdminError(error.status,'ia_error',str(error)) from None
 
 AMIGOZ_REQUESTS=threading.BoundedSemaphore(3)
 
@@ -468,7 +478,7 @@ class Handler(BaseHTTPRequestHandler):
    if admin:
     if target.path in ('/api/admin/minio','/api/admin/minio/test'):handler=minio_admin
     elif target.path=='/api/admin/integracoes' or target.path.startswith('/api/admin/integracoes/'):handler=tenant_integrations
-    elif target.path in ('/api/admin/ia-boleto','/api/admin/ia-boleto/teste'):handler=ia_boleto_admin
+    elif target.path=='/api/admin/ia-boleto' or target.path.startswith('/api/admin/ia-boleto/'):handler=ia_boleto_admin
     elif target.path=='/api/admin/minha-senha' or target.path=='/api/admin/usuarios' or target.path.startswith('/api/admin/usuarios/'):handler=company_users
     else:handler=amigoz_admin if target.path.startswith('/api/admin/amigoz/') else partner_admin
     limited=handler is amigoz_admin and target.path.rsplit('/',1)[-1] in ('consultar','testar') or handler is tenant_integrations and target.path=='/api/admin/integracoes/amigoz'

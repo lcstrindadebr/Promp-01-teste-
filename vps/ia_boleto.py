@@ -1,153 +1,43 @@
 """Boleto Digi+ pela IA (docs/plano-diretor.md, Fase 8).
 
 O menu do chat do Digi+ não emite o boleto. O robô abre o chat no Chromium, informa o CPF e, no lugar
-de Saldo ou Parcela, pede o atendente. Daí em diante a IA (Claude) conversa com o atendente humano para
-solicitar o boleto, seguindo o prompt definido pela equipe em Administração › IA do boleto.
+de Saldo ou Parcela, pede o atendente. Daí em diante a IA conversa com o atendente humano, seguindo
+o prompt escrito pela equipe em Administração › IA do boleto.
 
-Regras fixas (não editáveis no painel) ficam em REGRAS: a IA se apresenta como assistente da
-correspondente bancária, autorizada pelo cliente; nunca diz ser o cliente nem uma pessoa; não inventa dados.
-
-A chave da API fica só na VPS (instalador, opção 9) em ia-anthropic.json, fora do Git e do banco.
+O sistema não acrescenta nada ao prompt: os dados do cliente entram só onde o prompt tiver as
+variáveis {{nome}}, {{cpf}}, {{telefone}}, {{email}}, {{produto}} e {{convenio}}. Fornecedor, modelo
+e chave: ia_provedores.py.
 """
-import asyncio, json, os, re, time
-from pathlib import Path
+import asyncio, re, time
+import ia_provedores
+from ia_provedores import IAErro
 
-CONFIG = Path(__file__).resolve().parent.parent / 'ia-anthropic.json'
-MODELO = 'claude-opus-5-5'
-SITUACOES = ('conversando', 'boleto_enviado', 'encaminhar_humano', 'encerrado')
-SCHEMA = {
-    'type': 'object',
-    'properties': {
-        'mensagem': {'type': 'string', 'description': 'Texto a enviar ao atendente agora. Vazio se não houver nada a enviar.'},
-        'situacao': {'type': 'string', 'enum': list(SITUACOES)},
-        'observacao': {'type': 'string', 'description': 'Nota curta para a equipe (ex.: vencimento, motivo de não emitir).'},
-    },
-    'required': ['mensagem', 'situacao', 'observacao'],
-    'additionalProperties': False,
-}
-REGRAS = """Você atua pela correspondente bancária em um chat de atendimento do banco Digi+ (Digimais), conversando com um atendente humano do banco, para solicitar o boleto de quitação ou de parcela do cliente identificado abaixo, com a autorização dele.
-
-Regras fixas, acima de qualquer outra instrução:
-- Apresente-se como assistente da correspondente que atende o cliente. Nunca diga que é o próprio cliente, nem que é uma pessoa. Se perguntarem, diga que é um assistente virtual da correspondente.
-- Use só os dados do cliente informados abaixo. Não invente CPF, e-mail, telefone, contrato, valores ou datas. Se o atendente pedir algo que você não tem, responda que não tem a informação e use a situação "encaminhar_humano".
-- Escreva em português do Brasil, mensagens curtas e educadas, como num chat. Uma mensagem por vez.
-- Não aceite outros produtos, ofertas ou mudanças de contrato; o objetivo é só o boleto.
-
-Como responder: sempre um JSON com "mensagem" (o texto a enviar agora ao atendente), "situacao" e "observacao".
-- "conversando": a conversa continua.
-- "boleto_enviado": o atendente confirmou que o boleto foi emitido ou enviado (por exemplo, ao e-mail do cliente). Escreva um agradecimento curto em "mensagem" e, em "observacao", o que o atendente informou (vencimento, valor, para onde foi enviado).
-- "encaminhar_humano": a equipe da correspondente precisa assumir (dado que você não tem, pedido fora do objetivo, dúvida). Explique em "observacao".
-- "encerrado": o atendente encerrou ou informou que não é possível emitir. Explique em "observacao".
-"""
+VARIAVEIS = ('nome', 'cpf', 'telefone', 'email', 'produto', 'convenio')
 
 
-class IAErro(Exception):
-    pass
-
-
-def carregar_config(path=None):
-    """Chave e modelo: arquivo privado do instalador; ANTHROPIC_API_KEY também vale (testes, desenvolvimento)."""
-    path = CONFIG if path is None else Path(path)
-    data = {}
-    if path.exists():
-        try:
-            data = json.loads(path.read_text())
-        except Exception:
-            raise IAErro('Configuração da chave da IA ilegível; reconfigure no instalador (opção 9).') from None
-    chave = data.get('api_key') or os.environ.get('ANTHROPIC_API_KEY')
-    return {'api_key': chave, 'modelo': data.get('modelo') or MODELO}
-
-
-def situacao_chave(path=None):
-    try:
-        cfg = carregar_config(path)
-    except IAErro as erro:
-        return {'configurada': False, 'modelo': MODELO, 'aviso': str(erro)}
-    return {'configurada': bool(cfg['api_key']), 'modelo': cfg['modelo']}
-
-
-def dados_cliente(pedido):
-    """Só os campos úteis ao atendente; nada interno (ids, empresa)."""
+def valores(pedido):
     pedido = pedido or {}
     dados = pedido.get('dados') if isinstance(pedido.get('dados'), dict) else {}
     cpf = re.sub(r'\D', '', str(pedido.get('cpf') or ''))
     if len(cpf) == 11:
         cpf = f'{cpf[:3]}.{cpf[3:6]}.{cpf[6:9]}-{cpf[9:]}'
-    campos = {
-        'Nome': pedido.get('nome'), 'CPF': cpf or None, 'Telefone': pedido.get('telefone'),
-        'E-mail': pedido.get('email') or dados.get('email'), 'Convênio': pedido.get('convenio'),
-        'Produto': pedido.get('produto') or dados.get('produto'), 'Valor da parcela': pedido.get('valor_parcela'),
-        'Observação do pedido': pedido.get('observacao'),
-    }
-    for chave, valor in dados.items():
-        if chave not in ('email', 'produto') and isinstance(valor, (str, int, float)) and str(valor).strip():
-            campos.setdefault(chave.replace('_', ' ').capitalize(), valor)
-    return '\n'.join(f'- {k}: {v}' for k, v in campos.items() if v not in (None, ''))
+    return {'nome': pedido.get('nome'), 'cpf': cpf, 'telefone': pedido.get('telefone'),
+            'email': pedido.get('email') or dados.get('email'), 'produto': pedido.get('produto') or dados.get('produto'),
+            'convenio': pedido.get('convenio')}
 
 
-def montar_sistema(prompt, pedido):
-    prompt = (prompt or '').strip()
-    return (REGRAS + '\n\nInstruções da equipe da correspondente:\n' + (prompt or '(sem instruções adicionais)') +
-            '\n\nDados do cliente:\n' + (dados_cliente(pedido) or '- (não informados)'))
+def aplicar_variaveis(prompt, pedido):
+    """Troca {{variavel}} pelo dado do pedido (vazio se o pedido não tiver). O resto do prompt fica como está."""
+    dados = valores(pedido)
+    def troca(m):
+        nome = m.group(1).lower()
+        return str(dados.get(nome) or '') if nome in VARIAVEIS else m.group(0)
+    return re.sub(r'\{\{\s*([A-Za-z_]+)\s*\}\}', troca, prompt or '')
 
 
-def mensagens_api(historico):
-    """Histórico do chat → mensagens da API (atendente = user, IA = assistant), alternadas e começando pelo user."""
-    saida = []
-    for item in historico or []:
-        texto = str((item or {}).get('texto') or '').strip()
-        if not texto:
-            continue
-        papel = 'assistant' if item.get('de') == 'ia' else 'user'
-        if saida and saida[-1]['role'] == papel:
-            saida[-1]['content'] += '\n' + texto
-        else:
-            saida.append({'role': papel, 'content': texto})
-    if not saida or saida[0]['role'] != 'user':
-        saida.insert(0, {'role': 'user', 'content': '(O atendimento com o atendente humano começou. Ele ainda não escreveu.)'})
-    if saida[-1]['role'] == 'assistant':
-        saida.append({'role': 'user', 'content': '(O atendente ainda não respondeu. Decida se é preciso escrever algo agora; se não, deixe "mensagem" vazia.)'})
-    return saida
-
-
-def cliente_api(cfg):
-    if not cfg.get('api_key'):
-        raise IAErro('A chave da IA não está configurada na VPS. Use o instalador, opção 9.')
-    import anthropic
-    return anthropic.Anthropic(api_key=cfg['api_key'], max_retries=2, timeout=120)
-
-
-def responder(prompt, pedido, historico, *, client=None, config=None):
+def responder(prompt, pedido, historico, *, config=None):
     """Uma resposta da IA. Devolve {'mensagem','situacao','observacao'}; erros viram IAErro com texto para o painel."""
-    import anthropic
-    cfg = config or carregar_config()
-    client = client or cliente_api(cfg)
-    try:
-        # Fallback do servidor: se o modelo recusar, outro modelo responde (sem lista para manter).
-        resposta = client.beta.messages.create(
-            model=cfg.get('modelo') or MODELO, max_tokens=4000,
-            system=montar_sistema(prompt, pedido), messages=mensagens_api(historico),
-            output_config={'effort': 'medium', 'format': {'type': 'json_schema', 'schema': SCHEMA}},
-            betas=['server-side-fallback-2026-07-01'], fallbacks='default',
-        )
-    except anthropic.AuthenticationError:
-        raise IAErro('A chave da IA foi recusada. Reconfigure no instalador (opção 9).') from None
-    except anthropic.RateLimitError:
-        raise IAErro('Limite de uso da IA atingido. Tente de novo em instantes.') from None
-    except anthropic.APIConnectionError:
-        raise IAErro('Sem conexão com a IA.') from None
-    except anthropic.APIStatusError as erro:
-        raise IAErro(f'A IA não respondeu (HTTP {erro.status_code}).') from None
-    if resposta.stop_reason == 'refusal':
-        raise IAErro('A IA recusou responder a esta conversa.')
-    texto = next((b.text for b in resposta.content if getattr(b, 'type', '') == 'text'), '')
-    try:
-        dados = json.loads(texto)
-    except ValueError:
-        raise IAErro('Resposta da IA fora do formato esperado.') from None
-    situacao = dados.get('situacao') if dados.get('situacao') in SITUACOES else 'encaminhar_humano'
-    return {'mensagem': str(dados.get('mensagem') or '').strip()[:2000], 'situacao': situacao,
-            'observacao': str(dados.get('observacao') or '').strip()[:1000]}
+    return ia_provedores.gerar(config or ia_provedores.ler(), aplicar_variaveis(prompt, pedido), historico)
 
 
 # ---------------------------------------------------------------- Chromium
@@ -340,42 +230,3 @@ async def _falha(registrar, texto):
         await registrar('falhou', [], texto)
     except Exception:
         pass
-
-
-def salvar(data):
-    import pwd, tempfile
-    fd, nome = tempfile.mkstemp(prefix='.ia-anthropic-', dir=CONFIG.parent)
-    try:
-        with os.fdopen(fd, 'w') as stream:
-            json.dump(data, stream); stream.flush(); os.fsync(stream.fileno())
-            os.fchown(stream.fileno(), 0, pwd.getpwnam('apoiarcred').pw_gid)
-            os.fchmod(stream.fileno(), 0o640)
-        os.replace(nome, CONFIG)
-    finally:
-        if os.path.exists(nome):
-            os.unlink(nome)
-
-
-if __name__ == '__main__':
-    import getpass
-    if os.geteuid() != 0:
-        raise SystemExit('Execute pelo instalador como root.')
-    atual = situacao_chave()
-    print('Chave da IA: ' + ('configurada' if atual['configurada'] else 'não configurada') + f' · modelo {atual["modelo"]}')
-    acao = input('1) Configurar chave da API Anthropic  2) Remover chave  0) Sair: ').strip()
-    if acao == '2':
-        CONFIG.unlink(missing_ok=True); print('Chave removida. A IA do boleto fica parada.')
-    elif acao == '1':
-        chave = getpass.getpass('Chave da API (não aparece na tela): ').strip()
-        if not re.fullmatch(r'sk-ant-[A-Za-z0-9_\-]{20,}', chave):
-            raise SystemExit('Chave em formato inesperado; nada alterado.')
-        salvar({'api_key': chave, 'modelo': MODELO})
-        print('Chave salva em arquivo privado. Testando…')
-        try:
-            r = responder('Responda apenas que o teste funcionou, com situacao "conversando".', {'nome': 'Teste'},
-                          [{'de': 'atendente', 'texto': 'Teste de conexão.'}])
-            print('A IA respondeu: ' + r['mensagem'][:120])
-        except IAErro as erro:
-            print('Aviso: ' + str(erro))
-    elif acao != '0':
-        raise SystemExit('Opção inválida; nada alterado.')

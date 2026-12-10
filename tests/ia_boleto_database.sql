@@ -31,6 +31,10 @@ do $$ declare f ib; cfg jsonb; job jsonb; ok boolean; seg timestamptz='2026-12-0
  exception when invalid_parameter_value then null;end;
  begin perform public.admin_ia_boleto_config('{"opcao_atendente":"(("}');raise exception 'aceitou expressão inválida';
  exception when invalid_parameter_value then null;end;
+ begin perform public.admin_ia_boleto_config('{"ativo":true,"prompt":"   "}');raise exception 'ativou com prompt em branco';
+ exception when invalid_parameter_value then null;end;
+ -- Prompt curto é aceito: o sistema não impõe nada ao prompt.
+ cfg:=public.admin_ia_boleto_config('{"ativo":true,"prompt":"Oi {{nome}}","max_turnos":12}');
  cfg:=public.admin_ia_boleto_config('{"ativo":true,"prompt":"Você pede a segunda via do boleto ao atendente.","max_turnos":12}');
  if not (cfg->>'ativo')::boolean or (cfg->>'max_turnos')::int<>12 or (cfg->>'fila')::int<2 then raise exception 'config não salvou: %',cfg;end if;
 

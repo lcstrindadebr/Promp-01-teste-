@@ -1,6 +1,6 @@
 # ApoiarCred — Plano diretor v2: plataforma modular
 
-Versão 2.10 · 10/12/2026 (boleto Digi+ pela IA, com o prompt definido pela equipe e chat de teste; bancos e tabelas por empresa; um só botão Simular; marca própria opcional para as promotoras).
+Versão 2.10 · 10/12/2026 (boleto Digi+ pela IA: fornecedor Claude, GPT, Gemini ou Grok escolhido na tela, prompt livre com variáveis e chat de teste; bancos e tabelas por empresa; um só botão Simular; marca própria opcional para as promotoras).
 Versão 2.9 · 09/12/2026 (usuários da empresa: acesso por módulo, com o resumo do menu; o Saque só aparece com a consulta Amigoz ou um simulador).
 Versão 2.8 · 09/12/2026 (menu "Solicitação de boleto"; revisão pelo usuário no Atendimento: etiqueta nos cards, aviso ao entrar e correção dos dados).
 Versão 2.7 · 09/12/2026 (fase 1b concluída: convênios do Saque por promotora, endereço da ficha e do lote, Voltar fecha janelas; Integrações com todos os bancos e teste de conexão).
@@ -450,10 +450,10 @@ Ordem combinada: primeiro a **ficha do cliente e a liberação por promotora**, 
 - Boleto Digi+ pela IA (decisão de 10/12/2026; substitui o estudo de 08/12):
   - O **menu automático não emite o boleto**. Quem emite é o atendente humano do Digi+, das 8h às 18h.
   - **O caminho:** o robô (Chromium) abre o chat, informa nome, telefone e CPF e, no lugar de Saldo ou Parcela, escolhe a opção que chama o atendente. A partir daí uma **IA (Claude)** conversa com o atendente para pedir o boleto.
-  - **O prompt é da equipe ApoiarCred:** Administração › IA do boleto. Ali ficam o prompt, o texto do botão que chama o atendente, o limite de mensagens, o liga/desliga, um **chat de teste** (a equipe faz o papel do atendente) e as últimas conversas reais.
-  - **Regras fixas, fora do prompt:** a IA se apresenta como assistente da correspondente, autorizada pelo cliente; nunca diz ser o cliente nem uma pessoa; usa só os dados do pedido.
+  - **Tudo pela tela Administração › IA do boleto:** fornecedor da IA (Claude, GPT, Gemini ou Grok), modelo (com a lista carregada do fornecedor) e chave da API, salvos só na VPS; o prompt, o texto do botão que chama o atendente, o limite de mensagens, o liga/desliga, um **chat de teste** (a equipe faz o papel do atendente) e as últimas conversas reais.
+  - **O prompt é 100% da equipe:** o sistema não acrescenta regra nem texto. Os dados do cliente entram pelas variáveis {{nome}}, {{cpf}}, {{telefone}}, {{email}}, {{produto}} e {{convenio}}, inseridas por botões, com prévia. A resposta volta pelo formato estruturado de cada fornecedor (mensagem, situação, observação), fora do prompt.
   - **Desfecho:** "Boleto enviado" deixa o pedido como emitido (enviado ao e-mail do cliente). "Equipe assume", "Encerrado" ou falha devolvem o pedido para a fila do Atendimento, com a observação da IA. Cada pedido passa pela IA uma vez só. Ela atende de segunda a sexta, das 8h às 18h, uma conversa por vez.
-  - **Chave da IA:** só na VPS (instalador, opção 9). Fallback automático do servidor quando o modelo recusa.
+  - No Claude, fallback automático do servidor quando o modelo recusa.
   - **Falta:** escrever o prompt, testar no chat de teste e validar uma conversa real com um CPF autorizado (confirmar o texto do botão do atendente).
 - Comercialização: marca própria opcional (pergunta 4), contratação e cobrança (módulos de comercialização com API Pix e preço de cada item, depois do plano diretor).
 
