@@ -481,6 +481,10 @@ async def main_async():
  print(f'Até {maximum} robôs para Digi+ e ConsigX, com ajuste automático de capacidade.',flush=True)
  if MODE=='live':await release_previous_reservations()
  background=[asyncio.create_task(robot_metrics.publish_loop()),asyncio.create_task(capacity.watch()),asyncio.create_task(api_supervisor())]
+ if MODE=='live':
+  # Boleto Digi+ pela IA: uma conversa por vez, fora da capacidade dos robôs de consulta.
+  import ia_boleto
+  background.append(asyncio.create_task(ia_boleto.ia_loop(request)))
  waiting={}
  tasks=[asyncio.create_task(robot_loop(index,capacity,sessions,waiting)) for index in range(maximum)]
  background.append(asyncio.create_task(dispatch_robot_jobs(capacity,waiting)))

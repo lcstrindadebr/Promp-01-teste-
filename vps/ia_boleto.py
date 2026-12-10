@@ -1,0 +1,232 @@
+"""Boleto Digi+ pela IA (docs/plano-diretor.md, Fase 8).
+
+O menu do chat do Digi+ não emite o boleto. O robô abre o chat no Chromium, informa o CPF e, no lugar
+de Saldo ou Parcela, pede o atendente. Daí em diante a IA conversa com o atendente humano, seguindo
+o prompt escrito pela equipe em Administração › IA do boleto.
+
+O sistema não acrescenta nada ao prompt: os dados do cliente entram só onde o prompt tiver as
+variáveis {{nome}}, {{cpf}}, {{telefone}}, {{email}}, {{produto}} e {{convenio}}. Fornecedor, modelo
+e chave: ia_provedores.py.
+"""
+import asyncio, re, time
+import ia_provedores
+from ia_provedores import IAErro
+
+VARIAVEIS = ('nome', 'cpf', 'telefone', 'email', 'produto', 'convenio')
+
+
+def valores(pedido):
+    pedido = pedido or {}
+    dados = pedido.get('dados') if isinstance(pedido.get('dados'), dict) else {}
+    cpf = re.sub(r'\D', '', str(pedido.get('cpf') or ''))
+    if len(cpf) == 11:
+        cpf = f'{cpf[:3]}.{cpf[3:6]}.{cpf[6:9]}-{cpf[9:]}'
+    return {'nome': pedido.get('nome'), 'cpf': cpf, 'telefone': pedido.get('telefone'),
+            'email': pedido.get('email') or dados.get('email'), 'produto': pedido.get('produto') or dados.get('produto'),
+            'convenio': pedido.get('convenio')}
+
+
+def aplicar_variaveis(prompt, pedido):
+    """Troca {{variavel}} pelo dado do pedido (vazio se o pedido não tiver). O resto do prompt fica como está."""
+    dados = valores(pedido)
+    def troca(m):
+        nome = m.group(1).lower()
+        return str(dados.get(nome) or '') if nome in VARIAVEIS else m.group(0)
+    return re.sub(r'\{\{\s*([A-Za-z_]+)\s*\}\}', troca, prompt or '')
+
+
+def responder(prompt, pedido, historico, *, config=None):
+    """Uma resposta da IA. Devolve {'mensagem','situacao','observacao'}; erros viram IAErro com texto para o painel."""
+    return ia_provedores.gerar(config or ia_provedores.ler(), aplicar_variaveis(prompt, pedido), historico)
+
+
+# ---------------------------------------------------------------- Chromium
+
+FIM_CHAT = re.compile(r'a sess[aã]o de chat acabou|esse atendimento foi encerrado|encerrado por falta de intera', re.I)
+ESPECIALISTA = re.compile(r'aguarde um momento que (?:um|uma|o|a) (?:especialista|atendente)', re.I)
+NAO_LOCALIZADO = re.compile(r'documento n[aã]o foi localizado|n[aã]o consegui localizar o seu documento', re.I)
+
+
+def textos_resposta(raw):
+    """Mensagens do Digi+ lidas das respostas JSON do widget (direção 'I' é o que nós enviamos)."""
+    if isinstance(raw, dict):
+        for chave in ('items', 'data', 'body'):
+            if isinstance(raw.get(chave), (list, dict)):
+                return textos_resposta(raw[chave])
+        raw = [raw]
+    saida = []
+    for item in raw if isinstance(raw, list) else []:
+        if not isinstance(item, dict) or item.get('direction') == 'I':
+            continue
+        texto = item.get('contentText') or item.get('content') or item.get('text')
+        if isinstance(texto, str) and texto.strip():
+            saida.append((str(item.get('id') or item.get('sentAt') or texto), texto.strip()))
+    return saida
+
+
+class Leitor:
+    """Junta as mensagens novas do atendente: pelas respostas JSON do widget; sem elas, pelo texto da página."""
+    def __init__(self, chat, context):
+        self.chat = chat; self.vistos = set(); self.novas = []; self.ultima = 0.0; self.base = ''; self.rede = False
+        context.on('response', self._resposta)  # o chat pode estar num iframe; a escuta fica no contexto
+
+    async def _resposta(self, response):
+        try:
+            if '/messages' not in response.url or 'json' not in (response.headers.get('content-type') or ''):
+                return
+            for chave, texto in textos_resposta(await response.json()):
+                self.rede = True
+                if chave not in self.vistos:
+                    self.vistos.add(chave); self.novas.append(texto); self.ultima = time.monotonic()
+        except Exception:
+            pass
+
+    def marcar_lido(self):
+        """Tudo o que já veio (menus do robô) não conta como mensagem do atendente."""
+        self.novas.clear()
+
+    async def pagina(self):
+        return re.sub(r'\s+', ' ', await self.chat.locator('body').inner_text(timeout=5000)).strip()
+
+    async def fixar_base(self):
+        self.base = await self.pagina()
+
+    async def coletar(self, enviados):
+        """Mensagens novas do atendente. Sem JSON do widget, usa o texto acrescentado à página."""
+        if self.rede:
+            novas, self.novas = self.novas, []
+            return novas
+        texto = await self.pagina()
+        if texto == self.base:
+            return []
+        novo = texto[len(self.base):] if texto.startswith(self.base) else texto
+        self.base = texto
+        for enviado in enviados:
+            novo = novo.replace(re.sub(r'\s+', ' ', enviado).strip(), ' ')
+        novo = novo.strip()
+        if novo:
+            self.ultima = time.monotonic()
+        return [novo] if novo else []
+
+
+async def enviar(chat, texto):
+    campo = chat.get_by_placeholder('Digitar...', exact=True)
+    await campo.fill(texto)
+    await chat.locator('button.send[type="submit"]').click(timeout=10000)
+
+
+async def pedir_atendente(chat, pedido, opcao, timeout):
+    """Abre o chat, informa nome/telefone e CPF e pede o atendente. Devolve (estado, observação)."""
+    from robot import start_chat, wait_menu, format_cpf, COBRANCA, CONSIGNADO
+    await start_chat(chat, {'nome': pedido['nome'], 'telefone': pedido['telefone']}, timeout)
+    consignado = chat.get_by_role('button', name=CONSIGNADO)
+    if await consignado.is_visible():
+        await consignado.click(timeout=5000)
+        boleto = await wait_menu(chat, re.compile(r'^Boleto$', re.I), timeout)
+        await boleto.click(timeout=5000)
+    else:
+        await chat.get_by_role('button', name=COBRANCA).click(timeout=5000)
+    await chat.wait_for_function("() => /para te localizar.*cpf/i.test(document.body.innerText.replace(/\\s+/g,' '))", timeout=timeout)
+    await enviar(chat, format_cpf(pedido['cpf']))
+    botao = chat.get_by_role('button', name=re.compile(opcao, re.I)).first
+    limite = time.monotonic() + timeout / 1000
+    while time.monotonic() < limite:
+        texto = await chat.locator('body').inner_text(timeout=5000)
+        if NAO_LOCALIZADO.search(texto):
+            return 'encerrado', 'O Digi+ não localizou o documento (CPF) deste cliente.'
+        if FIM_CHAT.search(texto):
+            return 'falhou', 'O chat encerrou antes de chegar ao atendente.'
+        if ESPECIALISTA.search(texto):
+            return 'atendente', None
+        if await botao.is_visible():
+            await botao.click(timeout=5000)
+            return 'atendente', None
+        await asyncio.sleep(.5)
+    return 'falhou', 'O chat não ofereceu a opção de falar com o atendente no prazo. Ajuste o texto da opção em Administração › IA do boleto.'
+
+
+async def conversar(job, *, registrar, responder_ia=responder, timeout=60000,
+                    espera_atendente=900, silencio=8, sem_resposta=600):
+    """Uma conversa completa. registrar(situacao, mensagens, observacao) grava o andamento e o desfecho."""
+    from playwright.async_api import async_playwright
+    from chat_browser import CHROMIUM_ARGS, open_direct_chat
+    from digimais_proxy import launch_options
+    pedido, historico = job['pedido'], []
+    async def gravar(situacao, observacao=None):
+        await registrar(situacao, historico, observacao)
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch(headless=True, args=list(CHROMIUM_ARGS), **launch_options())
+        try:
+            context = await browser.new_context(locale='pt-BR')
+            leitor = Leitor(None, context)
+            chat = await open_direct_chat(context, timeout=timeout)
+            leitor.chat = chat
+            estado, observacao = await pedir_atendente(chat, pedido, job['opcao_atendente'], timeout)
+            if estado != 'atendente':
+                return await gravar(estado, observacao)
+            await asyncio.sleep(2)
+            leitor.marcar_lido(); await leitor.fixar_base()
+            historico.append({'de': 'sistema', 'texto': 'Pedido de atendente enviado.', 'em': time.time()})
+            await gravar('em_andamento')
+            enviados, turnos = [], 0
+            espera = time.monotonic() + espera_atendente  # o especialista pode demorar a entrar
+            pendentes = []
+            while True:
+                novas = await leitor.coletar(enviados)
+                for texto in novas:
+                    pendentes.append(texto)
+                    historico.append({'de': 'atendente', 'texto': texto, 'em': time.time()})
+                pagina = await leitor.pagina()
+                if FIM_CHAT.search(pagina) or await chat.get_by_role('button', name='Novo Chat', exact=True).count():
+                    return await gravar('encerrado', 'O chat foi encerrado pelo Digi+ antes de confirmar o boleto.')
+                quieto = time.monotonic() - leitor.ultima >= silencio
+                if pendentes and quieto:
+                    pendentes = []
+                    resposta = await asyncio.to_thread(responder_ia, job['prompt'], pedido,
+                                                       [h for h in historico if h['de'] != 'sistema'])
+                    if resposta['mensagem']:
+                        await enviar(chat, resposta['mensagem'])
+                        enviados.append(resposta['mensagem']); turnos += 1
+                        historico.append({'de': 'ia', 'texto': resposta['mensagem'], 'em': time.time()})
+                    if resposta['situacao'] != 'conversando':
+                        await asyncio.sleep(3)
+                        return await gravar(resposta['situacao'], resposta['observacao'])
+                    if turnos >= job.get('max_turnos', 20):
+                        return await gravar('encaminhar_humano', 'Limite de mensagens da IA atingido sem confirmar o boleto.')
+                    await gravar('em_andamento')
+                    espera = time.monotonic() + sem_resposta
+                elif not pendentes and time.monotonic() > espera:
+                    return await gravar('encaminhar_humano', 'O atendente não respondeu no prazo.')
+                await asyncio.sleep(1)
+        finally:
+            await browser.close()
+
+
+async def ia_loop(request, intervalo=30):
+    """Uma conversa por vez, só com a IA ativa e no horário (o banco decide em ia_boleto_proximo)."""
+    while True:
+        try:
+            job = await asyncio.to_thread(request, 'rpc/ia_boleto_proximo', {})
+        except Exception:
+            job = None
+        if not job:
+            await asyncio.sleep(intervalo); continue
+        conversa = job['conversa_id']
+        async def registrar(situacao, mensagens, observacao=None):
+            await asyncio.to_thread(request, 'rpc/ia_boleto_registrar', dict(
+                p_conversa=conversa, p_situacao=situacao, p_mensagens=mensagens[-200:], p_observacao=observacao))
+        print(f'IA BOLETO | pedido {job["pedido"]["id"]} | conversa iniciada', flush=True)
+        try:
+            await conversar(job, registrar=registrar)
+        except IAErro as erro:
+            await _falha(registrar, str(erro))
+        except Exception as erro:
+            await _falha(registrar, f'Falha do robô ({type(erro).__name__}).')
+        print(f'IA BOLETO | pedido {job["pedido"]["id"]} | conversa encerrada', flush=True)
+
+
+async def _falha(registrar, texto):
+    try:
+        await registrar('falhou', [], texto)
+    except Exception:
+        pass

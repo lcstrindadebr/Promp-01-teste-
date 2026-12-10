@@ -256,6 +256,113 @@ def company_users(auth,method,path,payload):
  if 'active' in data:set_ban(user_id,data['active'])
  return 200,{'data':result}
 
+IA_REQUESTS=threading.BoundedSemaphore(2)
+
+def ia_boleto_admin(auth,method,path,payload):
+ """Administração › IA do boleto: fornecedor, modelo e chave (salvos só na VPS) e chat de teste."""
+ import ia_boleto,ia_provedores
+ actor=session_actor(auth)
+ try:supabase_call('/rest/v1/rpc/admin_partner_manage',dict(p_actor=actor,p_action='check',p_input={}))
+ except urllib.error.HTTPError as error:
+  if error.code in (401,403):raise AdminError(403,'admin_required','Apenas a equipe ApoiarCred configura a IA do boleto.') from None
+  raise
+ try:
+  if method=='GET' and path=='/api/admin/ia-boleto':return 200,{'data':ia_provedores.publico(ia_provedores.ler())}
+  if method!='POST':raise AdminError(404,'not_found','Rota não encontrada.')
+  if path=='/api/admin/ia-boleto/credencial':return 200,{'data':ia_provedores.salvar(payload)}
+  if path=='/api/admin/ia-boleto/modelos':
+   provedor=payload.get('provedor')
+   if provedor not in ia_provedores.PROVEDORES:raise AdminError(422,'invalid_provider','Escolha o fornecedor da IA.')
+   chave=payload.get('chave')
+   chave=ia_provedores.validar_chave(chave) if chave else ia_provedores.ler()['chaves'].get(provedor)
+   if not chave:raise AdminError(422,'ia_key_missing','Informe a chave para carregar os modelos.')
+   return 200,{'data':{'modelos':ia_provedores.modelos(provedor,chave)[:200]}}
+  if path!='/api/admin/ia-boleto/teste':raise AdminError(404,'not_found','Rota não encontrada.')
+  prompt=payload.get('prompt');mensagens=payload.get('mensagens');pedido=payload.get('pedido') or {}
+  if not isinstance(prompt,str) or len(prompt)>20000:raise AdminError(422,'invalid_prompt','O prompt pode ter até 20.000 caracteres.')
+  if not isinstance(mensagens,list) or len(mensagens)>80 or any(not isinstance(m,dict) or m.get('de') not in ('ia','atendente') or not isinstance(m.get('texto'),str) or len(m['texto'])>4000 for m in mensagens):
+   raise AdminError(422,'invalid_messages','Conversa de teste inválida.')
+  if not isinstance(pedido,dict) or any(not isinstance(v,(str,int,float,type(None))) or len(str(v))>300 for v in pedido.values()) or len(pedido)>20:
+   raise AdminError(422,'invalid_order','Dados do cliente de teste inválidos.')
+  if not IA_REQUESTS.acquire(blocking=False):raise AdminError(503,'ia_busy','A IA está ocupada com outro teste. Tente de novo.')
+  try:return 200,{'data':ia_boleto.responder(prompt,pedido,mensagens)}
+  finally:IA_REQUESTS.release()
+ except ia_provedores.IAErro as error:raise AdminError(error.status,'ia_error',str(error)) from None
+
+ASAAS_REQUESTS=threading.BoundedSemaphore(4)
+
+def cobranca_admin(auth,method,path,payload):
+ """Administração › Cobrança: chave do Asaas (só na VPS) e registro do webhook."""
+ import asaas
+ actor=session_actor(auth)
+ try:supabase_call('/rest/v1/rpc/admin_partner_manage',dict(p_actor=actor,p_action='check',p_input={}))
+ except urllib.error.HTTPError as error:
+  if error.code in (401,403):raise AdminError(403,'admin_required','Apenas a equipe ApoiarCred configura a cobrança.') from None
+  raise
+ try:
+  if method=='GET' and path=='/api/admin/cobranca':return 200,{'data':asaas.publico(asaas.ler())}
+  if method!='POST':raise AdminError(404,'not_found','Rota não encontrada.')
+  if path=='/api/admin/cobranca/credencial':return 200,{'data':asaas.salvar(payload)}
+  if path=='/api/admin/cobranca/webhook':return 200,{'data':asaas.registrar_webhook(payload.get('url'),payload.get('email'))}
+  raise AdminError(404,'not_found','Rota não encontrada.')
+ except asaas.AsaasErro as error:raise AdminError(error.status,'asaas_error',str(error)) from None
+
+def creditos(auth,method,path,payload):
+ """Configurações › Créditos: compra de boletos por Pix e verificação do pagamento."""
+ import asaas
+ actor=session_actor(auth)
+ if method!='POST' or path not in ('/api/admin/creditos/comprar','/api/admin/creditos/verificar'):raise AdminError(404,'not_found','Rota não encontrada.')
+ def pix(g):return {k:g.get(k) for k in ('id','provedor','quantidade','valor','status','pix_copia_cola','pix_imagem','expira_em','pago_em')}
+ try:
+  if path.endswith('/verificar'):
+   pid=payload.get('pagamento_id')
+   if not isinstance(pid,str) or not re.fullmatch(r'[0-9a-fA-F-]{36}',pid):raise AdminError(422,'invalid_payment','Compra inválida.')
+   g=supabase_call('/rest/v1/rpc/cobranca_pagamento_do_usuario',dict(p_actor=actor,p_pagamento=pid))
+   if not isinstance(g,dict):raise AdminError(404,'payment_not_found','Compra não encontrada.')
+   if g.get('status') in ('pendente','expirado','cancelado') and g.get('asaas_id'):
+    status=asaas.situacao(asaas.chave_configurada(),g['asaas_id'])
+    if status:
+     novo=supabase_call('/rest/v1/rpc/cobranca_pagamento_atualizar',dict(p_asaas_id=g['asaas_id'],p_status=status))
+     if isinstance(novo,dict):g.update(status=novo.get('status'),pago_em=novo.get('pago_em'))
+   return 200,{'data':pix(g)}
+  chave=asaas.chave_configurada()
+  try:info=supabase_call('/rest/v1/rpc/cobranca_compra_iniciar',dict(p_actor=actor,p_provedor=payload.get('provedor'),
+   p_quantidade=payload.get('quantidade') if isinstance(payload.get('quantidade'),int) else None,p_documento=payload.get('documento') if isinstance(payload.get('documento'),str) else None))
+  except urllib.error.HTTPError as error:
+   if error.code in (400,401,403,404,409,422):raise AdminError(403 if error.code in (401,403) else 422,'purchase_rejected',database_message(error,'Não foi possível iniciar a compra.')) from None
+   raise
+  if not ASAAS_REQUESTS.acquire(blocking=False):raise AdminError(503,'asaas_busy','Muitas compras ao mesmo tempo. Tente de novo.')
+  try:
+   try:
+    cliente=asaas.garantir_cliente(chave,info,lambda t,c,a:supabase_call('/rest/v1/rpc/cobranca_cliente_salvar',dict(p_tenant=t,p_cliente=c,p_ambiente=a)))
+    dados=asaas.criar_pix(chave,cliente,info)
+   except asaas.AsaasErro as error:
+    supabase_call('/rest/v1/rpc/cobranca_compra_registrar',dict(p_pagamento=info['pagamento_id'],p_falha=str(error)))
+    raise
+  finally:ASAAS_REQUESTS.release()
+  g=supabase_call('/rest/v1/rpc/cobranca_compra_registrar',dict(p_pagamento=info['pagamento_id'],p_asaas_id=dados['asaas_id'],p_ambiente=dados['ambiente'],
+   p_copia_cola=dados['copia_cola'],p_imagem=dados['imagem'],p_expira=dados['expira'],p_fatura=dados['fatura']))
+  return 200,{'data':pix(g)}
+ except asaas.AsaasErro as error:raise AdminError(error.status,'asaas_error',str(error)) from None
+
+def asaas_webhook(token,body):
+ """Evento do Asaas: confere o token, consulta a cobrança no Asaas e atualiza a compra. Devolve o status HTTP."""
+ import asaas
+ if not asaas.token_valido(token):return 401
+ try:evento=json.loads(body)
+ except (ValueError,UnicodeError):return 400
+ if not isinstance(evento,dict):return 400
+ pagamento=evento.get('payment') if isinstance(evento.get('payment'),dict) else {}
+ asaas_id=pagamento.get('id')
+ if not str(evento.get('event','')).startswith('PAYMENT_') or not isinstance(asaas_id,str):return 200
+ try:
+  status=asaas.situacao(asaas.chave_configurada(),asaas_id)
+  if status:supabase_call('/rest/v1/rpc/cobranca_pagamento_atualizar',dict(p_asaas_id=asaas_id,p_status=status))
+ except asaas.AsaasErro as error:
+  if error.status==404:return 200
+  print(f'Asaas | webhook não processado ({error.status}).',flush=True);return 503
+ return 200
+
 AMIGOZ_REQUESTS=threading.BoundedSemaphore(3)
 
 def amigoz_config_for(actor):
@@ -413,6 +520,15 @@ class Handler(BaseHTTPRequestHandler):
   if target.path.startswith('/api/session/'):
    import auth_session
    return auth_session.handle(self,target.path)
+  if target.path=='/api/asaas/webhook':
+   if self.command!='POST':return self.error(405,'method_not_allowed','Use POST.')
+   try:length=int(self.headers.get('Content-Length','0'))
+   except ValueError:return self.error(400,'invalid_length','Content-Length inválido.')
+   if self.headers.get('Transfer-Encoding') or length<0 or length>262144:return self.error(413,'body_too_large','Evento grande demais.')
+   body=self.rfile.read(length)
+   try:status=asaas_webhook(self.headers.get('asaas-access-token'),body)
+   except Exception:status=503
+   return self.send_json(status,{'received':status==200})
   if not target.path.startswith(('/api/v1/','/api/admin/')) or '%' in target.path:return self.error(404,'not_found','Rota não encontrada.')
   auth=self.headers.get('Authorization','')
   admin=target.path.startswith('/api/admin/')
@@ -445,6 +561,9 @@ class Handler(BaseHTTPRequestHandler):
    if admin:
     if target.path in ('/api/admin/minio','/api/admin/minio/test'):handler=minio_admin
     elif target.path=='/api/admin/integracoes' or target.path.startswith('/api/admin/integracoes/'):handler=tenant_integrations
+    elif target.path=='/api/admin/ia-boleto' or target.path.startswith('/api/admin/ia-boleto/'):handler=ia_boleto_admin
+    elif target.path=='/api/admin/cobranca' or target.path.startswith('/api/admin/cobranca/'):handler=cobranca_admin
+    elif target.path.startswith('/api/admin/creditos/'):handler=creditos
     elif target.path=='/api/admin/minha-senha' or target.path=='/api/admin/usuarios' or target.path.startswith('/api/admin/usuarios/'):handler=company_users
     else:handler=amigoz_admin if target.path.startswith('/api/admin/amigoz/') else partner_admin
     limited=handler is amigoz_admin and target.path.rsplit('/',1)[-1] in ('consultar','testar') or handler is tenant_integrations and target.path=='/api/admin/integracoes/amigoz'
