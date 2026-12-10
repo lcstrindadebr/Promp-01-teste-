@@ -1,6 +1,6 @@
 # ApoiarCred — Plano diretor v2: plataforma modular
 
-Versão 2.10 · 10/12/2026 (boleto Digi+ pela IA: fornecedor Claude, GPT, Gemini ou Grok escolhido na tela, prompt livre com variáveis e chat de teste; bancos e tabelas por empresa; um só botão Simular; marca própria opcional para as promotoras).
+Versão 2.11 · 10/12/2026 (MVP de cobrança: sem assinatura, só o boleto é cobrado — Digi+ R$ 50 e Master R$ 350 —, carteiras de créditos separadas por banco, empresas cobradas escolhidas pela equipe, bônus para parceiros e compra por Pix no Asaas).
 Versão 2.9 · 09/12/2026 (usuários da empresa: acesso por módulo, com o resumo do menu; o Saque só aparece com a consulta Amigoz ou um simulador).
 Versão 2.8 · 09/12/2026 (menu "Solicitação de boleto"; revisão pelo usuário no Atendimento: etiqueta nos cards, aviso ao entrar e correção dos dados).
 Versão 2.7 · 09/12/2026 (fase 1b concluída: convênios do Saque por promotora, endereço da ficha e do lote, Voltar fecha janelas; Integrações com todos os bancos e teste de conexão).
@@ -331,7 +331,7 @@ A lista detalhada do que falta, em ordem, está na seção 16.
 | **6 · CRM** | ⏳ | Seção 16.3 |
 | **7 · Configurações e Administração** | ⏳ quase: Integrações com um bloco por banco contratado e teste de conexão, API e webhook separados, limite de usuários e cadastro de parceiros em etapas (09/12) | Empresa e usuários numa aba só; catálogo de módulos e provedores na Administração |
 | **8 · Solicitação de boleto** | ⏳ partes 1, 2 e 3 entregues (pedido manual Digi+ e Master; formulários da seção 3.2 e caixas do saldo Master; página Boleto de quitação com pedido direto, 09/12) | Parte 4 (10/12): boleto Digi+ pela IA, entregue e desligado até a equipe escrever o prompt e configurar a chave. Falta validar com um CPF autorizado (seção 16.5) |
-| **9 · Comercialização** | ⏳ | Perguntas 4, 5 e 7 |
+| **9 · Comercialização** | 🟡 MVP | MVP de cobrança do boleto entregue (16.8); assinatura e módulos depois. Perguntas 5 e 7 |
 
 ## 13. Riscos e cuidados
 
@@ -456,6 +456,16 @@ Ordem combinada: primeiro a **ficha do cliente e a liberação por promotora**, 
   - No Claude, fallback automático do servidor quando o modelo recusa.
   - **Falta:** escrever o prompt, testar no chat de teste e validar uma conversa real com um CPF autorizado (confirmar o texto do botão do atendente).
 - Comercialização: marca própria opcional (pergunta 4), contratação e cobrança (módulos de comercialização com API Pix e preço de cada item, depois do plano diretor).
+
+### 16.8 MVP de cobrança (Fase 9, 10/12)
+
+- **Sem assinatura nem plano.** Só o boleto é cobrado: Digi+ R$ 50 e Master R$ 350 por boleto (preços editáveis em Administração › Cobrança).
+- **Carteiras separadas por empresa:** créditos Digi+ e créditos Master, contados em boletos (1 crédito = 1 boleto). Mudança de preço não altera créditos já comprados.
+- **Quem é cobrado:** a equipe marca empresa por empresa (padrão: não cobrada). Empresa não cobrada pede boleto sem usar crédito.
+- **Bônus:** a equipe lança créditos (ou retira, com número negativo) com motivo, que aparece no extrato da empresa. Uso: parceiros que produzem com a ApoiarCred.
+- **Reserva e devolução:** ao pedir o boleto, 1 crédito sai da carteira; sem crédito, o pedido não é aceito. Volta sozinho se o boleto for recusado, der erro ou o pedido for cancelado na fila; boleto emitido ou vencido não devolve.
+- **Compra por Pix (Asaas):** em Configurações › Créditos, o administrador da empresa escolhe a carteira e a quantidade, informa CPF/CNPJ de quem paga (uma vez) e recebe QR Code e Pix copia e cola. O crédito entra pelo webhook do Asaas (a VPS confere o token e consulta a cobrança no Asaas antes de creditar) ou pelo botão "Já paguei". Estorno do Pix retira os créditos.
+- **Segurança:** chave do Asaas e token do webhook ficam só na VPS (arquivo 600); o navegador vê só os 4 últimos caracteres. Ambiente (Produção/Sandbox) vem do prefixo da chave.
 
 ### 16.6 Já entregue desde a v2.0
 - 10/12:

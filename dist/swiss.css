@@ -835,3 +835,52 @@ td:has(>.row-action){width:1%;white-space:nowrap}
 .ia-rules p{margin:8px 0 0;color:var(--c-text-2)}
 .ia-rules + .ia-rules{margin-top:-8px}
 @media (max-width:960px){.ia-provider-grid{grid-template-columns:1fr}}
+
+/* Créditos de boleto (empresa) e Cobrança (equipe ApoiarCred) */
+.cred-card + .cred-card,.cob-card + .cob-card{margin-top:16px}
+.cred-wallets{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:4px 0 16px}
+.cred-wallet{display:flex;flex-direction:column;gap:2px;padding:16px 18px;border:1px solid var(--c-line);border-left:4px solid var(--c-brand-600);border-radius:var(--radius-md);background:var(--c-surface)}
+.cred-wallet.vazia{border-left-color:var(--c-warning-600);background:var(--c-warning-50)}
+.cred-wallet-banco{font-size:13px;font-weight:600;color:var(--c-text-2);text-transform:uppercase;letter-spacing:.04em}
+.cred-wallet strong{font-size:32px;line-height:1.1;font-variant-numeric:tabular-nums;color:var(--c-text)}
+.cred-wallet>span:not(.cred-wallet-banco){color:var(--c-text-2)}
+.cred-free{grid-column:1/-1;margin:0}
+.cred-buy fieldset,.cob-fields{border:1px solid var(--c-line);border-radius:var(--radius-md);padding:16px;margin:0 0 16px;min-width:0}
+.cred-buy legend,.cob-fields legend{font-weight:600;padding:0 6px}
+.cred-buy-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.7fr) minmax(0,1.3fr) minmax(0,.9fr);gap:12px 16px;align-items:end}
+.cred-buy-grid input,.cred-buy-grid select,.cob-grid input,.cob-grid select,.cob-fields input{width:100%}
+.cred-total{display:flex;flex-direction:column;padding-bottom:6px}
+.cred-total strong{font-size:20px;font-variant-numeric:tabular-nums}
+.cred-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.cred-list li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 14px;border:1px solid var(--c-line);border-radius:var(--radius-md);background:var(--c-surface)}
+.cred-list .actions{margin:0;flex-wrap:nowrap}
+.cred-table{width:100%}
+.cred-table .cell-sub{display:block;font-size:12px}
+.cred-table td:nth-child(4),.cred-table td:nth-child(5){font-variant-numeric:tabular-nums}
+.cred-mais{color:var(--c-brand-700);font-weight:600}
+.cred-menos{color:var(--c-text-2)}
+.cred-pix{width:min(640px,calc(100vw - 32px))}
+.cred-pix-body{display:grid;grid-template-columns:220px minmax(0,1fr);gap:20px;align-items:start}
+.cred-pix-body img{width:220px;height:220px;border:1px solid var(--c-line);border-radius:var(--radius-md);background:#fff;image-rendering:pixelated}
+.cred-pix-body textarea{width:100%;font-family:ui-monospace,monospace;font-size:12px;word-break:break-all;resize:none}
+.cred-pix-estado{font-weight:600;margin:12px 0 4px}
+.cred-pix-estado.ok{color:var(--c-brand-700)}
+.cred-pix-estado.err{color:var(--c-danger-600)}
+.cob-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px;align-items:end}
+.cob-precos{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto}
+.cob-precos .actions{margin:0}
+.cob-switch{display:inline-flex;align-items:center;gap:8px;cursor:pointer;white-space:nowrap}
+.cob-switch input{width:18px;height:18px}
+.cob-table .actions{margin:0;flex-wrap:nowrap}
+.cob-inativa td{color:var(--c-text-3)}
+#cobBonus{width:min(520px,calc(100vw - 32px))}
+#cobBonus input{width:100%}
+.cob-extrato{width:min(860px,calc(100vw - 32px))}
+.cob-extrato h3{margin:16px 0 8px;font-size:15px}
+@media (max-width:760px){
+ .cred-buy-grid,.cob-grid,.cob-precos{grid-template-columns:1fr}
+ .cred-pix-body{grid-template-columns:1fr;justify-items:center}
+ .cred-list li{flex-direction:column;align-items:flex-start}
+}
+.cred-pix,#cobBonus,.cob-extrato{max-height:calc(100vh - 32px);overflow:auto;border:1px solid var(--c-line-strong);border-radius:var(--radius-md);padding:24px;color:inherit;background:var(--c-surface);box-shadow:0 24px 48px rgba(15,30,22,.18)}
+.cred-pix::backdrop,#cobBonus::backdrop,.cob-extrato::backdrop{background:rgba(15,30,22,.45)}
