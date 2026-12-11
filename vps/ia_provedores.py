@@ -18,30 +18,43 @@ PROVEDORES = {
     'gemini': {'nome': 'Gemini (Google)', 'modelo': 'gemini-2.5-pro'},
     'xai': {'nome': 'Grok (xAI)', 'modelo': 'grok-4'},
 }
-SITUACOES = ('conversando', 'boleto_enviado', 'encaminhar_humano', 'encerrado')
+SITUACOES = ('conversando', 'boleto_enviado', 'revisao', 'encaminhar_humano', 'encerrado')
+# Motivos de revisão: os mesmos do Atendimento (o cliente corrige o dado na proposta e a IA tenta de novo).
+MOTIVOS = ('nenhum', 'email', 'endereco', 'contrato', 'telefone', 'dados_cliente', 'documento', 'outro')
+_DESC = {
+    'mensagem': 'Texto a enviar agora ao atendente, curto e natural, como numa conversa de chat. Para mais de uma '
+                'informação, separe em 2 ou 3 mensagens curtas com uma linha em branco entre elas. Vazio para não enviar nada.',
+    'situacao': 'conversando: a conversa continua. boleto_enviado: o boleto foi emitido. revisao: o pedido não pode ser '
+                'concluído porque um dado do cliente está incorreto e você não tem outro para fornecer (diga qual em motivo). '
+                'encaminhar_humano: a equipe assume. encerrado: o atendimento acabou sem boleto.',
+    'motivo': 'Só com situacao revisao, senão nenhum. email: e-mail incorreto ou não confere. endereco: endereço incorreto. '
+              'contrato: dados do contrato incorretos. telefone: telefone inválido. dados_cliente: nome, convênio ou '
+              'data de nascimento incorretos. documento: falta um documento. outro: outro dado (explique na observação).',
+    'observacao': 'Nota para a equipe. Com situacao revisao: o que o cliente precisa corrigir.',
+}
 # Formato da resposta (JSON Schema). Vai no parâmetro de saída estruturada de cada API, não no prompt.
 SCHEMA = {
     'type': 'object',
     'properties': {
-        'mensagem': {'type': 'string', 'description': 'Texto a enviar agora ao atendente. Vazio para não enviar nada.'},
-        'situacao': {'type': 'string', 'enum': list(SITUACOES),
-                     'description': 'conversando: a conversa continua. boleto_enviado: o boleto foi emitido. '
-                                    'encaminhar_humano: a equipe assume. encerrado: o atendimento acabou sem boleto.'},
-        'observacao': {'type': 'string', 'description': 'Nota para a equipe.'},
+        'mensagem': {'type': 'string', 'description': _DESC['mensagem']},
+        'situacao': {'type': 'string', 'enum': list(SITUACOES), 'description': _DESC['situacao']},
+        'motivo': {'type': 'string', 'enum': list(MOTIVOS), 'description': _DESC['motivo']},
+        'observacao': {'type': 'string', 'description': _DESC['observacao']},
     },
-    'required': ['mensagem', 'situacao', 'observacao'],
+    'required': ['mensagem', 'situacao', 'motivo', 'observacao'],
     'additionalProperties': False,
 }
 # Gemini usa o subconjunto OpenAPI (tipos em maiúsculas, sem additionalProperties).
 SCHEMA_GEMINI = {
     'type': 'OBJECT',
     'properties': {
-        'mensagem': {'type': 'STRING', 'description': SCHEMA['properties']['mensagem']['description']},
-        'situacao': {'type': 'STRING', 'enum': list(SITUACOES), 'description': SCHEMA['properties']['situacao']['description']},
-        'observacao': {'type': 'STRING', 'description': SCHEMA['properties']['observacao']['description']},
+        'mensagem': {'type': 'STRING', 'description': _DESC['mensagem']},
+        'situacao': {'type': 'STRING', 'enum': list(SITUACOES), 'description': _DESC['situacao']},
+        'motivo': {'type': 'STRING', 'enum': list(MOTIVOS), 'description': _DESC['motivo']},
+        'observacao': {'type': 'STRING', 'description': _DESC['observacao']},
     },
-    'required': ['mensagem', 'situacao', 'observacao'],
-    'propertyOrdering': ['mensagem', 'situacao', 'observacao'],
+    'required': ['mensagem', 'situacao', 'motivo', 'observacao'],
+    'propertyOrdering': ['mensagem', 'situacao', 'motivo', 'observacao'],
 }
 
 
@@ -218,7 +231,7 @@ def chamar_gemini(chave, modelo, sistema, mensagens):
 
 
 def gerar(config, sistema, historico):
-    """Uma resposta: {'mensagem','situacao','observacao'}."""
+    """Uma resposta: {'mensagem','situacao','motivo','observacao'}."""
     provedor = config['provedor']; chave = config['chaves'].get(provedor); modelo = config['modelos'][provedor]
     if not chave:
         raise IAErro('Salve a chave do fornecedor ' + PROVEDORES[provedor]['nome'] + ' em Administração › IA do boleto.')
@@ -237,7 +250,11 @@ def gerar(config, sistema, historico):
     except ValueError:
         raise IAErro('Resposta da IA fora do formato esperado.') from None
     situacao = dados.get('situacao') if dados.get('situacao') in SITUACOES else 'encaminhar_humano'
+    motivo = dados.get('motivo') if dados.get('motivo') in MOTIVOS else 'nenhum'
+    if situacao == 'revisao' and motivo == 'nenhum':
+        motivo = 'outro'
     return {'mensagem': str(dados.get('mensagem') or '').strip()[:2000], 'situacao': situacao,
+            'motivo': motivo if situacao == 'revisao' else None,
             'observacao': str(dados.get('observacao') or '').strip()[:1000]}
 
 

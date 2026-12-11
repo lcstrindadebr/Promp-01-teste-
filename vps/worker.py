@@ -482,7 +482,7 @@ async def main_async():
  if MODE=='live':await release_previous_reservations()
  background=[asyncio.create_task(robot_metrics.publish_loop()),asyncio.create_task(capacity.watch()),asyncio.create_task(api_supervisor())]
  if MODE=='live':
-  # Boleto Digi+ pela IA: uma conversa por vez, fora da capacidade dos robôs de consulta.
+  # Boleto Digi+ pela IA: até 9 conversas simultâneas (limite em Administração › IA do boleto), fora da capacidade dos robôs de consulta.
   import ia_boleto
   background.append(asyncio.create_task(ia_boleto.ia_loop(request)))
  waiting={}

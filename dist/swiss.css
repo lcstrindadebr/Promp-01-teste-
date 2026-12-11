@@ -884,3 +884,20 @@ td:has(>.row-action){width:1%;white-space:nowrap}
 }
 .cred-pix,#cobBonus,.cob-extrato{max-height:calc(100vh - 32px);overflow:auto;border:1px solid var(--c-line-strong);border-radius:var(--radius-md);padding:24px;color:inherit;background:var(--c-surface);box-shadow:0 24px 48px rgba(15,30,22,.18)}
 .cred-pix::backdrop,#cobBonus::backdrop,.cob-extrato::backdrop{background:rgba(15,30,22,.45)}
+
+/* IA do boleto · validação com caso real */
+.ia-grid-half{grid-template-columns:minmax(0,1fr) minmax(0,1fr);margin-top:12px}
+.ia-real{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr)}
+.ia-real-setup fieldset{border:0;padding:0;margin:0;min-width:0}
+.ia-real-setup select{width:100%}
+.ia-real-client{margin:6px 0 12px;font-size:13px;min-height:1.4em}
+.ia-real-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin:8px 0 12px;font-size:13px}
+.ia-real-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ia-real-head>div{display:flex;flex-direction:column;min-width:0;flex:1}
+.ia-real-head small{font-size:12px}
+.ia-real-live .ia-log{min-height:360px;max-height:560px}
+.ia-msg-sistema{align-self:center;max-width:100%;background:none;border:0;padding:0;font-size:12px;color:var(--c-text-3);text-align:center}
+.ia-live::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:currentColor;margin-right:6px;vertical-align:1px;animation:ia-pulse 1.4s ease-in-out infinite}
+@keyframes ia-pulse{50%{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.ia-live::before{animation:none}}
+@media (max-width:760px){.ia-real,.ia-grid-half{grid-template-columns:1fr}}

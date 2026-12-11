@@ -64,7 +64,7 @@ class Provedores(unittest.TestCase):
 
  def test_openai(self):
   r,c=self.chamar('openai',{'choices':[{'message':{'content':json.dumps(RESPOSTA)},'finish_reason':'stop'}]})
-  self.assertEqual(r,RESPOSTA)
+  self.assertEqual(r,{**RESPOSTA,'motivo':None})
   url,kw=c[0];self.assertEqual(url,'https://api.openai.com/v1/chat/completions')
   self.assertEqual(kw['cabecalhos'],{'Authorization':'Bearer chave-de-teste-123'})
   corpo=kw['corpo'];self.assertEqual(corpo['model'],'gpt-5');self.assertEqual(corpo['messages'][0],{'role':'system','content':'PROMPT'})
@@ -77,7 +77,7 @@ class Provedores(unittest.TestCase):
 
  def test_gemini(self):
   r,c=self.chamar('gemini',{'candidates':[{'content':{'parts':[{'text':'pensando','thought':True},{'text':json.dumps(RESPOSTA)}]},'finishReason':'STOP'}]})
-  self.assertEqual(r,RESPOSTA)
+  self.assertEqual(r,{**RESPOSTA,'motivo':None})
   url,kw=c[0];self.assertTrue(url.endswith('/v1beta/models/gemini-2.5-pro:generateContent'))
   self.assertEqual(kw['cabecalhos'],{'x-goog-api-key':'chave-de-teste-123'})
   corpo=kw['corpo'];self.assertEqual(corpo['systemInstruction'],{'parts':[{'text':'PROMPT'}]})
@@ -104,7 +104,7 @@ class Provedores(unittest.TestCase):
    def create(s,**kw):chamadas.append(('create',kw));return types.SimpleNamespace(stop_reason='end_turn',content=[Block('thinking'),Block('text',json.dumps(RESPOSTA))])
   with patch.object(anthropic,'Anthropic',Cliente):
    r=ia_provedores.gerar(cfg('anthropic'),'PROMPT',HIST)
-  self.assertEqual(r,RESPOSTA)
+  self.assertEqual(r,{**RESPOSTA,'motivo':None})
   kw=chamadas[1][1];self.assertEqual(kw['system'],'PROMPT');self.assertEqual(kw['model'],'claude-opus-5-5')
   self.assertEqual(kw['fallbacks'],'default');self.assertIn('server-side-fallback-2026-07-01',kw['betas'])
   self.assertNotIn('thinking',kw);self.assertNotIn('temperature',kw)
@@ -158,8 +158,62 @@ class Loop(unittest.TestCase):
    return True
   async def quebra(job,registrar):raise RuntimeError('boom')
   with patch.object(ia_boleto,'conversar',quebra):
-   with self.assertRaises(asyncio.CancelledError):asyncio.run(ia_boleto.ia_loop(request,intervalo=0))
+   with self.assertRaises(asyncio.CancelledError):asyncio.run(ia_boleto.ia_loop(request,intervalo=0,vagas=1))
   reg=[c for c in calls if c[0]=='rpc/ia_boleto_registrar']
   self.assertEqual(reg[0][1]['p_situacao'],'falhou');self.assertIn('RuntimeError',reg[0][1]['p_observacao'])
+
+ def test_cancelada_nao_grava_falha(self):
+  calls=[]
+  job={'conversa_id':'c1','teste':True,'pedido':{'id':'p1'},'prompt':'x','opcao_atendente':'atendente','max_turnos':5}
+  def request(path,payload=None):
+   calls.append((path,payload))
+   if path=='rpc/ia_boleto_proximo':
+    if sum(1 for c in calls if c[0]==path)==1:return job
+    raise asyncio.CancelledError()
+   return True
+  async def cancela(job,registrar):raise ia_boleto.Cancelada()
+  with patch.object(ia_boleto,'conversar',cancela):
+   with self.assertRaises(asyncio.CancelledError):asyncio.run(ia_boleto.ia_loop(request,intervalo=0,vagas=1))
+  self.assertFalse([c for c in calls if c[0]=='rpc/ia_boleto_registrar'])
+
+ def test_vagas_simultaneas(self):
+  ativos=[0];pico=[0];jobs=iter(range(3))
+  def request(path,payload=None):
+   n=next(jobs,None)
+   if n is None:raise asyncio.CancelledError()
+   return {'conversa_id':f'c{n}','pedido':{'id':f'p{n}'},'prompt':'x','opcao_atendente':'a','max_turnos':5}
+  async def conversa(job,registrar):
+   ativos[0]+=1;pico[0]=max(pico[0],ativos[0]);await asyncio.sleep(.05);ativos[0]-=1
+  async def roda():
+   with patch.object(ia_boleto,'conversar',conversa):
+    await ia_boleto.ia_loop(request,intervalo=0,vagas=3)
+  with self.assertRaises(asyncio.CancelledError):asyncio.run(roda())
+  self.assertEqual(pico[0],3)
+
+
+class Humano(unittest.TestCase):
+ def test_partes(self):
+  self.assertEqual(ia_boleto.partes('Oi, boa tarde!\n\nPreciso do boleto.'),['Oi, boa tarde!','Preciso do boleto.'])
+  longo='Boa tarde, Paula! Sou assistente da correspondente que atende a cliente Joana, CPF 000.000.001-91. Ela pede o boleto de quitação do consignado, com parcela de R$ 412,35. Pode enviar ao e-mail dela?'
+  p=ia_boleto.partes(longo);self.assertEqual(len(p),2);self.assertEqual(' '.join(p),longo)
+  self.assertEqual(ia_boleto.partes('Curta.'),['Curta.']);self.assertEqual(ia_boleto.partes(''),[])
+  self.assertEqual(len(ia_boleto.partes('a\n\nb\n\nc\n\nd\n\ne')),3)
+ def test_pausa_aleatoria(self):
+  vistos={round(ia_boleto.pausa_digitando('Pode enviar ao e-mail, por favor?'),3) for _ in range(20)}
+  self.assertGreater(len(vistos),5)
+  self.assertTrue(all(4<=v<=25 for v in vistos))
+  self.assertLessEqual(ia_boleto.pausa_digitando('x'*5000),25)
+
+class Revisao(unittest.TestCase):
+ def chamar(self,dados):
+  resposta={'choices':[{'message':{'content':json.dumps(dados)},'finish_reason':'stop'}]}
+  with patch.object(ia_provedores,'http_json',lambda url,**kw:resposta):
+   return ia_provedores.gerar(cfg('xai'),'PROMPT',HIST)
+ def test_motivo(self):
+  r=self.chamar({'mensagem':'Entendi.','situacao':'revisao','motivo':'email','observacao':'E-mail não confere.'})
+  self.assertEqual((r['situacao'],r['motivo']),('revisao','email'))
+  self.assertEqual(self.chamar({'mensagem':'','situacao':'revisao','motivo':'nenhum','observacao':''})['motivo'],'outro')
+  self.assertIsNone(self.chamar({'mensagem':'x','situacao':'conversando','motivo':'email','observacao':''})['motivo'])
+  self.assertIn('motivo',ia_provedores.SCHEMA['required']);self.assertIn('revisao',ia_provedores.SCHEMA_GEMINI['properties']['situacao']['enum'])
 
 if __name__=='__main__':unittest.main()
