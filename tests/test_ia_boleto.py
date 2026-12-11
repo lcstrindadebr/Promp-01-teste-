@@ -221,4 +221,46 @@ class Revisao(unittest.TestCase):
   self.assertIsNone(self.chamar({'mensagem':'x','situacao':'conversando','motivo':'email','observacao':''})['motivo'])
   self.assertIn('motivo',ia_provedores.SCHEMA['required']);self.assertIn('revisao',ia_provedores.SCHEMA_GEMINI['properties']['situacao']['enum'])
 
+
+class Botao:
+ def __init__(self,nome,chat):self.nome=nome;self.chat=chat
+ async def is_visible(self):return True
+ async def inner_text(self,timeout=None):return self.nome
+ async def click(self,timeout=None):self.chat.cliques.append(self.nome)
+class ChatFalso:
+ def __init__(self,nomes):self.cliques=[];self.lista=[Botao(n,self) for n in nomes]
+ def get_by_role(self,role,name=None):
+  chat=self
+  class L:
+   async def all(_):return list(chat.lista)
+  return L()
+ def adicionar(self,*nomes):self.lista+=[Botao(n,self) for n in nomes]
+
+class MenuDigi(unittest.TestCase):
+ OPCAO='(falar|conversar).*(atendente|especialista|humano)|atendente|especialista|outros assuntos|outras op'
+ def rodar(self,c):
+  async def dormir(_):return None
+  with patch.object(ia_boleto.asyncio,'sleep',dormir):return asyncio.run(c)
+ def test_nao_clica_menu_antigo(self):
+  chat=ChatFalso(['Central de cobrança','Empréstimo consignado','Outros assuntos']);log=[]
+  menu=ia_boleto.Menu(chat,self.OPCAO,log.append)
+  self.rodar(menu.marcar())
+  self.assertIsNone(self.rodar(menu.escolher()))  # CPF enviado, menu novo ainda não veio
+  chat.adicionar('Saldo Liquidação','Valor de Parcela','Falar com atendente')
+  self.assertTrue(self.rodar(menu.escolher()))
+  self.assertEqual(chat.cliques,['Falar com atendente']);self.assertIn('Saldo Liquidação',log[-1])
+  self.assertIsNone(self.rodar(menu.escolher()))  # nada novo depois do clique
+  chat.adicionar('Outros assuntos','Encerrar')  # submenu: escolhe no menu novo
+  self.assertTrue(self.rodar(menu.escolher()));self.assertEqual(chat.cliques[-1],'Outros assuntos')
+ def test_menu_sem_opcao(self):
+  chat=ChatFalso(['Central de cobrança']);log=[]
+  menu=ia_boleto.Menu(chat,self.OPCAO,log.append);self.rodar(menu.marcar())
+  chat.adicionar('Saldo Liquidação','Valor de Parcela')
+  self.assertFalse(self.rodar(menu.escolher()));self.assertEqual(chat.cliques,[])
+  self.assertIn('Saldo Liquidação | Valor de Parcela',log[-1])
+ def test_mensagens_automaticas(self):
+  for t in('Digite a opção desejada:','Opção inválida, por favor selecione uma das opções abaixo.'):self.assertTrue(ia_boleto.MENU.search(t))
+  self.assertTrue(ia_boleto.AUTOMATICA.search('Aguarde um momento que um especialista irá te atender.'))
+  self.assertFalse(ia_boleto.AUTOMATICA.search('Boa tarde, me chamo Paula. Em que posso ajudar?'))
+
 if __name__=='__main__':unittest.main()
