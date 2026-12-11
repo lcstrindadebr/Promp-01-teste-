@@ -158,8 +158,36 @@ class Loop(unittest.TestCase):
    return True
   async def quebra(job,registrar):raise RuntimeError('boom')
   with patch.object(ia_boleto,'conversar',quebra):
-   with self.assertRaises(asyncio.CancelledError):asyncio.run(ia_boleto.ia_loop(request,intervalo=0))
+   with self.assertRaises(asyncio.CancelledError):asyncio.run(ia_boleto.ia_loop(request,intervalo=0,vagas=1))
   reg=[c for c in calls if c[0]=='rpc/ia_boleto_registrar']
   self.assertEqual(reg[0][1]['p_situacao'],'falhou');self.assertIn('RuntimeError',reg[0][1]['p_observacao'])
+
+ def test_cancelada_nao_grava_falha(self):
+  calls=[]
+  job={'conversa_id':'c1','teste':True,'pedido':{'id':'p1'},'prompt':'x','opcao_atendente':'atendente','max_turnos':5}
+  def request(path,payload=None):
+   calls.append((path,payload))
+   if path=='rpc/ia_boleto_proximo':
+    if sum(1 for c in calls if c[0]==path)==1:return job
+    raise asyncio.CancelledError()
+   return True
+  async def cancela(job,registrar):raise ia_boleto.Cancelada()
+  with patch.object(ia_boleto,'conversar',cancela):
+   with self.assertRaises(asyncio.CancelledError):asyncio.run(ia_boleto.ia_loop(request,intervalo=0,vagas=1))
+  self.assertFalse([c for c in calls if c[0]=='rpc/ia_boleto_registrar'])
+
+ def test_vagas_simultaneas(self):
+  ativos=[0];pico=[0];jobs=iter(range(3))
+  def request(path,payload=None):
+   n=next(jobs,None)
+   if n is None:raise asyncio.CancelledError()
+   return {'conversa_id':f'c{n}','pedido':{'id':f'p{n}'},'prompt':'x','opcao_atendente':'a','max_turnos':5}
+  async def conversa(job,registrar):
+   ativos[0]+=1;pico[0]=max(pico[0],ativos[0]);await asyncio.sleep(.05);ativos[0]-=1
+  async def roda():
+   with patch.object(ia_boleto,'conversar',conversa):
+    await ia_boleto.ia_loop(request,intervalo=0,vagas=3)
+  with self.assertRaises(asyncio.CancelledError):asyncio.run(roda())
+  self.assertEqual(pico[0],3)
 
 if __name__=='__main__':unittest.main()

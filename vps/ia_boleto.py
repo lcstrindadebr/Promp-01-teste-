@@ -175,18 +175,40 @@ async def pedir_atendente(chat, pedido, opcao, timeout):
     return 'falhou', 'O chat não ofereceu a opção de falar com o atendente no prazo. Ajuste o texto da opção em Administração › IA do boleto.'
 
 
+class Cancelada(Exception):
+    """A equipe cancelou o teste (ou a conversa já foi encerrada no banco): fecha o chat sem gravar."""
+
+
 async def conversar(job, *, registrar, responder_ia=responder, timeout=60000,
-                    espera_atendente=900, silencio=8, sem_resposta=600):
-    """Uma conversa completa. registrar(situacao, mensagens, observacao) grava o andamento e o desfecho."""
+                    espera_atendente=None, silencio=8, sem_resposta=1800, sinal=20):
+    """Uma conversa completa. registrar(situacao, mensagens, observacao) grava o andamento e o desfecho
+    e devolve False quando a conversa não está mais aberta no banco (cancelada pela equipe)."""
     from playwright.async_api import async_playwright
     from chat_browser import CHROMIUM_ARGS, open_direct_chat
     from digimais_proxy import launch_options
     pedido, historico = job['pedido'], []
+    if espera_atendente is None:
+        espera_atendente = int(job.get('espera_atendente') or 5400)  # o atendente pode levar até 1h30
+    ultimo_sinal = [time.monotonic()]
+
     async def gravar(situacao, observacao=None):
-        await registrar(situacao, historico, observacao)
+        ultimo_sinal[0] = time.monotonic()
+        if situacao != 'em_andamento':
+            return await registrar(situacao, historico, observacao)
+        try:
+            ok = await registrar(situacao, historico, observacao)
+        except Exception:
+            return  # rede instável: o andamento vai no próximo sinal; a conversa continua
+        if ok is False and situacao == 'em_andamento':
+            raise Cancelada()
+
+    def sistema(texto):
+        historico.append({'de': 'sistema', 'texto': texto, 'em': time.time()})
+
     async with async_playwright() as pw:
         browser = await pw.chromium.launch(headless=True, args=list(CHROMIUM_ARGS), **launch_options())
         try:
+            sistema('Abrindo o chat do Digi+.'); await gravar('em_andamento')
             context = await browser.new_context(locale='pt-BR')
             leitor = Leitor(None, context)
             chat = await open_direct_chat(context, timeout=timeout)
@@ -196,7 +218,7 @@ async def conversar(job, *, registrar, responder_ia=responder, timeout=60000,
                 return await gravar(estado, observacao)
             await asyncio.sleep(2)
             leitor.marcar_lido(); await leitor.fixar_base()
-            historico.append({'de': 'sistema', 'texto': 'Pedido de atendente enviado.', 'em': time.time()})
+            sistema(f'Pedido de atendente enviado. Aguardando até {espera_atendente // 60} minutos.')
             await gravar('em_andamento')
             enviados, turnos = [], 0
             espera = time.monotonic() + espera_atendente  # o especialista pode demorar a entrar
@@ -206,6 +228,8 @@ async def conversar(job, *, registrar, responder_ia=responder, timeout=60000,
                 for texto in novas:
                     pendentes.append(texto)
                     historico.append({'de': 'atendente', 'texto': texto, 'em': time.time()})
+                if novas:
+                    await gravar('em_andamento')  # acompanhamento em tempo real
                 pagina = await leitor.pagina()
                 if FIM_CHAT.search(pagina) or await chat.get_by_role('button', name='Novo Chat', exact=True).count():
                     return await gravar('encerrado', 'O chat foi encerrado pelo Digi+ antes de confirmar o boleto.')
@@ -227,13 +251,24 @@ async def conversar(job, *, registrar, responder_ia=responder, timeout=60000,
                     espera = time.monotonic() + sem_resposta
                 elif not pendentes and time.monotonic() > espera:
                     return await gravar('encaminhar_humano', 'O atendente não respondeu no prazo.')
+                elif time.monotonic() - ultimo_sinal[0] >= sinal:
+                    await gravar('em_andamento')  # sinal de vida: o banco não dá a conversa como parada
                 await asyncio.sleep(1)
         finally:
             await browser.close()
 
 
-async def ia_loop(request, intervalo=30):
-    """Uma conversa por vez, só com a IA ativa e no horário (o banco decide em ia_boleto_proximo)."""
+MAX_SIMULTANEAS = 9
+
+
+async def ia_loop(request, intervalo=15, vagas=MAX_SIMULTANEAS):
+    """Até 9 conversas ao mesmo tempo, cada uma com o seu Chromium. O banco (ia_boleto_proximo) decide:
+    teste com caso real primeiro; depois a fila, com a IA ativa, no horário e dentro do limite de simultâneas."""
+    await asyncio.gather(*(_vaga(request, n, intervalo) for n in range(vagas)))
+
+
+async def _vaga(request, n, intervalo):
+    await asyncio.sleep(n * intervalo / MAX_SIMULTANEAS)  # vagas defasadas: um teste novo começa em segundos
     while True:
         try:
             job = await asyncio.to_thread(request, 'rpc/ia_boleto_proximo', {})
@@ -242,17 +277,21 @@ async def ia_loop(request, intervalo=30):
         if not job:
             await asyncio.sleep(intervalo); continue
         conversa = job['conversa_id']
-        async def registrar(situacao, mensagens, observacao=None):
-            await asyncio.to_thread(request, 'rpc/ia_boleto_registrar', dict(
+        async def registrar(situacao, mensagens, observacao=None, conversa=conversa):
+            return await asyncio.to_thread(request, 'rpc/ia_boleto_registrar', dict(
                 p_conversa=conversa, p_situacao=situacao, p_mensagens=mensagens[-200:], p_observacao=observacao))
-        print(f'IA BOLETO | pedido {job["pedido"]["id"]} | conversa iniciada', flush=True)
+        tipo = 'teste' if job.get('teste') else 'conversa'
+        print(f'IA BOLETO | vaga {n + 1} | pedido {job["pedido"]["id"]} | {tipo} iniciada', flush=True)
         try:
             await conversar(job, registrar=registrar)
+        except Cancelada:
+            print(f'IA BOLETO | vaga {n + 1} | pedido {job["pedido"]["id"]} | cancelada pela equipe', flush=True)
+            continue
         except IAErro as erro:
             await _falha(registrar, str(erro))
         except Exception as erro:
             await _falha(registrar, f'Falha do robô ({type(erro).__name__}).')
-        print(f'IA BOLETO | pedido {job["pedido"]["id"]} | conversa encerrada', flush=True)
+        print(f'IA BOLETO | vaga {n + 1} | pedido {job["pedido"]["id"]} | {tipo} encerrada', flush=True)
 
 
 async def _falha(registrar, texto):
