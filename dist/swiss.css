@@ -901,3 +901,13 @@ td:has(>.row-action){width:1%;white-space:nowrap}
 @keyframes ia-pulse{50%{opacity:.25}}
 @media (prefers-reduced-motion:reduce){.ia-live::before{animation:none}}
 @media (max-width:760px){.ia-real,.ia-grid-half{grid-template-columns:1fr}}
+
+/* Atendimento em Kanban: arrastar o card entre as colunas */
+.at-card[draggable="true"]{cursor:grab}
+.at-card[draggable="true"]:active{cursor:grabbing}
+.at-card.is-dragging{opacity:.45;box-shadow:none}
+.at-arrastando .at-col:not(.at-drop-ok){opacity:.6}
+.at-col.at-drop-ok{border-style:dashed;border-color:var(--c-brand-600)}
+.at-col.at-drop-alvo{background:color-mix(in srgb,var(--c-brand-600) 8%,var(--c-surface-2));box-shadow:inset 0 0 0 2px var(--c-brand-600)}
+.at-devolver{margin-top:12px;padding-top:12px;border-top:1px solid var(--c-line)}
+@media (prefers-reduced-motion:no-preference){.at-col{transition:background-color .15s ease,box-shadow .15s ease,opacity .15s ease}}
