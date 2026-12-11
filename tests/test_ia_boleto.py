@@ -37,6 +37,8 @@ class Variaveis(unittest.TestCase):
   self.assertEqual(ia_boleto.aplicar_variaveis('E-mail: {{email}}.',{'nome':'X'}),'E-mail: .')
   for valor,texto in ((350.5,'R$ 350,50'),('1.234,56','R$ 1.234,56'),('99.9','R$ 99,90'),(1500,'R$ 1.500,00'),(None,''),('abc','')):
    self.assertEqual(ia_boleto.aplicar_variaveis('Parcela {{valor_parcela}}',{'valor_parcela':valor}),('Parcela '+texto))
+  for pedido,texto in(({'dados':{'data_nascimento':'1980-05-31'}},'31/05/1980'),({'data_nascimento':'1975-01-02T00:00:00'},'02/01/1975'),({'dados':{'data_nascimento':'09/10/1990'}},'09/10/1990'),({'dados':{'data_nascimento':'ontem'}},''),({},'')):
+   self.assertEqual(ia_boleto.aplicar_variaveis('Nasc {{data_nascimento}}',pedido),'Nasc '+texto)
 
  def test_sistema_recebe_so_o_prompt(self):
   visto={}

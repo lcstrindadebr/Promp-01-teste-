@@ -5,14 +5,15 @@ de Saldo ou Parcela, pede o atendente. Daí em diante a IA conversa com o atende
 o prompt escrito pela equipe em Administração › IA do boleto.
 
 O sistema não acrescenta nada ao prompt: os dados do cliente entram só onde o prompt tiver as
-variáveis {{nome}}, {{cpf}}, {{telefone}}, {{email}}, {{produto}} e {{convenio}}. Fornecedor, modelo
+variáveis {{nome}}, {{cpf}}, {{telefone}}, {{email}}, {{produto}}, {{convenio}},
+{{valor_parcela}} e {{data_nascimento}}. Fornecedor, modelo
 e chave: ia_provedores.py.
 """
 import asyncio, re, time
 import ia_provedores
 from ia_provedores import IAErro
 
-VARIAVEIS = ('nome', 'cpf', 'telefone', 'email', 'produto', 'convenio', 'valor_parcela')
+VARIAVEIS = ('nome', 'cpf', 'telefone', 'email', 'produto', 'convenio', 'valor_parcela', 'data_nascimento')
 
 
 def reais(valor):
@@ -34,6 +35,15 @@ def reais(valor):
     return 'R$ ' + inteiro.replace(',', '.') + ',' + centavos
 
 
+def data_br(valor):
+    """'1980-05-31' (ou com hora) → '31/05/1980'; '31/05/1980' fica igual; outro texto → vazio."""
+    texto = str(valor or '').strip()
+    m = re.match(r'^(\d{4})-(\d{2})-(\d{2})', texto)
+    if m:
+        return f'{m.group(3)}/{m.group(2)}/{m.group(1)}'
+    return texto if re.fullmatch(r'\d{2}/\d{2}/\d{4}', texto) else ''
+
+
 def valores(pedido):
     pedido = pedido or {}
     dados = pedido.get('dados') if isinstance(pedido.get('dados'), dict) else {}
@@ -42,7 +52,8 @@ def valores(pedido):
         cpf = f'{cpf[:3]}.{cpf[3:6]}.{cpf[6:9]}-{cpf[9:]}'
     return {'nome': pedido.get('nome'), 'cpf': cpf, 'telefone': pedido.get('telefone'),
             'email': pedido.get('email') or dados.get('email'), 'produto': pedido.get('produto') or dados.get('produto'),
-            'convenio': pedido.get('convenio'), 'valor_parcela': reais(pedido.get('valor_parcela'))}
+            'convenio': pedido.get('convenio'), 'valor_parcela': reais(pedido.get('valor_parcela')),
+            'data_nascimento': data_br(pedido.get('data_nascimento') or dados.get('data_nascimento'))}
 
 
 def aplicar_variaveis(prompt, pedido):
