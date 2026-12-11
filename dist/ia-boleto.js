@@ -8,8 +8,9 @@
  const isAdmin=()=>!!(currentAccess?.active&&currentAccess.role==='admin');
  const SITUACAO={conversando:'Conversando',boleto_enviado:'Boleto enviado',encaminhar_humano:'Equipe assume',encerrado:'Encerrado',em_andamento:'Em andamento',falhou:'Falhou'};
  const TOM={boleto_enviado:'ok',encaminhar_humano:'warn',encerrado:'',falhou:'err',em_andamento:'',conversando:''};
- const CLIENTE={nome:'Maria de Teste',cpf:'00000000191',telefone:'71999990000',email:'maria.teste@exemplo.com',produto:'Empréstimo consignado',convenio:'Governo da Bahia',valor_parcela:'350,00'};
- const VARIAVEIS=[['nome','Nome'],['cpf','CPF'],['telefone','Telefone'],['email','E-mail'],['produto','Produto'],['convenio','Convênio'],['valor_parcela','Valor da parcela']];
+ const CLIENTE={nome:'Maria de Teste',cpf:'00000000191',telefone:'71999990000',email:'maria.teste@exemplo.com',produto:'Empréstimo consignado',convenio:'Governo da Bahia',valor_parcela:'350,00',data_nascimento:'1980-05-31'};
+ const VARIAVEIS=[['nome','Nome'],['cpf','CPF'],['telefone','Telefone'],['email','E-mail'],['produto','Produto'],['convenio','Convênio'],['valor_parcela','Valor da parcela'],['data_nascimento','Data de nascimento']];
+ const dataBr=v=>{const t=String(v||'').trim(),m=t.match(/^(\d{4})-(\d{2})-(\d{2})/);return m?`${m[3]}/${m[2]}/${m[1]}`:(/^\d{2}\/\d{2}\/\d{4}$/.test(t)?t:'');};
  const reais=v=>{let t=String(v??'').replace(/[^\d,.-]/g,'');if(!t)return '';if(t.includes(','))t=t.replace(/\./g,'').replace(',','.');const n=Number(t);return Number.isFinite(n)?n.toLocaleString('pt-BR',{style:'currency',currency:'BRL'}):'';};
  panel.innerHTML=`<section class="card ia-card"><div class="heading"><div><span class="section-kicker">EQUIPE APOIARCRED · DIGI+</span><h2>IA do boleto</h2>
 <p>O robô abre o chat do Digi+, informa o CPF e pede o atendente. A partir daí, a IA conversa com o atendente para solicitar o boleto, seguindo o prompt abaixo.</p></div>
@@ -51,6 +52,7 @@
 <label class="field" for="iaCliProduto">Produto</label><input id="iaCliProduto" maxlength="120">
 <label class="field" for="iaCliConvenio">Convênio</label><input id="iaCliConvenio" maxlength="120">
 <label class="field" for="iaCliParcela">Valor da parcela</label><input id="iaCliParcela" maxlength="20" inputmode="decimal">
+<label class="field" for="iaCliNascimento">Data de nascimento</label><input id="iaCliNascimento" type="date">
 </fieldset>
 <div class="ia-chat"><ol id="iaMensagens" class="ia-log" aria-live="polite" aria-label="Conversa de teste"></ol>
 <form id="iaTesteForm" class="ia-compose"><label class="sr-only" for="iaTexto">Mensagem do atendente</label>
@@ -64,8 +66,8 @@
  let config=null,epoch=-1,mensagens=[],ocupado=false;
  const fmt=d=>d?new Date(d).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'';
  const cliente=()=>({nome:$('#iaCliNome').value.trim(),cpf:$('#iaCliCpf').value.replace(/\D/g,''),telefone:$('#iaCliTelefone').value.replace(/\D/g,''),email:$('#iaCliEmail').value.trim(),
-  produto:$('#iaCliProduto').value.trim(),convenio:$('#iaCliConvenio').value.trim(),valor_parcela:$('#iaCliParcela').value.trim()});
- function preencherCliente(){$('#iaCliParcela').value=CLIENTE.valor_parcela;$('#iaCliNome').value=CLIENTE.nome;$('#iaCliCpf').value=CLIENTE.cpf;$('#iaCliTelefone').value=CLIENTE.telefone;$('#iaCliEmail').value=CLIENTE.email;$('#iaCliProduto').value=CLIENTE.produto;$('#iaCliConvenio').value=CLIENTE.convenio;}
+  produto:$('#iaCliProduto').value.trim(),convenio:$('#iaCliConvenio').value.trim(),valor_parcela:$('#iaCliParcela').value.trim(),data_nascimento:$('#iaCliNascimento').value});
+ function preencherCliente(){$('#iaCliParcela').value=CLIENTE.valor_parcela;$('#iaCliNascimento').value=CLIENTE.data_nascimento;$('#iaCliNome').value=CLIENTE.nome;$('#iaCliCpf').value=CLIENTE.cpf;$('#iaCliTelefone').value=CLIENTE.telefone;$('#iaCliEmail').value=CLIENTE.email;$('#iaCliProduto').value=CLIENTE.produto;$('#iaCliConvenio').value=CLIENTE.convenio;}
  preencherCliente();
  async function vps(path,body){
   await refreshSession();
@@ -141,7 +143,7 @@
  // Variáveis do prompt: inseridas onde está o cursor; a prévia mostra o prompt com o cliente de teste.
  function previa(){
   const dados=cliente();dados.cpf=dados.cpf.length===11?dados.cpf.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/,'$1.$2.$3-$4'):dados.cpf;
-  $('#iaPrevia').textContent=$('#iaPrompt').value.replace(/\{\{\s*([A-Za-z_]+)\s*\}\}/g,(m,v)=>VARIAVEIS.some(([k])=>k===v.toLowerCase())?(v.toLowerCase()==='valor_parcela'?reais(dados.valor_parcela):(dados[v.toLowerCase()]||'')):m)||'(prompt vazio)';
+  $('#iaPrevia').textContent=$('#iaPrompt').value.replace(/\{\{\s*([A-Za-z_]+)\s*\}\}/g,(m,v)=>VARIAVEIS.some(([k])=>k===v.toLowerCase())?(v.toLowerCase()==='valor_parcela'?reais(dados.valor_parcela):v.toLowerCase()==='data_nascimento'?dataBr(dados.data_nascimento):(dados[v.toLowerCase()]||'')):m)||'(prompt vazio)';
  }
  panel.querySelector('.ia-vars').onclick=ev=>{
   const b=ev.target.closest('[data-var]');if(!b)return;const t=$('#iaPrompt'),tag='{{'+b.dataset.var+'}}';
