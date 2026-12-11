@@ -196,34 +196,97 @@ async def enviar(chat, texto):
     await chat.locator('button.send[type="submit"]').click(timeout=10000)
 
 
-async def pedir_atendente(chat, pedido, opcao, timeout):
-    """Abre o chat, informa nome/telefone e CPF e pede o atendente. Devolve (estado, observação)."""
+# Mensagens automáticas do Digi+ (menus e avisos): nunca vão para a IA.
+AUTOMATICA = re.compile(r'digite a op[cç][aã]o|op[cç][aã]o inv[aá]lida|selecione uma das op|escolha uma das op|'
+                        r'para te localizar|aguarde um momento|em instantes|transferi|fila de atendimento|'
+                        r'(?:atendentes|especialistas) (?:est[aã]o )?ocupad|nosso hor[aá]rio de atendimento', re.I)
+MENU = re.compile(r'digite a op[cç][aã]o|op[cç][aã]o inv[aá]lida|selecione uma das op|escolha uma das op', re.I)
+# Botões do caminho do robô que nunca são "o atendente".
+CAMINHO = re.compile(r'^(central de cobran[cç]a|empr[ée]stimo consignado|boleto|saldo liquida[cç][aã]o|valor de parcela|'
+                     r'enviar|visualizar chat|novo chat)$', re.I)
+
+
+async def botoes(chat):
+    """Botões visíveis do chat, na ordem da página (o menu mais novo fica no fim), com o texto."""
+    lista = []
+    for botao in await chat.get_by_role('button').all():
+        try:
+            if await botao.is_visible():
+                lista.append((botao, re.sub(r'\s+', ' ', await botao.inner_text(timeout=1000) or '').strip()))
+        except Exception:
+            pass
+    return lista
+
+
+class Menu:
+    """Escolhe a opção do atendente só entre os botões que surgiram depois do CPF (nunca num menu antigo)."""
+    def __init__(self, chat, opcao, sistema):
+        self.chat, self.opcao, self.sistema, self.visto, self.cliques = chat, re.compile(opcao, re.I), sistema, 0, 0
+
+    async def marcar(self):
+        self.visto = len(await botoes(self.chat))
+
+    async def novos(self):
+        lista = await botoes(self.chat)
+        return lista, [(b, n) for b, n in lista[self.visto:] if n and n.lower() not in ('enviar',)]
+
+    async def escolher(self):
+        """True: clicou no atendente. False: há menu novo sem a opção. None: nenhum menu novo ainda."""
+        await asyncio.sleep(.8)  # o menu termina de desenhar
+        lista, novos = await self.novos()
+        if not novos:
+            return None
+        nomes = [n for _, n in novos]
+        alvo = next(((b, n) for b, n in reversed(novos) if self.opcao.search(n) and not CAMINHO.match(n)), None)
+        if not alvo:
+            self.sistema('Menu do Digi+ sem a opção do atendente. Opções: ' + ' | '.join(nomes))
+            return False
+        await alvo[0].click(timeout=5000)
+        self.cliques += 1; self.visto = len(lista)
+        self.sistema(f'Robô escolheu "{alvo[1]}" (opções: {" | ".join(nomes)}).')
+        return True
+
+
+async def pedir_atendente(chat, pedido, opcao, timeout, sistema=lambda texto: None):
+    """O mesmo caminho do robô de saldo (nome e telefone, Central de cobrança, CPF); no lugar de Saldo ou
+    Parcela, escolhe o atendente. Devolve (estado, observação, menu)."""
     from robot import start_chat, wait_menu, format_cpf, COBRANCA, CONSIGNADO
     await start_chat(chat, {'nome': pedido['nome'], 'telefone': pedido['telefone']}, timeout)
-    consignado = chat.get_by_role('button', name=CONSIGNADO)
-    if await consignado.is_visible():
-        await consignado.click(timeout=5000)
+    cobranca = chat.get_by_role('button', name=COBRANCA)
+    if await cobranca.is_visible():
+        await cobranca.click(timeout=5000)
+        sistema('Robô escolheu "Central de cobrança".')
+    else:
+        await chat.get_by_role('button', name=CONSIGNADO).click(timeout=5000)
         boleto = await wait_menu(chat, re.compile(r'^Boleto$', re.I), timeout)
         await boleto.click(timeout=5000)
-    else:
-        await chat.get_by_role('button', name=COBRANCA).click(timeout=5000)
+        sistema('Robô escolheu "Empréstimo consignado" › "Boleto".')
     await chat.wait_for_function("() => /para te localizar.*cpf/i.test(document.body.innerText.replace(/\\s+/g,' '))", timeout=timeout)
+    menu = Menu(chat, opcao, sistema)
+    await menu.marcar()
     await enviar(chat, format_cpf(pedido['cpf']))
-    botao = chat.get_by_role('button', name=re.compile(opcao, re.I)).first
+    sistema('CPF informado. Aguardando o menu do Digi+.')
     limite = time.monotonic() + timeout / 1000
+    calmo = None  # depois do clique: sem menu novo por alguns segundos = pedido aceito
     while time.monotonic() < limite:
         texto = await chat.locator('body').inner_text(timeout=5000)
         if NAO_LOCALIZADO.search(texto):
-            return 'encerrado', 'O Digi+ não localizou o documento (CPF) deste cliente.'
+            return 'encerrado', 'O Digi+ não localizou o documento (CPF) deste cliente.', menu
         if FIM_CHAT.search(texto):
-            return 'falhou', 'O chat encerrou antes de chegar ao atendente.'
-        if ESPECIALISTA.search(texto):
-            return 'atendente', None
-        if await botao.is_visible():
-            await botao.click(timeout=5000)
-            return 'atendente', None
+            return 'falhou', 'O chat encerrou antes de chegar ao atendente.', menu
+        escolha = await menu.escolher()
+        if escolha is False:
+            return 'falhou', ('O menu do Digi+ não tem a opção do atendente. Confira as opções no acompanhamento e ajuste '
+                              '"Texto do botão que chama o atendente" em Administração › IA do boleto.'), menu
+        if escolha:
+            calmo = time.monotonic() + 8; limite = max(limite, time.monotonic() + timeout / 1000)
+            if menu.cliques > 4:
+                return 'falhou', 'O Digi+ repetiu o menu várias vezes sem chegar ao atendente.', menu
+        elif menu.cliques and (ESPECIALISTA.search(texto) or time.monotonic() >= calmo):
+            return 'atendente', None, menu
         await asyncio.sleep(.5)
-    return 'falhou', 'O chat não ofereceu a opção de falar com o atendente no prazo. Ajuste o texto da opção em Administração › IA do boleto.'
+    return 'falhou', ('O chat não ofereceu a opção de falar com o atendente no prazo. Ajuste o texto da opção em '
+                      'Administração › IA do boleto.'), menu
 
 
 class Cancelada(Exception):
@@ -265,7 +328,7 @@ async def conversar(job, *, registrar, responder_ia=responder, timeout=60000,
             leitor = Leitor(None, context)
             chat = await open_direct_chat(context, timeout=timeout)
             leitor.chat = chat
-            estado, observacao = await pedir_atendente(chat, pedido, job['opcao_atendente'], timeout)
+            estado, observacao, menu = await pedir_atendente(chat, pedido, job['opcao_atendente'], timeout, sistema)
             if estado != 'atendente':
                 return await gravar(estado, observacao)
             await asyncio.sleep(2)
@@ -279,7 +342,16 @@ async def conversar(job, *, registrar, responder_ia=responder, timeout=60000,
             quieto_por = random.uniform(*silencio)
             while True:
                 novas = await leitor.coletar(enviados)
+                humanas = []
                 for texto in novas:
+                    if MENU.search(texto) or (not entrou and AUTOMATICA.search(texto)):
+                        # Menu ou aviso automático do Digi+: não é o atendente; a IA não responde.
+                        sistema('Digi+ (automático): ' + texto[:300])
+                        if MENU.search(texto) and await menu.escolher() is False:
+                            return await gravar('falhou', 'O Digi+ voltou ao menu e não tem a opção do atendente.')
+                        continue
+                    humanas.append(texto)
+                for texto in humanas:
                     pendentes.append(texto); entrou = True
                     historico.append({'de': 'atendente', 'texto': texto, 'em': time.time()})
                 if novas:
