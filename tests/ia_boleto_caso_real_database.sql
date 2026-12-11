@@ -8,7 +8,7 @@ update ic set company=apoiarcred_private.user_tenant(dono);
 do $$ declare f ic; cfg jsonb; job jsonb; casos jsonb; conv uuid; r jsonb; seg timestamptz='2026-12-07 14:00:00-03'; sab timestamptz='2026-12-12 14:00:00-03'; begin
  select * into f from ic;
  insert into public.pedidos(tenant_id,user_id,modulo,provedor,nome,cpf,telefone,dados)
-  values(f.company,f.dono,'boleto','digimais','Ana','00000000191','71999990000','{"email":"ana@ic.invalid","data_nascimento":"1980-05-31"}') returning id into f.p1;
+  values(f.company,f.dono,'boleto','digimais','Ana','00000000191','71999990000','{"email":"ana@ic.invalid","data_nascimento":"1980-05-31","cep":"40000000","cidade":"Salvador"}') returning id into f.p1;
  insert into public.pedidos(tenant_id,user_id,modulo,provedor,nome,cpf,telefone)
   values(f.company,f.dono,'boleto','digimais','Bia','00000000272','71999990001') returning id into f.p2;
  insert into public.pedidos(tenant_id,user_id,modulo,provedor,nome,cpf,telefone)
@@ -31,7 +31,7 @@ do $$ declare f ic; cfg jsonb; job jsonb; casos jsonb; conv uuid; r jsonb; seg t
  -- Casos: os três pedidos Digi+ aguardando, com dados das variáveis.
  casos:=public.admin_ia_boleto_casos();
  if jsonb_array_length(casos->'casos')<3 or casos->>'teste' is not null then raise exception 'casos errados: %',casos;end if;
- if not exists(select 1 from jsonb_array_elements(casos->'casos') c where c->>'id'=f.p1::text and c->>'data_nascimento'='1980-05-31' and c->>'email'='ana@ic.invalid') then
+ if not exists(select 1 from jsonb_array_elements(casos->'casos') c where c->>'id'=f.p1::text and c->>'data_nascimento'='1980-05-31' and c->>'email'='ana@ic.invalid' and c->'dados'->>'cep'='40000000') then
   raise exception 'caso sem variáveis';end if;
  begin perform public.admin_ia_boleto_validar(f.p1,'   ');raise exception 'validou sem prompt';exception when invalid_parameter_value then null;end;
 

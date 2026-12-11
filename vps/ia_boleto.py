@@ -6,14 +6,15 @@ o prompt escrito pela equipe em Administração › IA do boleto.
 
 O sistema não acrescenta nada ao prompt: os dados do cliente entram só onde o prompt tiver as
 variáveis {{nome}}, {{cpf}}, {{telefone}}, {{email}}, {{produto}}, {{convenio}},
-{{valor_parcela}} e {{data_nascimento}}. Fornecedor, modelo
+{{valor_parcela}}, {{data_nascimento}},
+{{endereco}} e {{cep}}. Fornecedor, modelo
 e chave: ia_provedores.py.
 """
 import asyncio, random, re, time
 import ia_provedores
 from ia_provedores import IAErro
 
-VARIAVEIS = ('nome', 'cpf', 'telefone', 'email', 'produto', 'convenio', 'valor_parcela', 'data_nascimento')
+VARIAVEIS = ('nome', 'cpf', 'telefone', 'email', 'produto', 'convenio', 'valor_parcela', 'data_nascimento', 'endereco', 'cep')
 
 
 def reais(valor):
@@ -44,6 +45,20 @@ def data_br(valor):
     return texto if re.fullmatch(r'\d{2}/\d{2}/\d{4}', texto) else ''
 
 
+def cep_fmt(valor):
+    digitos = re.sub(r'\D', '', str(valor or ''))
+    return f'{digitos[:5]}-{digitos[5:]}' if len(digitos) == 8 else ''
+
+
+def endereco(d):
+    """'Rua A, 123, Apto 2 - Centro, Salvador/BA - CEP 40000-000' (só as partes preenchidas)."""
+    t = lambda k: re.sub(r'\s+', ' ', str(d.get(k) or '')).strip()
+    rua = ', '.join(x for x in (t('logradouro'), t('numero'), t('complemento')) if x)
+    local = '/'.join(x for x in (t('cidade'), t('uf').upper()) if x)
+    cep = cep_fmt(d.get('cep'))
+    return ' - '.join(x for x in (rua, t('bairro'), local, 'CEP ' + cep if cep else '') if x)
+
+
 def valores(pedido):
     pedido = pedido or {}
     dados = pedido.get('dados') if isinstance(pedido.get('dados'), dict) else {}
@@ -53,7 +68,9 @@ def valores(pedido):
     return {'nome': pedido.get('nome'), 'cpf': cpf, 'telefone': pedido.get('telefone'),
             'email': pedido.get('email') or dados.get('email'), 'produto': pedido.get('produto') or dados.get('produto'),
             'convenio': pedido.get('convenio'), 'valor_parcela': reais(pedido.get('valor_parcela')),
-            'data_nascimento': data_br(pedido.get('data_nascimento') or dados.get('data_nascimento'))}
+            'data_nascimento': data_br(pedido.get('data_nascimento') or dados.get('data_nascimento')),
+            'endereco': pedido.get('endereco') if isinstance(pedido.get('endereco'), str) else endereco(dados),
+            'cep': cep_fmt(pedido.get('cep') or dados.get('cep'))}
 
 
 def aplicar_variaveis(prompt, pedido):
