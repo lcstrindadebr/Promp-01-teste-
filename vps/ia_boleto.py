@@ -12,7 +12,26 @@ import asyncio, re, time
 import ia_provedores
 from ia_provedores import IAErro
 
-VARIAVEIS = ('nome', 'cpf', 'telefone', 'email', 'produto', 'convenio')
+VARIAVEIS = ('nome', 'cpf', 'telefone', 'email', 'produto', 'convenio', 'valor_parcela')
+
+
+def reais(valor):
+    """350.5 / '350,50' / '1.234,56' → 'R$ 350,50' (vazio se não for número)."""
+    if valor is None or valor == '':
+        return ''
+    if isinstance(valor, str):
+        texto = re.sub(r'[^\d,.-]', '', valor)
+        if ',' in texto:
+            texto = texto.replace('.', '').replace(',', '.')
+        try:
+            valor = float(texto)
+        except ValueError:
+            return ''
+    try:
+        inteiro, centavos = f'{float(valor):,.2f}'.split('.')
+    except (TypeError, ValueError):
+        return ''
+    return 'R$ ' + inteiro.replace(',', '.') + ',' + centavos
 
 
 def valores(pedido):
@@ -23,7 +42,7 @@ def valores(pedido):
         cpf = f'{cpf[:3]}.{cpf[3:6]}.{cpf[6:9]}-{cpf[9:]}'
     return {'nome': pedido.get('nome'), 'cpf': cpf, 'telefone': pedido.get('telefone'),
             'email': pedido.get('email') or dados.get('email'), 'produto': pedido.get('produto') or dados.get('produto'),
-            'convenio': pedido.get('convenio')}
+            'convenio': pedido.get('convenio'), 'valor_parcela': reais(pedido.get('valor_parcela'))}
 
 
 def aplicar_variaveis(prompt, pedido):

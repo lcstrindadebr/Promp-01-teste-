@@ -35,6 +35,8 @@ class Variaveis(unittest.TestCase):
    'Cliente Ana Souza (000.000.001-91), ana@exemplo.invalid, Cartão consignado, Gov BA, 71999990000. {{outra}} {{contrato}}')
   self.assertEqual(ia_boleto.aplicar_variaveis('Sem variáveis.',PEDIDO),'Sem variáveis.')
   self.assertEqual(ia_boleto.aplicar_variaveis('E-mail: {{email}}.',{'nome':'X'}),'E-mail: .')
+  for valor,texto in ((350.5,'R$ 350,50'),('1.234,56','R$ 1.234,56'),('99.9','R$ 99,90'),(1500,'R$ 1.500,00'),(None,''),('abc','')):
+   self.assertEqual(ia_boleto.aplicar_variaveis('Parcela {{valor_parcela}}',{'valor_parcela':valor}),('Parcela '+texto))
 
  def test_sistema_recebe_so_o_prompt(self):
   visto={}
