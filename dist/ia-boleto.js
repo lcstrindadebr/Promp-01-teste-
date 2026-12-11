@@ -10,9 +10,12 @@
  const TOM={revisao:'warn',boleto_enviado:'ok',encaminhar_humano:'warn',encerrado:'',falhou:'err',em_andamento:'',conversando:'',na_fila:'',cancelado:''};
  const MOTIVO={email:'E-mail incorreto',endereco:'Endereço incorreto',contrato:'Dados do contrato incorretos',telefone:'Telefone inválido',dados_cliente:'Dados do cliente incorretos',documento:'Falta um documento',outro:'Outro dado'};
  const situacaoNome=(s,m)=>(SITUACAO[s]||s)+(s==='revisao'&&m?' · '+(MOTIVO[m]||m):'');
- const CLIENTE={nome:'Maria de Teste',cpf:'00000000191',telefone:'71999990000',email:'maria.teste@exemplo.com',produto:'Empréstimo consignado',convenio:'Governo da Bahia',valor_parcela:'350,00',data_nascimento:'1980-05-31'};
- const VARIAVEIS=[['nome','Nome'],['cpf','CPF'],['telefone','Telefone'],['email','E-mail'],['produto','Produto'],['convenio','Convênio'],['valor_parcela','Valor da parcela'],['data_nascimento','Data de nascimento']];
+ const CLIENTE={nome:'Maria de Teste',cpf:'00000000191',telefone:'71999990000',email:'maria.teste@exemplo.com',produto:'Empréstimo consignado',convenio:'Governo da Bahia',valor_parcela:'350,00',data_nascimento:'1980-05-31',endereco:'Rua das Flores, 120, Apto 3 - Centro, Salvador/BA - CEP 40000-000',cep:'40000000'};
+ const VARIAVEIS=[['nome','Nome'],['cpf','CPF'],['telefone','Telefone'],['email','E-mail'],['produto','Produto'],['convenio','Convênio'],['valor_parcela','Valor da parcela'],['data_nascimento','Data de nascimento'],['endereco','Endereço'],['cep','CEP']];
  const dataBr=v=>{const t=String(v||'').trim(),m=t.match(/^(\d{4})-(\d{2})-(\d{2})/);return m?`${m[3]}/${m[2]}/${m[1]}`:(/^\d{2}\/\d{2}\/\d{4}$/.test(t)?t:'');};
+ const cepFmt=v=>{const d=String(v||'').replace(/\D/g,'');return d.length===8?d.slice(0,5)+'-'+d.slice(5):'';};
+ const enderecoDe=d=>{d=d||{};const t=k=>String(d[k]||'').replace(/\s+/g,' ').trim();const rua=[t('logradouro'),t('numero'),t('complemento')].filter(Boolean).join(', ');
+  const local=[t('cidade'),t('uf').toUpperCase()].filter(Boolean).join('/'),cep=cepFmt(d.cep);return [rua,t('bairro'),local,cep?'CEP '+cep:''].filter(Boolean).join(' - ');};
  const reais=v=>{let t=String(v??'').replace(/[^\d,.-]/g,'');if(!t)return '';if(t.includes(','))t=t.replace(/\./g,'').replace(',','.');const n=Number(t);return Number.isFinite(n)?n.toLocaleString('pt-BR',{style:'currency',currency:'BRL'}):'';};
  panel.innerHTML=`<section class="card ia-card"><div class="heading"><div><span class="section-kicker">EQUIPE APOIARCRED · DIGI+</span><h2>IA do boleto</h2>
 <p>O robô abre o chat do Digi+, informa o CPF e pede o atendente. A partir daí, a IA conversa com o atendente para solicitar o boleto, seguindo o prompt abaixo.</p></div>
@@ -60,6 +63,8 @@
 <label class="field" for="iaCliConvenio">Convênio</label><input id="iaCliConvenio" maxlength="120">
 <label class="field" for="iaCliParcela">Valor da parcela</label><input id="iaCliParcela" maxlength="20" inputmode="decimal">
 <label class="field" for="iaCliNascimento">Data de nascimento</label><input id="iaCliNascimento" type="date">
+<label class="field" for="iaCliEndereco">Endereço</label><input id="iaCliEndereco" maxlength="300">
+<label class="field" for="iaCliCep">CEP</label><input id="iaCliCep" maxlength="9" inputmode="numeric">
 </fieldset>
 <div class="ia-chat"><ol id="iaMensagens" class="ia-log" aria-live="polite" aria-label="Conversa de teste"></ol>
 <form id="iaTesteForm" class="ia-compose"><label class="sr-only" for="iaTexto">Mensagem do atendente</label>
@@ -89,8 +94,8 @@
  let config=null,epoch=-1,mensagens=[],ocupado=false;
  const fmt=d=>d?new Date(d).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'';
  const cliente=()=>({nome:$('#iaCliNome').value.trim(),cpf:$('#iaCliCpf').value.replace(/\D/g,''),telefone:$('#iaCliTelefone').value.replace(/\D/g,''),email:$('#iaCliEmail').value.trim(),
-  produto:$('#iaCliProduto').value.trim(),convenio:$('#iaCliConvenio').value.trim(),valor_parcela:$('#iaCliParcela').value.trim(),data_nascimento:$('#iaCliNascimento').value});
- function preencherCliente(){$('#iaCliParcela').value=CLIENTE.valor_parcela;$('#iaCliNascimento').value=CLIENTE.data_nascimento;$('#iaCliNome').value=CLIENTE.nome;$('#iaCliCpf').value=CLIENTE.cpf;$('#iaCliTelefone').value=CLIENTE.telefone;$('#iaCliEmail').value=CLIENTE.email;$('#iaCliProduto').value=CLIENTE.produto;$('#iaCliConvenio').value=CLIENTE.convenio;}
+  produto:$('#iaCliProduto').value.trim(),convenio:$('#iaCliConvenio').value.trim(),valor_parcela:$('#iaCliParcela').value.trim(),data_nascimento:$('#iaCliNascimento').value,endereco:$('#iaCliEndereco').value.trim(),cep:$('#iaCliCep').value.replace(/\D/g,'')});
+ function preencherCliente(){$('#iaCliParcela').value=CLIENTE.valor_parcela;$('#iaCliNascimento').value=CLIENTE.data_nascimento;$('#iaCliEndereco').value=CLIENTE.endereco;$('#iaCliCep').value=CLIENTE.cep;$('#iaCliNome').value=CLIENTE.nome;$('#iaCliCpf').value=CLIENTE.cpf;$('#iaCliTelefone').value=CLIENTE.telefone;$('#iaCliEmail').value=CLIENTE.email;$('#iaCliProduto').value=CLIENTE.produto;$('#iaCliConvenio').value=CLIENTE.convenio;}
  preencherCliente();
  async function vps(path,body){
   await refreshSession();
@@ -170,7 +175,7 @@
  }
  function substituir(texto,dados){
   return texto.replace(/\{\{\s*([A-Za-z_]+)\s*\}\}/g,(m,v)=>{const k=v.toLowerCase();if(!VARIAVEIS.some(([x])=>x===k))return m;
-   return k==='valor_parcela'?reais(dados.valor_parcela):k==='data_nascimento'?dataBr(dados.data_nascimento):(dados[k]||'');});
+   return k==='valor_parcela'?reais(dados.valor_parcela):k==='data_nascimento'?dataBr(dados.data_nascimento):k==='cep'?cepFmt(dados.cep):(dados[k]||'');});
  }
  panel.querySelectorAll('.ia-vars').forEach(g=>g.onclick=ev=>{
   const b=ev.target.closest('[data-var]');if(!b)return;const t=g.id==='iaRealVars'?$('#iaRealPrompt'):$('#iaPrompt'),tag='{{'+b.dataset.var+'}}';
@@ -223,7 +228,7 @@
  function previaReal(){
   const c=escolhido(),t=$('#iaRealPrompt').value;$('#iaRealConta').textContent=t.length.toLocaleString('pt-BR');
   $('#iaRealCliente').textContent=c?[c.empresa,'CPF '+fmtCpf(c.cpf),c.convenio,'pedido de '+fmt(c.created_at),c.ultima_ia?'última IA: '+(SITUACAO[c.ultima_ia]||c.ultima_ia):''].filter(Boolean).join(' · '):'';
-  $('#iaRealPrevia').textContent=c?(substituir(t,{...c,cpf:fmtCpf(c.cpf)})||'(prompt vazio)'):'Escolha um pedido.';
+  $('#iaRealPrevia').textContent=c?(substituir(t,{...c,cpf:fmtCpf(c.cpf),endereco:enderecoDe(c.dados),cep:c.dados?.cep})||'(prompt vazio)'):'Escolha um pedido.';
  }
  async function casos(){
   if(!isAdmin()||panel.hidden)return;const e=authEpoch,sel=$('#iaRealPedido'),antes=sel.value;
