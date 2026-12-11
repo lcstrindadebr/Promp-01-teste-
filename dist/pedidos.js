@@ -595,7 +595,7 @@
   const acao=col==='fila'?`<button type="button"${i===0?' class="primary"':''} data-at-take="${esc(p.id)}">Assumir</button>`
    :col==='andamento'?`<button type="button" class="primary" data-at-open="${esc(p.id)}">Responder</button>`
    :`<button type="button" data-at-open="${esc(p.id)}">Ver</button>`;
-  return `<article class="at-card atendimento-item at-${esc(p.modulo)}${col==='fila'&&i===0?' is-next':''}" data-at-item="${esc(p.id)}">
+  return `<article class="at-card atendimento-item at-${esc(p.modulo)}${col==='fila'&&i===0?' is-next':''}" data-at-item="${esc(p.id)}" data-at-col="${col}"${col!=='respondidos'?` draggable="true" title="Arraste para mudar de coluna"`:''}>
    <div class="at-card-top"><span class="at-tag">${esc(kind(p))}</span>${wait}</div>
    ${atRevTag(p)}
    ${col==='fila'&&i===0?'<span class="at-next">Próximo da fila</span>':''}
@@ -650,7 +650,7 @@
    else rows.sort((a,b)=>String(a.created_at).localeCompare(String(b.created_at)));
    const total=rows.length,limite=c.id==='respondidos'&&!maisRespondidos?20:Infinity;rows=rows.slice(0,limite);
    const vazio={fila:'Nenhum pedido esperando. Os novos aparecem aqui.',andamento:'Nenhum pedido em atendimento.',respondidos:'Nenhum pedido respondido nos últimos 30 dias.'}[c.id];
-   return `<section class="at-col at-col-${c.id}" aria-labelledby="atCol-${c.id}">
+   return `<section class="at-col at-col-${c.id}" data-at-drop="${c.id}" aria-labelledby="atCol-${c.id}">
     <header class="at-col-head"><h2 id="atCol-${c.id}">${c.titulo} <b>${total}</b></h2><small>${c.dica}</small></header>
     <div class="at-col-body">${rows.map((p,i)=>card(p,c.id,i)).join('')||`<p class="at-vazio">${busca||tipo?'Nada com esse filtro.':vazio}</p>`}
     ${total>rows.length?`<button type="button" class="at-mais" data-at-mais>Mostrar mais ${total-rows.length}</button>`:''}</div></section>`;
@@ -681,7 +681,8 @@
    ${p.observacao?`<p class="atendimento-obs"><b>Observação:</b> ${esc(p.observacao)}</p>`:''}
    ${revisaoBloco(p)}
    ${open(p)?(p.status==='aguardando'?`<div class="actions"><button type="button" class="primary" data-at-take="${esc(p.id)}">Assumir pedido</button><span class="muted">Assuma para responder.</span></div>`:answerForm(p))
-    :`<div class="atendimento-final">${resultCell(p)}</div>`}</div>`;
+    :`<div class="atendimento-final">${resultCell(p)}</div>`}
+   ${open(p)&&p.status!=='aguardando'?`<div class="actions at-devolver"><button type="button" data-at-devolver="${esc(p.id)}">Devolver à fila</button><span class="muted">Outro atendente pode assumir.</span></div>`:''}</div>`;
   if(!drawer.open){if(typeof drawer.showModal==='function')drawer.showModal();else drawer.open=true;}
  }
  function closeDrawer(){drawerId=null;if(drawer.open)drawer.close();}
@@ -716,10 +717,52 @@
   else if(t.dataset.atOpen)renderDrawer(t.dataset.atOpen);
  });
  page.addEventListener('input',e=>{if(e.target.id==='atBusca'){busca=e.target.value;renderFila();}});
+ // Devolver à fila: o pedido em atendimento volta para "Na fila", sem atendente.
+ async function devolver(id){
+  try{await rpc('atendimento_devolver',{p_id:id});toast('Pedido devolvido à fila.');await loadFila();if(drawerId===id)renderDrawer(id);}
+  catch(error){const msg=error.message||'Não foi possível devolver o pedido.';await loadFila();$('#atendimentoStatus').textContent=msg;toast(msg);if(drawerId===id)renderDrawer(id);}
+ }
+ // Kanban: arrastar o card entre as colunas.
+ // Na fila → Em atendimento: assume. Em atendimento → Na fila: devolve. Para Respondidos: abre a resposta.
+ let arrastando=null;
+ const destinoOk=(de,para)=>de&&para&&de!==para&&de!=='respondidos';
+ const limparDrop=()=>page.querySelectorAll('.at-drop-alvo').forEach(x=>x.classList.remove('at-drop-alvo'));
+ page.addEventListener('dragstart',e=>{
+  const c=e.target.closest?.('[data-at-item][draggable="true"]');if(!c)return;
+  arrastando={id:c.dataset.atItem,col:c.dataset.atCol};
+  e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',arrastando.id);
+  requestAnimationFrame(()=>{c.classList.add('is-dragging');page.classList.add('at-arrastando');
+   page.querySelectorAll('[data-at-drop]').forEach(col=>col.classList.toggle('at-drop-ok',destinoOk(arrastando?.col,col.dataset.atDrop)));});
+ });
+ page.addEventListener('dragend',()=>{arrastando=null;limparDrop();page.classList.remove('at-arrastando');
+  page.querySelectorAll('.is-dragging,.at-drop-ok').forEach(x=>x.classList.remove('is-dragging','at-drop-ok'));});
+ page.addEventListener('dragover',e=>{
+  const col=e.target.closest?.('[data-at-drop]');if(!col||!arrastando||!destinoOk(arrastando.col,col.dataset.atDrop))return;
+  e.preventDefault();e.dataTransfer.dropEffect='move';
+  if(!col.classList.contains('at-drop-alvo')){limparDrop();col.classList.add('at-drop-alvo');}
+ });
+ page.addEventListener('dragleave',e=>{const col=e.target.closest?.('[data-at-drop]');if(col&&!col.contains(e.relatedTarget))col.classList.remove('at-drop-alvo');});
+ page.addEventListener('drop',async e=>{
+  const col=e.target.closest?.('[data-at-drop]');if(!col||!arrastando)return;
+  e.preventDefault();const {id,col:de}=arrastando,para=col.dataset.atDrop;limparDrop();
+  if(!destinoOk(de,para))return;
+  await moverCard(id,de,para);
+ });
+ async function moverCard(id,de,para){
+  const p=fila.find(x=>x.id===id);if(!p)return;
+  if(para==='fila')return devolver(id);
+  if(de==='fila'){
+   try{await rpc('atendimento_assumir',{p_id:id});await loadFila();}
+   catch(error){const msg=error.message||'Não foi possível assumir o pedido.';await loadFila();$('#atendimentoStatus').textContent=msg;toast(msg);return;}
+  }
+  if(para==='respondidos'){renderDrawer(id);drawer.querySelector('select[name="status"]')?.focus();}
+ }
+ window.atendimentoMover=moverCard;
  drawer.addEventListener('click',e=>{
   const t=e.target.closest('button');if(!t)return;
   if(t.matches('[data-at-close]'))closeDrawer();
   else if(t.dataset.atTake)assumir(t);
+  else if(t.dataset.atDevolver){t.disabled=true;devolver(t.dataset.atDevolver);}
   else if(t.dataset.atRevisaoRetirar){
    t.disabled=true;
    rpc('atendimento_pedir_revisao',{p_id:t.dataset.atRevisaoRetirar,p_motivo:null}).then(()=>{toast('Pedido de revisão retirado.');return loadFila();})
