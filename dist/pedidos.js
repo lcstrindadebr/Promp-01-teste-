@@ -29,7 +29,7 @@
  const kind=p=>p.modulo==='boleto'?'Boleto · '+bankName(p.provedor):'Saldo · '+bankName(p.provedor);
  const open=p=>['aguardando','processando','solicitado'].includes(p.status);
  // Revisão pedida pelo atendente (upgrade_atendimento_revisao.sql): 'espera' = aguardando o usuário; 'respondida' = voltou ao atendente.
- const motivos={endereco:'Endereço incorreto',contrato:'Dados do contrato incorretos',telefone:'Telefone inválido',
+ const motivos={email:'E-mail incorreto',endereco:'Endereço incorreto',contrato:'Dados do contrato incorretos',telefone:'Telefone inválido',
   dados_cliente:'Dados do cliente incorretos',protocolo:'Falta o protocolo do 0800',documento:'Falta um documento',outro:'Outro'};
  const revisao=p=>!p?.revisao_motivo||!open(p)?null:p.revisao_respondida_em?'respondida':'espera';
  const motivoNome=p=>motivos[p.revisao_motivo]||p.revisao_motivo;
@@ -415,7 +415,7 @@
   valor_parcela:['Valor da parcela do cartão (R$)','inputmode="decimal"'],cep:['CEP','inputmode="numeric" maxlength="9"'],
   logradouro:['Rua / avenida','maxlength="160"'],numero:['Número','maxlength="20"'],complemento:['Complemento <small>(se houver)</small>','maxlength="80"'],
   bairro:['Bairro','maxlength="160"'],cidade:['Cidade','maxlength="160"'],uf:['Estado (UF)','maxlength="2"'],protocolo:['Número do protocolo do 0800 Master','maxlength="40"']};
- const camposRevisao={endereco:['cep','logradouro','numero','complemento','bairro','cidade','uf'],contrato:['email','valor_parcela'],
+ const camposRevisao={email:['email'],endereco:['cep','logradouro','numero','complemento','bairro','cidade','uf'],contrato:['email','valor_parcela'],
   telefone:['telefone'],dados_cliente:['nome','convenio','data_nascimento'],protocolo:['protocolo']};
  const endereco=['cep','logradouro','numero','complemento','bairro','cidade','uf'];
  function camposProposta(p){

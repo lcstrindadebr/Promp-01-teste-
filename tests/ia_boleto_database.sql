@@ -75,7 +75,7 @@ end $$;
 -- Ninguém além do robô chama as funções do robô.
 do $$ begin
  if has_function_privilege('authenticated','public.ia_boleto_proximo(timestamptz)','execute')
-  or has_function_privilege('authenticated','public.ia_boleto_registrar(uuid,text,jsonb,text)','execute')
+  or has_function_privilege('authenticated','public.ia_boleto_registrar(uuid,text,jsonb,text,text)','execute')
   or has_table_privilege('authenticated','public.ia_boleto_conversas','select') then raise exception 'funções do robô expostas';end if;
 end $$;
 rollback;

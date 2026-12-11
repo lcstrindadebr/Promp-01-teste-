@@ -9,7 +9,7 @@ variáveis {{nome}}, {{cpf}}, {{telefone}}, {{email}}, {{produto}}, {{convenio}}
 {{valor_parcela}} e {{data_nascimento}}. Fornecedor, modelo
 e chave: ia_provedores.py.
 """
-import asyncio, re, time
+import asyncio, random, re, time
 import ia_provedores
 from ia_provedores import IAErro
 
@@ -121,6 +121,16 @@ class Leitor:
     async def fixar_base(self):
         self.base = await self.pagina()
 
+    async def coletar_sem_consumir(self, enviados):
+        """Há mensagem nova do atendente? Não consome: a mensagem fica para o próximo coletar()."""
+        if self.rede:
+            return bool(self.novas)
+        texto = await self.pagina()
+        novo = texto[len(self.base):] if texto.startswith(self.base) else texto
+        for enviado in enviados:
+            novo = novo.replace(re.sub(r'\s+', ' ', enviado).strip(), ' ')
+        return bool(novo.strip())
+
     async def coletar(self, enviados):
         """Mensagens novas do atendente. Sem JSON do widget, usa o texto acrescentado à página."""
         if self.rede:
@@ -137,6 +147,30 @@ class Leitor:
         if novo:
             self.ultima = time.monotonic()
         return [novo] if novo else []
+
+
+def partes(texto, limite=180):
+    """Quebra a resposta da IA em até 3 mensagens, como uma pessoa no chat: pelas linhas em branco; um texto
+    único e longo vira 2 mensagens, cortadas no fim de frase mais perto do meio."""
+    blocos = [re.sub(r'[ \t]+', ' ', b).strip() for b in re.split(r'\n\s*\n', texto or '')]
+    blocos = [b for b in blocos if b]
+    if len(blocos) == 1 and len(blocos[0]) > limite:
+        frases = re.split(r'(?<=[.!?])\s+', blocos[0])
+        if len(frases) > 1:
+            meio, acumulado = len(blocos[0]) / 2, []
+            for f in frases[:-1]:
+                acumulado.append((acumulado[-1] if acumulado else 0) + len(f) + 1)
+            corte = min(range(len(acumulado)), key=lambda i: abs(acumulado[i] - meio)) + 1
+            blocos = [' '.join(frases[:corte]), ' '.join(frases[corte:])]
+    while len(blocos) > 3:
+        blocos[-2:] = [blocos[-2] + '\n' + blocos[-1]]
+    return blocos
+
+
+def pausa_digitando(texto, primeira=True):
+    """Tempo aleatório antes de enviar: leitura + digitação, sem passar de ~25 s."""
+    base = random.uniform(4, 9) if primeira else random.uniform(2.5, 6)
+    return min(25.0, base + len(texto) / random.uniform(28, 40))
 
 
 async def enviar(chat, texto):
@@ -180,7 +214,8 @@ class Cancelada(Exception):
 
 
 async def conversar(job, *, registrar, responder_ia=responder, timeout=60000,
-                    espera_atendente=None, silencio=8, sem_resposta=1800, sinal=20):
+                    espera_atendente=None, silencio=(6, 12), sem_resposta=1800, sinal=60,
+                    cutucar=(600, 900), dormir=asyncio.sleep):
     """Uma conversa completa. registrar(situacao, mensagens, observacao) grava o andamento e o desfecho
     e devolve False quando a conversa não está mais aberta no banco (cancelada pela equipe)."""
     from playwright.async_api import async_playwright
@@ -191,10 +226,10 @@ async def conversar(job, *, registrar, responder_ia=responder, timeout=60000,
         espera_atendente = int(job.get('espera_atendente') or 5400)  # o atendente pode levar até 1h30
     ultimo_sinal = [time.monotonic()]
 
-    async def gravar(situacao, observacao=None):
+    async def gravar(situacao, observacao=None, motivo=None):
         ultimo_sinal[0] = time.monotonic()
         if situacao != 'em_andamento':
-            return await registrar(situacao, historico, observacao)
+            return await registrar(situacao, historico, observacao, motivo) if motivo else await registrar(situacao, historico, observacao)
         try:
             ok = await registrar(situacao, historico, observacao)
         except Exception:
@@ -220,37 +255,52 @@ async def conversar(job, *, registrar, responder_ia=responder, timeout=60000,
             leitor.marcar_lido(); await leitor.fixar_base()
             sistema(f'Pedido de atendente enviado. Aguardando até {espera_atendente // 60} minutos.')
             await gravar('em_andamento')
-            enviados, turnos = [], 0
+            enviados, turnos, entrou = [], 0, False
             espera = time.monotonic() + espera_atendente  # o especialista pode demorar a entrar
+            proximo_oi = time.monotonic() + random.uniform(*cutucar)
             pendentes = []
+            quieto_por = random.uniform(*silencio)
             while True:
                 novas = await leitor.coletar(enviados)
                 for texto in novas:
-                    pendentes.append(texto)
+                    pendentes.append(texto); entrou = True
                     historico.append({'de': 'atendente', 'texto': texto, 'em': time.time()})
                 if novas:
                     await gravar('em_andamento')  # acompanhamento em tempo real
                 pagina = await leitor.pagina()
                 if FIM_CHAT.search(pagina) or await chat.get_by_role('button', name='Novo Chat', exact=True).count():
                     return await gravar('encerrado', 'O chat foi encerrado pelo Digi+ antes de confirmar o boleto.')
-                quieto = time.monotonic() - leitor.ultima >= silencio
+                quieto = time.monotonic() - leitor.ultima >= quieto_por
                 if pendentes and quieto:
-                    pendentes = []
+                    pendentes = []; quieto_por = random.uniform(*silencio)
                     resposta = await asyncio.to_thread(responder_ia, job['prompt'], pedido,
                                                        [h for h in historico if h['de'] != 'sistema'])
+                    # Mensagens curtas, uma de cada vez, com pausa aleatória (leitura + digitação).
+                    for i, parte in enumerate(partes(resposta['mensagem'])):
+                        await dormir(pausa_digitando(parte, i == 0))
+                        if i and await leitor.coletar_sem_consumir(enviados):
+                            break  # o atendente escreveu no meio: a IA lê antes de continuar
+                        await enviar(chat, parte)
+                        enviados.append(parte)
+                        historico.append({'de': 'ia', 'texto': parte, 'em': time.time()})
+                        await gravar('em_andamento')
                     if resposta['mensagem']:
-                        await enviar(chat, resposta['mensagem'])
-                        enviados.append(resposta['mensagem']); turnos += 1
-                        historico.append({'de': 'ia', 'texto': resposta['mensagem'], 'em': time.time()})
+                        turnos += 1
                     if resposta['situacao'] != 'conversando':
                         await asyncio.sleep(3)
-                        return await gravar(resposta['situacao'], resposta['observacao'])
+                        return await gravar(resposta['situacao'], resposta['observacao'], resposta.get('motivo'))
                     if turnos >= job.get('max_turnos', 20):
                         return await gravar('encaminhar_humano', 'Limite de mensagens da IA atingido sem confirmar o boleto.')
                     await gravar('em_andamento')
                     espera = time.monotonic() + sem_resposta
                 elif not pendentes and time.monotonic() > espera:
                     return await gravar('encaminhar_humano', 'O atendente não respondeu no prazo.')
+                elif not entrou and not pendentes and time.monotonic() >= proximo_oi:
+                    # Fila de atendentes ocupados: um "Oi?" a cada 10-15 minutos mantém o chat aberto.
+                    await enviar(chat, 'Oi?'); enviados.append('Oi?')
+                    sistema('Ainda sem atendente: o robô enviou "Oi?" para manter o chat aberto.')
+                    proximo_oi = time.monotonic() + random.uniform(*cutucar)
+                    await gravar('em_andamento')
                 elif time.monotonic() - ultimo_sinal[0] >= sinal:
                     await gravar('em_andamento')  # sinal de vida: o banco não dá a conversa como parada
                 await asyncio.sleep(1)
@@ -277,9 +327,11 @@ async def _vaga(request, n, intervalo):
         if not job:
             await asyncio.sleep(intervalo); continue
         conversa = job['conversa_id']
-        async def registrar(situacao, mensagens, observacao=None, conversa=conversa):
-            return await asyncio.to_thread(request, 'rpc/ia_boleto_registrar', dict(
-                p_conversa=conversa, p_situacao=situacao, p_mensagens=mensagens[-200:], p_observacao=observacao))
+        async def registrar(situacao, mensagens, observacao=None, motivo=None, conversa=conversa):
+            dados = dict(p_conversa=conversa, p_situacao=situacao, p_mensagens=mensagens[-200:], p_observacao=observacao)
+            if motivo:
+                dados['p_motivo'] = motivo
+            return await asyncio.to_thread(request, 'rpc/ia_boleto_registrar', dados)
         tipo = 'teste' if job.get('teste') else 'conversa'
         print(f'IA BOLETO | vaga {n + 1} | pedido {job["pedido"]["id"]} | {tipo} iniciada', flush=True)
         try:

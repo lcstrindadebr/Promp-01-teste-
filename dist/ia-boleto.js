@@ -6,8 +6,10 @@
 (function(){
  const panel=$('#settings-ia-boleto');if(!panel)return;
  const isAdmin=()=>!!(currentAccess?.active&&currentAccess.role==='admin');
- const SITUACAO={na_fila:'Na fila do robô',cancelado:'Cancelado',conversando:'Conversando',boleto_enviado:'Boleto enviado',encaminhar_humano:'Equipe assume',encerrado:'Encerrado',em_andamento:'Em andamento',falhou:'Falhou'};
- const TOM={boleto_enviado:'ok',encaminhar_humano:'warn',encerrado:'',falhou:'err',em_andamento:'',conversando:'',na_fila:'',cancelado:''};
+ const SITUACAO={revisao:'Revisão do cliente',na_fila:'Na fila do robô',cancelado:'Cancelado',conversando:'Conversando',boleto_enviado:'Boleto enviado',encaminhar_humano:'Equipe assume',encerrado:'Encerrado',em_andamento:'Em andamento',falhou:'Falhou'};
+ const TOM={revisao:'warn',boleto_enviado:'ok',encaminhar_humano:'warn',encerrado:'',falhou:'err',em_andamento:'',conversando:'',na_fila:'',cancelado:''};
+ const MOTIVO={email:'E-mail incorreto',endereco:'Endereço incorreto',contrato:'Dados do contrato incorretos',telefone:'Telefone inválido',dados_cliente:'Dados do cliente incorretos',documento:'Falta um documento',outro:'Outro dado'};
+ const situacaoNome=(s,m)=>(SITUACAO[s]||s)+(s==='revisao'&&m?' · '+(MOTIVO[m]||m):'');
  const CLIENTE={nome:'Maria de Teste',cpf:'00000000191',telefone:'71999990000',email:'maria.teste@exemplo.com',produto:'Empréstimo consignado',convenio:'Governo da Bahia',valor_parcela:'350,00',data_nascimento:'1980-05-31'};
  const VARIAVEIS=[['nome','Nome'],['cpf','CPF'],['telefone','Telefone'],['email','E-mail'],['produto','Produto'],['convenio','Convênio'],['valor_parcela','Valor da parcela'],['data_nascimento','Data de nascimento']];
  const dataBr=v=>{const t=String(v||'').trim(),m=t.match(/^(\d{4})-(\d{2})-(\d{2})/);return m?`${m[3]}/${m[2]}/${m[1]}`:(/^\d{2}\/\d{2}\/\d{4}$/.test(t)?t:'');};
@@ -32,6 +34,7 @@
 <details class="ia-rules"><summary>Como o robô lê a resposta da IA</summary><p>A resposta volta pelo formato estruturado do fornecedor (fora do prompt), com três campos: a mensagem para o atendente, a situação e uma observação para a equipe. Diga no prompt quando usar cada situação:</p><ul>
 <li><strong>conversando</strong>: a conversa continua.</li>
 <li><strong>boleto_enviado</strong>: o pedido fica como emitido.</li>
+<li><strong>revisao</strong> (com o motivo: e-mail incorreto, endereço incorreto…): um dado do cliente não confere e não há outro. O pedido fica esperando a correção do cliente, como quando o atendente pede revisão; corrigido, a IA tenta de novo sozinha.</li>
 <li><strong>encaminhar_humano</strong> ou <strong>encerrado</strong>: o pedido volta para a fila do Atendimento, com a observação.</li></ul></details>
 <div class="ia-grid">
 <div><label class="field" for="iaOpcao">Texto do botão que chama o atendente</label><input id="iaOpcao" maxlength="300" required><small class="muted">Expressão regular. Ex.: atendente|especialista|outros assuntos</small></div>
@@ -189,7 +192,7 @@
  // Chat de teste.
  function desenhar(){
   const log=$('#iaMensagens');
-  log.innerHTML=mensagens.length?mensagens.map(m=>`<li class="ia-msg ia-msg-${m.de}"><span class="ia-who">${m.de==='ia'?'IA':'Atendente (você)'}</span><p>${escapeHTML(m.texto||'(sem mensagem)')}</p>${m.situacao&&m.situacao!=='conversando'||m.observacao?`<small class="ia-meta">${m.situacao?`<span class="pill ${TOM[m.situacao]||''}">${SITUACAO[m.situacao]||m.situacao}</span>`:''}${m.observacao?' '+escapeHTML(m.observacao):''}</small>`:''}</li>`).join('')
+  log.innerHTML=mensagens.length?mensagens.map(m=>`<li class="ia-msg ia-msg-${m.de}"><span class="ia-who">${m.de==='ia'?'IA':'Atendente (você)'}</span><p>${escapeHTML(m.texto||'(sem mensagem)')}</p>${m.situacao&&m.situacao!=='conversando'||m.observacao?`<small class="ia-meta">${m.situacao?`<span class="pill ${TOM[m.situacao]||''}">${escapeHTML(situacaoNome(m.situacao,m.motivo))}</span>`:''}${m.observacao?' '+escapeHTML(m.observacao):''}</small>`:''}</li>`).join('')
    :'<li class="ia-empty muted">Escreva a primeira mensagem como atendente do Digi+. A IA responde em seguida.</li>';
   log.scrollTop=log.scrollHeight;
   const fim=mensagens.some(m=>m.de==='ia'&&m.situacao&&m.situacao!=='conversando');
@@ -200,7 +203,7 @@
   if(ocupado)return;ocupado=true;const status=$('#iaTesteStatus');status.textContent='A IA está escrevendo…';desenhar();
   try{
    const r=await vps('/api/admin/ia-boleto/teste',{prompt:$('#iaPrompt').value,pedido:cliente(),mensagens:mensagens.map(({de,texto})=>({de,texto}))});
-   mensagens.push({de:'ia',texto:r.mensagem,situacao:r.situacao,observacao:r.observacao});status.textContent='';
+   mensagens.push({de:'ia',texto:r.mensagem,situacao:r.situacao,motivo:r.motivo,observacao:r.observacao});status.textContent='';
   }catch(error){status.textContent=error.message;}
   finally{ocupado=false;desenhar();$('#iaTexto').focus();}
  }
@@ -237,7 +240,7 @@
   const log=$('#iaRealLog'),aberta=teste&&ABERTA(teste.situacao),fim=log.scrollHeight-log.scrollTop-log.clientHeight<40;
   $('#iaRealNome').textContent=teste?(teste.nome||'Cliente')+(teste.empresa?' · '+teste.empresa:''):'Nenhum teste em andamento';
   const pill=$('#iaRealSituacao');pill.hidden=!teste;
-  if(teste){pill.textContent=SITUACAO[teste.situacao]||teste.situacao;pill.className='pill '+(TOM[teste.situacao]||'')+(aberta?' ia-live':'');}
+  if(teste){pill.textContent=situacaoNome(teste.situacao,teste.motivo);pill.className='pill '+(TOM[teste.situacao]||'')+(aberta?' ia-live':'');}
   $('#iaRealCancelar').hidden=!aberta;$('#iaRealIniciar').disabled=!!aberta;
   $('#iaRealInfo').textContent=teste?(aberta?'Ao vivo · atualiza a cada 3 segundos · último sinal do robô '+fmtHora(teste.atualizado_em):(teste.observacao||'Conversa encerrada.')):'';
   const msgs=teste?.mensagens||[];
@@ -285,7 +288,7 @@
   try{
    const rows=await sbRequest('/rest/v1/rpc/admin_ia_boleto_conversas',{method:'POST',body:JSON.stringify({p_limit:30})});
    if(e!==authEpoch)return;
-   box.innerHTML=rows.length?rows.map(r=>`<details class="ia-conv"><summary><strong>${escapeHTML(r.nome)}</strong><span class="muted">${escapeHTML(r.empresa||'')} · ${fmt(r.iniciado_em)}${r.teste?' · teste com caso real':''}</span><span class="pill ${TOM[r.situacao]||''}">${SITUACAO[r.situacao]||escapeHTML(r.situacao)}</span></summary>
+   box.innerHTML=rows.length?rows.map(r=>`<details class="ia-conv"><summary><strong>${escapeHTML(r.nome)}</strong><span class="muted">${escapeHTML(r.empresa||'')} · ${fmt(r.iniciado_em)}${r.teste?' · teste com caso real':''}</span><span class="pill ${TOM[r.situacao]||''}">${escapeHTML(situacaoNome(r.situacao,r.motivo))}</span></summary>
 ${r.observacao?`<p class="ia-conv-obs">${escapeHTML(r.observacao)}</p>`:''}<ol class="ia-log ia-log-static">${(r.mensagens||[]).filter(m=>m.de!=='sistema').map(m=>`<li class="ia-msg ia-msg-${m.de==='ia'?'ia':'atendente'}"><span class="ia-who">${m.de==='ia'?'IA':'Atendente Digi+'}</span><p>${escapeHTML(m.texto)}</p></li>`).join('')||'<li class="muted">Sem mensagens.</li>'}</ol></details>`).join('')
     :'<p class="muted">Nenhuma conversa ainda.</p>';
   }catch(error){if(e===authEpoch)box.innerHTML=`<p class="muted">Não foi possível carregar: ${escapeHTML(error.message)}</p>`;}
