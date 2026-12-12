@@ -101,6 +101,11 @@ const now=new Date().toISOString();
   assert.match(doc.querySelector('#resultsDescription').textContent,/Pedidos de saldo ao Master/);
   filtro.querySelector('[data-saldo-filtro="digimais"]').click();await tick(5);
   assert.deepEqual(names(),['Maria','Pedro','João'],'Só Digi+');
+  // Saindo do saldo (ex.: para a Consulta de margem), o filtro Digi+ / Master não fica na lista de resultados.
+  run(`document.querySelector('#home').classList.remove('module-saldo');render();`);await tick(5);
+  assert.equal(filtro.hidden,true,'Filtro some fora do módulo de saldo');
+  run(`document.querySelector('#home').classList.add('module-saldo');render();`);await tick(5);
+  assert.equal(filtro.hidden,false,'Filtro volta no módulo de saldo');
   filtro.querySelector('[data-saldo-filtro="todos"]').click();await tick(5);
   const rows=[...doc.querySelectorAll('#rows tr')];
   assert.deepEqual(rows.map(r=>r.querySelector('strong').textContent),['Carlos Lima','Ana Souza','Maria','Pedro','João','Bia Rocha'],'Todos: ordem de solicitação');
