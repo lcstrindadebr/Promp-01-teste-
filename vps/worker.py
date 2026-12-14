@@ -485,6 +485,9 @@ async def main_async():
   # Boleto Digi+ pela IA: até 9 conversas simultâneas (limite em Administração › IA do boleto), fora da capacidade dos robôs de consulta.
   import ia_boleto
   background.append(asyncio.create_task(ia_boleto.ia_loop(request)))
+  # Higienização por CPF: API externa configurada em Administração › Higienização (até 4 consultas ao mesmo tempo).
+  import higienizacao
+  background.append(asyncio.create_task(higienizacao.loop(request)))
  waiting={}
  tasks=[asyncio.create_task(robot_loop(index,capacity,sessions,waiting)) for index in range(maximum)]
  background.append(asyncio.create_task(dispatch_robot_jobs(capacity,waiting)))

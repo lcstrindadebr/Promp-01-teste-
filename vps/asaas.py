@@ -132,10 +132,10 @@ def garantir_cliente(chave,info,salvar_cliente):
  return cliente['id']
 
 def criar_pix(chave,cliente,info):
- nome='Digi+' if info['provedor']=='digimais' else 'Master'
+ nome={'digimais':'boleto(s) Digi+','master':'boleto(s) Master'}.get(info['provedor'],'consulta(s) de higienização')
  vencimento=(datetime.now(SP)+timedelta(days=1)).date().isoformat()
  pagamento=chamar(chave,'POST','/payments',{'customer':cliente,'billingType':'PIX','value':float(info['valor']),'dueDate':vencimento,
-  'description':f"ApoiarCred · {info['quantidade']} boleto(s) {nome}",'externalReference':str(info['pagamento_id'])})
+  'description':f"ApoiarCred · {info['quantidade']} {nome}",'externalReference':str(info['pagamento_id'])})
  if not pagamento.get('id'):raise AsaasErro('O Asaas não criou a cobrança.',503)
  qr=chamar(chave,'GET',f"/payments/{pagamento['id']}/pixQrCode")
  return {'asaas_id':pagamento['id'],'ambiente':ambiente(chave),'copia_cola':qr.get('payload'),'imagem':qr.get('encodedImage'),
