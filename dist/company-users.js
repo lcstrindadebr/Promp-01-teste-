@@ -46,6 +46,7 @@ const companyGroups=[
  {id:'saque',title:'Saque complementar',module:'modulo.saque',items:[['consulta.amigoz.individual','Consulta Amigoz · um cliente por vez'],['consulta.amigoz.campanha','Consulta Amigoz · em lote'],
   ['simulador.amigoz','Simulador Amigoz'],['simulador.aki_siape','Simulador AKI Capital · SIAPE']]},
  {id:'boleto',title:'Solicitação de boleto',items:[['boleto.solicitar','Pedir boleto de quitação (Digi+ e Master)']]},
+ {id:'higienizacao',title:'Higienização de dados',items:[['higienizacao.consultar','Higienizar CPFs (um por vez e em lote)']]},
  // Só aparece na empresa ApoiarCred (a única que pode dar esta permissão).
  {id:'atendimento',title:'Atendimento (equipe ApoiarCred)',items:[['atendimento.atender','Ver e responder os pedidos de saldo e boleto dos parceiros']]},
  {id:'crm',title:'Clientes e oportunidades',items:[['dados.ver_empresa','Ver clientes e consultas de toda a empresa'],['oportunidade.mover','Mover e editar oportunidades'],

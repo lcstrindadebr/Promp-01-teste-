@@ -16,7 +16,7 @@ do $$ declare f cb; r jsonb; g jsonb; begin
  begin perform public.admin_cobranca_resumo();raise exception 'parceiro leu a cobrança';exception when insufficient_privilege then null;end;
  begin perform public.admin_cobranca_bonus(f.company,'digimais',5);raise exception 'parceiro deu bônus';exception when insufficient_privilege then null;end;
  r:=public.creditos_resumo();
- if (r->>'cobrar')::boolean or not (r->>'pode_comprar')::boolean or jsonb_array_length(r->'carteiras')<>2 then raise exception 'resumo errado: %',r;end if;
+ if (r->>'cobrar')::boolean or not (r->>'pode_comprar')::boolean or jsonb_array_length(r->'carteiras')<>3 then raise exception 'resumo errado: %',r;end if;
 
  -- Equipe: preços padrão, liga a cobrança, bônus e retirada.
  perform set_config('request.jwt.claim.sub',f.adm::text,true);

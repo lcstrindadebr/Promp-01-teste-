@@ -13,8 +13,8 @@
 
  // Onde estou: o caminho sai do topo e fica logo acima do título de cada página (grupo do menu / página).
  const crumb=top.querySelector(':scope > span');
- const groupOf={dashboard:'Visão geral',clients:'Comercial',opportunities:'Comercial',home:'Módulos',campaigns:'Módulos',settings:'Sistema',atendimento:'Sistema',boletos:'Módulos'};
- const headingOf={dashboard:'#dashboardTitle',clients:'#clientsTitle',opportunities:'#crmOpportunitiesTitle',home:'#consultationTitle',campaigns:'#campaigns h1',settings:'#settings > h1',atendimento:'#atendimentoTitle',boletos:'#boletosTitle'};
+ const groupOf={dashboard:'Visão geral',clients:'Comercial',opportunities:'Comercial',home:'Módulos',campaigns:'Módulos',settings:'Sistema',atendimento:'Sistema',boletos:'Módulos',higienizacao:'Módulos'};
+ const headingOf={dashboard:'#dashboardTitle',clients:'#clientsTitle',opportunities:'#crmOpportunitiesTitle',home:'#consultationTitle',campaigns:'#campaigns h1',settings:'#settings > h1',atendimento:'#atendimentoTitle',boletos:'#boletosTitle',higienizacao:'#higTitle'};
  let groupLabel=null;
  if(crumb){
   crumb.classList.add('page-crumb');

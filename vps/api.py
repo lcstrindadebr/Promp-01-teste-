@@ -289,6 +289,34 @@ def ia_boleto_admin(auth,method,path,payload):
   finally:IA_REQUESTS.release()
  except ia_provedores.IAErro as error:raise AdminError(error.status,'ia_error',str(error)) from None
 
+HIG_REQUESTS=threading.BoundedSemaphore(2)
+
+def higienizacao_admin(auth,method,path,payload):
+ """Administração › Higienização: requisição da API (salva só na VPS, segredos mascarados) e teste com um CPF."""
+ import higienizacao,time
+ actor=session_actor(auth)
+ try:supabase_call('/rest/v1/rpc/admin_partner_manage',dict(p_actor=actor,p_action='check',p_input={}))
+ except urllib.error.HTTPError as error:
+  if error.code in (401,403):raise AdminError(403,'admin_required','Apenas a equipe ApoiarCred configura a higienização.') from None
+  raise
+ try:
+  if method=='GET' and path=='/api/admin/higienizacao':return 200,{'data':higienizacao.publico(higienizacao.ler())}
+  if method!='POST':raise AdminError(404,'not_found','Rota não encontrada.')
+  if path=='/api/admin/higienizacao/config':return 200,{'data':higienizacao.salvar(payload)}
+  if path=='/api/admin/higienizacao/remover':return 200,{'data':higienizacao.remover()}
+  if path!='/api/admin/higienizacao/teste':raise AdminError(404,'not_found','Rota não encontrada.')
+  cpf=re.sub(r'\D','',str(payload.get('cpf') or '')).zfill(11)
+  if not re.fullmatch(r'[0-9]{11}',cpf):raise AdminError(422,'invalid_cpf','Informe o CPF de teste.')
+  config=higienizacao.validar(payload['config'],higienizacao.ler()) if isinstance(payload.get('config'),dict) else higienizacao.ler()
+  if not config:raise AdminError(422,'not_configured','Monte e salve a requisição antes de testar.')
+  if not HIG_REQUESTS.acquire(blocking=False):raise AdminError(503,'hig_busy','Outro teste em andamento. Tente de novo.')
+  try:
+   inicio=time.monotonic();situacao,resultado,erro=higienizacao.consultar(config,cpf)
+   return 200,{'data':{'requisicao':higienizacao.mascarar(config,cpf),'situacao':situacao,'erro':erro,'resultado':resultado,
+    'tempo_ms':int((time.monotonic()-inicio)*1000)}}
+  finally:HIG_REQUESTS.release()
+ except higienizacao.HigErro as error:raise AdminError(error.status,'hig_error',str(error)) from None
+
 ASAAS_REQUESTS=threading.BoundedSemaphore(4)
 
 def cobranca_admin(auth,method,path,payload):
@@ -563,6 +591,7 @@ class Handler(BaseHTTPRequestHandler):
     elif target.path=='/api/admin/integracoes' or target.path.startswith('/api/admin/integracoes/'):handler=tenant_integrations
     elif target.path=='/api/admin/ia-boleto' or target.path.startswith('/api/admin/ia-boleto/'):handler=ia_boleto_admin
     elif target.path=='/api/admin/cobranca' or target.path.startswith('/api/admin/cobranca/'):handler=cobranca_admin
+    elif target.path=='/api/admin/higienizacao' or target.path.startswith('/api/admin/higienizacao/'):handler=higienizacao_admin
     elif target.path.startswith('/api/admin/creditos/'):handler=creditos
     elif target.path=='/api/admin/minha-senha' or target.path=='/api/admin/usuarios' or target.path.startswith('/api/admin/usuarios/'):handler=company_users
     else:handler=amigoz_admin if target.path.startswith('/api/admin/amigoz/') else partner_admin

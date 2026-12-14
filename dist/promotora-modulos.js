@@ -1,4 +1,4 @@
-// Tela de Parceiros (equipe ApoiarCred): Saque complementar, simuladores e API Amigoz de cada promotora.
+// Tela de Parceiros (equipe ApoiarCred): Saque complementar, simuladores, API Amigoz e Higienização de dados de cada promotora.
 // Fase 1b do plano diretor (seção 16.1). Lê e grava em public.admin_promotora_modulos, que confere
 // no banco que quem chama é da equipe. Carrega depois de partners.js.
 (()=>{
@@ -14,6 +14,15 @@
  </div>
  <p id="pmStatus" role="status" class="muted"></p>`;
  const save=$('#savePartner');(save?.closest('.actions')||save)?.before(box);
+ // Higienização de dados: liberada ou bloqueada para a promotora inteira (salva junto com o Saque).
+ const hig=document.createElement('fieldset');hig.id='partnerHigienizacao';hig.className='partner-modules';
+ hig.innerHTML=`<legend>Higienização de dados</legend>
+ <p id="pmHigHint" class="muted">Salve o parceiro para liberar a Higienização de dados.</p>
+ <div id="pmHigBody" hidden>
+  <label class="portal-enable"><input type="checkbox" id="pmHig"> Liberar o módulo Higienização de dados</label>
+  <small class="muted">Desmarcado, o módulo some para a promotora e o banco recusa as consultas de higienização dela.</small>
+ </div>`;
+ box.after(hig);
  let state=null,tenant=null,generation=0;
  const esc=v=>escapeHTML(v);
  const tenantOf=id=>partnersList.find(p=>p.user_id===id)?.tenant_id||null;
@@ -22,6 +31,7 @@
   generation++;state=null;tenant=null;
   $('#pmBody').hidden=true;$('#pmHint').hidden=false;$('#pmStatus').textContent='';
   $('#pmHint').textContent='Salve o parceiro para liberar o Saque complementar.';
+  $('#pmHigBody').hidden=true;$('#pmHigHint').hidden=false;$('#pmHigHint').textContent='Salve o parceiro para liberar a Higienização de dados.';
  }
  // A pendência do Amigoz depende da API escolhida aqui, antes de salvar.
  function pendencia(s){
@@ -40,9 +50,9 @@
  }
  async function load(id){
   reset();tenant=tenantOf(id);
-  if(!tenant){$('#pmHint').textContent='A lista de parceiros não trouxe a promotora. Atualize a VPS pelo instalador.';return;}
+  if(!tenant){$('#pmHint').textContent=$('#pmHigHint').textContent='A lista de parceiros não trouxe a promotora. Atualize a VPS pelo instalador.';return;}
   const mine=++generation,epoch=authEpoch;
-  $('#pmHint').textContent='Carregando a liberação…';
+  $('#pmHint').textContent=$('#pmHigHint').textContent='Carregando a liberação…';
   try{
    const data=await sbRequest('/rest/v1/rpc/admin_promotora_modulos',{method:'POST',body:JSON.stringify({p_tenant:tenant})});
    if(mine!==generation||epoch!==authEpoch)return;
@@ -50,8 +60,12 @@
    const cred=data.amigoz?.credencial;$('#pmAmigozOwn').hidden=cred!=='propria';
    $('#pmAmigozCred').value=cred==='apoiarcred'||cred==='propria'?cred:'';
    render();$('#pmHint').hidden=true;$('#pmBody').hidden=false;
+   // Banco sem a liberação da higienização (atualização pendente): o bloco fica oculto e nada é gravado.
+   const hasHig=typeof data.higienizacao==='boolean';hig.hidden=!hasHig;
+   if(hasHig){$('#pmHig').checked=data.higienizacao;$('#pmHigHint').hidden=true;$('#pmHigBody').hidden=false;}
   }catch(error){
    if(mine!==generation)return;
+   $('#pmHigHint').textContent='Não foi possível carregar a liberação.';
    $('#pmHint').textContent=error?.code==='PGRST202'?'O banco ainda não tem a liberação por promotora. Aplique a atualização do banco.':'Não foi possível carregar a liberação: '+(error.message||'erro');
   }
  }
@@ -60,6 +74,7 @@
   const input={saque:$('#pmSaque').checked,
    simuladores:[...$('#pmSims').querySelectorAll('[data-pm-sim]:checked')].map(b=>b.value),
    amigoz_credencial:$('#pmAmigozCred').value||null};
+  if(typeof state.higienizacao==='boolean')input.higienizacao=$('#pmHig').checked;
   if(input.saque&&!input.simuladores.length){$('#pmStatus').textContent='Marque ao menos um banco ou desligue o Saque complementar.';return false;}
   $('#pmStatus').textContent='Salvando a liberação…';
   try{
