@@ -8,6 +8,7 @@ conversa (atendente = usuário, IA = assistente). A resposta vem no formato estr
 (mensagem, situação, observação), que o robô precisa para saber o que enviar e quando parar.
 """
 import json, os, re, tempfile, threading, urllib.error, urllib.request
+from datetime import date, timedelta
 from pathlib import Path
 
 ARQUIVO = Path(os.environ.get('IA_CONFIG_FILE', '/var/lib/apoiarcred-ia/config.json'))
@@ -24,14 +25,20 @@ MOTIVOS = ('nenhum', 'email', 'endereco', 'contrato', 'telefone', 'dados_cliente
 _DESC = {
     'mensagem': 'Texto a enviar agora ao atendente, curto e natural, como numa conversa de chat. Para mais de uma '
                 'informação, separe em 2 ou 3 mensagens curtas com uma linha em branco entre elas. Vazio para não enviar nada.',
-    'situacao': 'conversando: a conversa continua. boleto_enviado: o boleto foi emitido. revisao: o pedido não pode ser '
+    'situacao': 'conversando: a conversa continua. boleto_enviado: o atendente informou que o boleto foi gerado, emitido '
+                'ou enviado (por e-mail, SMS ou no chat); a mensagem agradece e diz que vai conferir, e a conversa acaba. revisao: o pedido não pode ser '
                 'concluído porque um dado do cliente está incorreto e você não tem outro para fornecer (diga qual em motivo). '
                 'encaminhar_humano: a equipe assume. encerrado: o atendimento acabou sem boleto.',
     'motivo': 'Só com situacao revisao, senão nenhum. email: e-mail incorreto ou não confere. endereco: endereço incorreto. '
               'contrato: dados do contrato incorretos. telefone: telefone inválido. dados_cliente: nome, convênio ou '
               'data de nascimento incorretos. documento: falta um documento. outro: outro dado (explique na observação).',
     'observacao': 'Nota para a equipe. Com situacao revisao: o que o cliente precisa corrigir.',
+    'valor_boleto': 'Valor do boleto que o atendente informou, só números com ponto decimal (ex.: 5398.70). '
+                    'Vazio se o atendente ainda não disse o valor.',
+    'vencimento_boleto': 'Vencimento do boleto que o atendente informou, no formato DD/MM/AAAA ou DD/MM '
+                         '(ex.: 17/12). Vazio se o atendente ainda não disse a data.',
 }
+CAMPOS = ('mensagem', 'situacao', 'motivo', 'observacao', 'valor_boleto', 'vencimento_boleto')
 # Formato da resposta (JSON Schema). Vai no parâmetro de saída estruturada de cada API, não no prompt.
 SCHEMA = {
     'type': 'object',
@@ -40,8 +47,10 @@ SCHEMA = {
         'situacao': {'type': 'string', 'enum': list(SITUACOES), 'description': _DESC['situacao']},
         'motivo': {'type': 'string', 'enum': list(MOTIVOS), 'description': _DESC['motivo']},
         'observacao': {'type': 'string', 'description': _DESC['observacao']},
+        'valor_boleto': {'type': 'string', 'description': _DESC['valor_boleto']},
+        'vencimento_boleto': {'type': 'string', 'description': _DESC['vencimento_boleto']},
     },
-    'required': ['mensagem', 'situacao', 'motivo', 'observacao'],
+    'required': list(CAMPOS),
     'additionalProperties': False,
 }
 # Gemini usa o subconjunto OpenAPI (tipos em maiúsculas, sem additionalProperties).
@@ -52,9 +61,11 @@ SCHEMA_GEMINI = {
         'situacao': {'type': 'STRING', 'enum': list(SITUACOES), 'description': _DESC['situacao']},
         'motivo': {'type': 'STRING', 'enum': list(MOTIVOS), 'description': _DESC['motivo']},
         'observacao': {'type': 'STRING', 'description': _DESC['observacao']},
+        'valor_boleto': {'type': 'STRING', 'description': _DESC['valor_boleto']},
+        'vencimento_boleto': {'type': 'STRING', 'description': _DESC['vencimento_boleto']},
     },
-    'required': ['mensagem', 'situacao', 'motivo', 'observacao'],
-    'propertyOrdering': ['mensagem', 'situacao', 'motivo', 'observacao'],
+    'required': list(CAMPOS),
+    'propertyOrdering': list(CAMPOS),
 }
 
 
@@ -256,7 +267,60 @@ def gerar(config, sistema, historico):
         motivo = 'outro'
     return {'mensagem': str(dados.get('mensagem') or '').strip()[:2000], 'situacao': situacao,
             'motivo': motivo if situacao == 'revisao' else None,
-            'observacao': str(dados.get('observacao') or '').strip()[:1000]}
+            'observacao': str(dados.get('observacao') or '').strip()[:1000],
+            'boleto': boleto(dados.get('valor_boleto'), dados.get('vencimento_boleto'))}
+
+
+def valor_reais(texto):
+    """'5398.70', '5.398,70', 'R$ 5.398,70' ou 5398.7 -> 5398.7; None se não for um valor."""
+    if isinstance(texto, (int, float)) and not isinstance(texto, bool):
+        return round(float(texto), 2) if texto > 0 else None
+    t = re.sub(r'[^\d,.]', '', str(texto or ''))
+    if not t:
+        return None
+    if ',' in t:  # formato brasileiro: ponto de milhar, vírgula decimal
+        t = t.replace('.', '').replace(',', '.')
+    elif t.count('.') > 1 or re.search(r'\.\d{3}$', t):
+        t = t.replace('.', '')  # 5.398 ou 1.234.567: pontos de milhar
+    try:
+        v = round(float(t), 2)
+    except ValueError:
+        return None
+    return v if v > 0 else None
+
+
+def data_vencimento(texto, hoje=None):
+    """'17/12', '17/12/2026', '17/12/26' ou '2026-12-17' -> '2026-12-17'. Sem ano: a próxima ocorrência
+    (até 30 dias para trás, caso o atendente fale de uma data que acabou de passar)."""
+    t = str(texto or '').strip()
+    hoje = hoje or date.today()
+    m = re.search(r'(\d{4})-(\d{1,2})-(\d{1,2})', t)
+    if m:
+        a, me, d = int(m[1]), int(m[2]), int(m[3])
+    else:
+        m = re.search(r'(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?', t)
+        if not m:
+            return None
+        d, me = int(m[1]), int(m[2])
+        a = int(m[3]) if m[3] else None
+        if a is not None and a < 100:
+            a += 2000
+    try:
+        if a is None:
+            data = date(hoje.year, me, d)
+            if data < hoje - timedelta(days=30):
+                data = date(hoje.year + 1, me, d)
+        else:
+            data = date(a, me, d)
+    except ValueError:
+        return None
+    return data.isoformat()
+
+
+def boleto(valor, vencimento):
+    """Valor e vencimento do boleto ditos pelo atendente: {'valor', 'vencimento'} só com o que for válido."""
+    saida = {'valor': valor_reais(valor), 'vencimento': data_vencimento(vencimento)}
+    return {k: v for k, v in saida.items() if v is not None} or None
 
 
 def modelos(provedor, chave):

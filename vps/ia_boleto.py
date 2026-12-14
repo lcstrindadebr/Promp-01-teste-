@@ -397,10 +397,11 @@ async def conversar(job, *, registrar, controlar=None, responder_ia=responder, t
         espera_atendente = int(job.get('espera_atendente') or 5400)  # o atendente pode levar até 1h30
     ultimo_sinal = [time.monotonic()]
 
-    async def gravar(situacao, observacao=None, motivo=None):
+    async def gravar(situacao, observacao=None, motivo=None, boleto=None):
         ultimo_sinal[0] = time.monotonic()
         if situacao != 'em_andamento':
-            return await registrar(situacao, historico, observacao, motivo) if motivo else await registrar(situacao, historico, observacao)
+            extra = {k: v for k, v in (('motivo', motivo), ('boleto', boleto)) if v}
+            return await registrar(situacao, historico, observacao, **extra)
         try:
             ok = await registrar(situacao, historico, observacao)
         except Exception:
@@ -450,6 +451,7 @@ async def _conversar(job, pedido, historico, gravar, sistema, ultimo_sinal, *, c
             pendentes = []
             quieto_por = random.uniform(*silencio)
             ia_parada = None  # erro da IA que esgotou as tentativas: a conversa espera a equipe assumir
+            boleto = {}  # valor e vencimento ditos pelo atendente (o último que a IA anotou)
             while True:
                 # A equipe no comando: envia o que ela escreveu no painel; a IA não responde.
                 await controle.atualizar()
@@ -527,9 +529,11 @@ async def _conversar(job, pedido, historico, gravar, sistema, ultimo_sinal, *, c
                         continue
                     if resposta['mensagem']:
                         turnos += 1
+                    boleto.update(resposta.get('boleto') or {})
                     if resposta['situacao'] != 'conversando':
                         await asyncio.sleep(3)
-                        return await gravar(resposta['situacao'], resposta['observacao'], resposta.get('motivo'))
+                        return await gravar(resposta['situacao'], resposta['observacao'], resposta.get('motivo'),
+                                            boleto if resposta['situacao'] == 'boleto_enviado' else None)
                     if turnos >= job.get('max_turnos', 20):
                         return await gravar('encaminhar_humano', 'Limite de mensagens da IA atingido sem confirmar o boleto.')
                     await gravar('em_andamento')
@@ -568,10 +572,12 @@ async def _vaga(request, n, intervalo):
         if not job:
             await asyncio.sleep(intervalo); continue
         conversa = job['conversa_id']
-        async def registrar(situacao, mensagens, observacao=None, motivo=None, conversa=conversa):
+        async def registrar(situacao, mensagens, observacao=None, motivo=None, boleto=None, conversa=conversa):
             dados = dict(p_conversa=conversa, p_situacao=situacao, p_mensagens=mensagens[-200:], p_observacao=observacao)
             if motivo:
                 dados['p_motivo'] = motivo
+            if boleto:
+                dados['p_boleto'] = boleto  # valor e vencimento do boleto (upgrade_ia_boleto_valor.sql)
             return await asyncio.to_thread(request, 'rpc/ia_boleto_registrar', dados)
         async def controlar(conversa=conversa):
             return await asyncio.to_thread(request, 'rpc/ia_boleto_controle', {'p_conversa': conversa})
