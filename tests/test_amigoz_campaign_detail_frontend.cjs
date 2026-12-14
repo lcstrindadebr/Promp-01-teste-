@@ -25,7 +25,11 @@ const json=body=>({ok:true,status:200,json:async()=>body,text:async()=>JSON.stri
  w.fetch=async(u,o)=>{
   u=String(u);calls.push([u,o]);
   if(u.endsWith('/rpc/my_access'))return json({role:'admin',active:true,services:[]});
-  if(u.endsWith('/rpc/crm_listar_campanhas_amigoz'))return json([{id:'camp1',nome:'Importação · PM SP · Amigoz',criado:'2026-12-01T04:21:09Z',leads:10000,pendentes:9632,concluidas:40,com_saque:3,sem_oferta:37,atencao:327,modo:'saque'}]);
+  if(u.endsWith('/rpc/crm_listar_campanhas_amigoz'))return json([{id:'camp1',nome:'Importação · PM SP · Amigoz',criado:'2026-12-01T04:21:09Z',leads:10000,pendentes:9632,concluidas:40,com_saque:3,sem_oferta:37,atencao:327,modo:'saque',
+   posicao:1,consultas_antes:0,consultando:[{nome:'Duda',cpf:'33369351803'}]},
+  {id:'camp2',nome:'Saque · SPPrev',criado:'2026-12-14T22:00:00Z',leads:6294,pendentes:6294,concluidas:0,com_saque:0,sem_oferta:0,atencao:0,modo:'saque',posicao:3,consultas_antes:9632,consultando:[]},
+  {id:'camp3',nome:'Campanha pausada',criado:'2026-12-10T22:00:00Z',leads:10,pendentes:10,concluidas:0,com_saque:0,sem_oferta:0,atencao:0,modo:'saque',adiadas:10,posicao:null,consultas_antes:null,consultando:[]}]);
+  if(u.includes('/rest/v1/amigoz_jobs')&&u.includes('import_id=eq.camp2'))return json([]);
   if(u.includes('/rest/v1/amigoz_jobs')){
    const status=new URL(u).searchParams.get('status');
    const params=new URL(u).searchParams;
@@ -47,8 +51,17 @@ const json=body=>({ok:true,status:200,json:async()=>body,text:async()=>JSON.stri
  const card=doc.querySelector('[data-amigoz-campaign="camp1"]');
  assert.ok(card,'Cartão da campanha Amigoz');assert.equal(card.tagName,'BUTTON','Cartão clicável');
  assert.match(card.textContent,/3 com saque disponível · 37 sem oferta/,'Cartão separa com saque e sem oferta');
- card.click();await tick();
+ // Ao vivo, como nas outras campanhas: quem está consultando agora, a posição na fila ou a pausa.
+ assert.match(card.querySelector('.campaign-card-top').textContent,/Consultando agora/);assert.ok(card.querySelector('.live-dot'));
+ assert.match(doc.querySelector('[data-amigoz-campaign="camp2"] .campaign-card-top').textContent,/Na fila · 3ª/);
+ assert.match(doc.querySelector('[data-amigoz-campaign="camp3"] .campaign-card-top').textContent,/Pausada/);
+ doc.querySelector('[data-amigoz-campaign="camp2"]').click();await tick();
+ assert.match(doc.querySelector('#amigozCampaignLive').textContent,/9\.632 consulta\(s\) antes desta campanha \(3ª na fila\)/);
+ doc.querySelector('[data-amigoz-campaign="camp3"]').click();await tick();
+ assert.match(doc.querySelector('#amigozCampaignLive').textContent,/Campanha pausada/);
+ doc.querySelector('[data-amigoz-campaign="camp1"]').click();await tick();
  const detail=doc.querySelector('#amigozCampaignDetail');
+ assert.equal(doc.querySelector('#amigozCampaignLive').textContent,'Consultando agora: Duda · 333.693.518-03');
  assert.equal(detail.hidden,false,'Detalhe aberto');
  assert.equal(doc.querySelector('#amigozCampaignTitle').textContent,'Importação · PM SP · Amigoz');
  assert.match(doc.querySelector('#amigozCampaignCount').textContent,/368 de 10\.000 clientes/);

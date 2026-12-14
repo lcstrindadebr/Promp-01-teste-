@@ -21,7 +21,8 @@ const json=body=>({ok:true,status:200,json:async()=>body,text:async()=>JSON.stri
   access:{services:[],shared_quota:true,daily_limit:100,remaining:100}};
  w.fetch=async(u,o)=>{u=String(u);const b=o?.body?JSON.parse(o.body):null;
   if(u.endsWith('/rpc/admin_promotora_modulos')){calls.push(['modulos',b]);if(b.p_input)state={...state,saque:b.p_input.saque,
-    amigoz:b.p_input.amigoz_credencial?{credencial:'apoiarcred'}:null,simuladores:state.simuladores.map(s=>({...s,liberado:b.p_input.simuladores.includes(s.codigo)}))};return json(state);}
+    amigoz:b.p_input.amigoz_credencial?{credencial:'apoiarcred'}:null,simuladores:state.simuladores.map(s=>({...s,liberado:b.p_input.simuladores.includes(s.codigo)})),
+    ...('higienizacao' in b.p_input?{higienizacao:b.p_input.higienizacao}:{})};return json(state);}
   if(u.includes('/api/admin/parceiros')){calls.push(['parceiros',u,b]);return json(b?{data:{}}:{data:[partner]});}
   if(u.endsWith('/rpc/painel_resumo'))return json({contagens:[],atencao:[],concluidas_hoje:{},campanhas_ativas:[]});
   return json([]);};
@@ -59,5 +60,19 @@ const json=body=>({ok:true,status:200,json:async()=>body,text:async()=>JSON.stri
  assert.deepEqual(calls[0],['modulos',{p_tenant:'t2',p_input:{saque:true,simuladores:['amigoz'],amigoz_credencial:'apoiarcred'}}]);
  assert.equal(calls[1][0],'parceiros','Depois o parceiro');
  assert.equal(doc.querySelector('#pmBody').hidden,true,'Formulário limpo ao terminar');
+ // Banco sem a liberação da higienização: o bloco fica oculto (acima, nada foi enviado sobre ela).
+ assert.ok(!('higienizacao' in calls[0][1].p_input));
+
+ // Higienização de dados: a equipe bloqueia e libera por promotora; salva junto com o Saque.
+ state={...state,higienizacao:true};calls.length=0;
+ doc.querySelector('[data-edit-partner="u2"]').click();await tick(12);
+ const hig=doc.querySelector('#partnerHigienizacao');
+ assert.equal(hig.hidden,false);assert.equal(doc.querySelector('#pmHigBody').hidden,false);
+ assert.equal(doc.querySelector('#pmHig').checked,true,'Liberada');
+ doc.querySelector('#pmHig').checked=false;
+ calls.length=0;doc.querySelector('#partnerForm').dispatchEvent(new w.Event('submit',{cancelable:true}));await tick(20);
+ assert.equal(calls[0][0],'modulos');assert.equal(calls[0][1].p_input.higienizacao,false,'Bloqueio enviado');
+ assert.equal(state.higienizacao,false);
+ assert.equal(doc.querySelector('#pmHigBody').hidden,true,'Bloco volta ao aviso ao limpar');
  console.log('promotora modulos frontend ok');
 })().catch(e=>{console.error(e);process.exit(1);});
