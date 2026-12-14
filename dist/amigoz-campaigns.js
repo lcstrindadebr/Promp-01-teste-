@@ -14,14 +14,38 @@ function amigozCampaignCards(groups,{query,phase,service,allowed}){
   if(!groups.has(key))groups.set(key,[]);
   const processed=row.leads-row.pendentes;
   const pct=row.leads?Math.round(100*processed/row.leads):0;
-  const label=row.pendentes?'Em andamento':row.atencao?'Finalizada com falhas':'Concluída';
   groups.get(key).push(`<button type="button" class="campaign-item ${amigozActive===row.id?'selected':''}" data-amigoz-campaign="${escapeHTML(row.id)}">
-   <div class="campaign-card-top"><span>${label}</span><span>${pct}%</span></div>
+   <div class="campaign-card-top">${amigozCardState(row)}<span>${pct}%</span></div>
    <b>${escapeHTML(row.nome)}</b><span class="campaign-service">Amigoz</span>
    <progress max="100" value="${pct}" aria-label="Progresso da campanha"></progress>
    <small>${processed} de ${row.leads} leads processados · ${amigozResultSummary(row)} · ${row.atencao} para revisar</small>
   </button>`);
  }
+}
+
+// Ao vivo, como nas outras campanhas: consultando agora, posição na fila, pausada ou terminada.
+const amigozFmt=new Intl.NumberFormat('pt-BR');
+function amigozLiveState(row){
+ const running=Array.isArray(row.consultando)?row.consultando:[];
+ if(running.length)return {state:'running',running};
+ if(!row.pendentes)return {state:row.atencao?'failed':'done'};
+ if(row.posicao)return {state:'queued',posicao:row.posicao,antes:Number(row.consultas_antes)||0};
+ return {state:'paused'};  // tudo o que falta está adiado (pausa ou nova tentativa agendada)
+}
+function amigozCardState(row){
+ const s=amigozLiveState(row);
+ if(s.state==='running')return '<span class="sw-livetag"><i class="live-dot" aria-hidden="true"></i>Consultando agora</span>';
+ if(s.state==='queued')return `<span>Na fila · ${amigozFmt.format(s.posicao)}ª</span>`;
+ if(s.state==='paused')return '<span>Pausada</span>';
+ return `<span>${s.state==='failed'?'Finalizada com falhas':'Concluída'}</span>`;
+}
+function amigozLiveText(row){
+ const s=amigozLiveState(row);
+ if(s.state==='running')return s.running.map(r=>'Consultando agora: '+(r.nome||'Cliente')+' · '+formatCpf(r.cpf)).join(' | ');
+ if(s.state==='queued')return s.antes?`Aguardando a vez na fila: ${amigozFmt.format(s.antes)} consulta(s) antes desta campanha (${amigozFmt.format(s.posicao)}ª na fila).`
+  :'Começando: esta campanha é a próxima da fila.';
+ if(s.state==='paused')return 'Campanha pausada: as consultas que faltam estão adiadas e não entram na fila agora.';
+ return s.state==='failed'?'Processamento finalizado com falhas. Use "Refazer com falha" para consultar de novo.':'Processamento finalizado.';
 }
 
 // Saque: "com saque disponível" e "sem oferta" são resultados diferentes (o banco conta cada um).
@@ -33,7 +57,7 @@ function amigozResultSummary(row){
 async function refreshAmigozCampaignList(){
  if(!authenticated||currentPage!=='campaigns')return;
  const epoch=authEpoch;
- campaignFeedback.textContent='Carregando campanhas Amigoz…';
+ if(amigozCampaignEpoch!==epoch)campaignFeedback.textContent='Carregando campanhas Amigoz…';  // a atualização a cada 15 s não pisca
  try{
   const rows=await crmRpc('crm_listar_campanhas_amigoz',{});
   if(epoch!==authEpoch||currentPage!=='campaigns')return;
@@ -103,6 +127,7 @@ amigozDetail.setAttribute('aria-labelledby','amigozCampaignTitle');
 amigozDetail.innerHTML=`<div class="heading amigoz-detail-head"><div><span class="section-kicker">CAMPANHA AMIGOZ</span><h2 id="amigozCampaignTitle"></h2><p id="amigozCampaignMeta" class="muted"></p></div>
 <div class="campaign-head-actions"><button type="button" id="amigozCampaignRetry" hidden>Refazer com falha</button><button type="button" id="amigozCampaignExport">Exportar resultados</button><button type="button" id="amigozCampaignClose">Fechar</button></div></div>
 <div class="amigoz-detail-progress"><div><strong id="amigozCampaignPct">0% processado</strong><span id="amigozCampaignCount" class="muted"></span></div><progress id="amigozCampaignBar" max="100" value="0" aria-label="Progresso da campanha"></progress></div>
+<p id="amigozCampaignLive" class="campaign-live" role="status" aria-live="polite"></p>
 <div class="amigoz-detail-stats" id="amigozCampaignStats"></div>
 <div class="card tablecard"><div class="tablehead"><div><h2>Clientes da campanha</h2><p class="muted">Resultado de cada CPF consultado na Amigoz.</p></div>
 <div class="filters"><input id="amigozCampaignSearch" placeholder="CPF" aria-label="Buscar por CPF" inputmode="numeric">
@@ -148,6 +173,7 @@ function renderAmigozDetailHead(){
  $('#amigozCampaignStats').innerHTML=stat('Leads',row.leads,'')+stat('Na fila ou consultando',row.pendentes,'fila')
   +(amigozHasSaque(row)?stat('Com saque disponível',row.com_saque,'com_saque')+stat('Sem oferta',row.sem_oferta,'sem_oferta')+stat('Não é cliente',row.nao_cliente||0,'nao_cliente'):stat('Concluídas',row.concluidas,'concluida'))
   +stat('Com falha',row.atencao,'falha');
+ const live=amigozLiveText(row);if($('#amigozCampaignLive').textContent!==live)$('#amigozCampaignLive').textContent=live;
  const retry=$('#amigozCampaignRetry');retry.hidden=!row.atencao;
  retry.textContent='Refazer '+fmt.format(row.atencao)+' com falha';
 }
@@ -237,4 +263,9 @@ $('#amigozCampaignExport').onclick=async()=>{
  finally{button.disabled=false;button.textContent='Exportar resultados';}
 };
 // Enquanto aberto e visível, os números e a página se atualizam.
-setInterval(()=>{if(amigozActive&&currentPage==='campaigns'&&document.visibilityState!=='hidden'){refreshAmigozCampaignList();loadAmigozPage();}},15000);
+// Com campanha Amigoz em andamento, a lista (cartões "Consultando agora") também se atualiza.
+setInterval(()=>{
+ if(currentPage!=='campaigns'||document.visibilityState==='hidden')return;
+ if(amigozActive){refreshAmigozCampaignList();loadAmigozPage();}
+ else if(amigozCampaignRows.some(r=>r.pendentes))refreshAmigozCampaignList();
+},15000);
