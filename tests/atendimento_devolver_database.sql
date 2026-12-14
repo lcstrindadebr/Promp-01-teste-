@@ -1,5 +1,5 @@
 -- Atendimento em Kanban: o pedido em atendimento volta para a fila sem atendente; só quem atende devolve;
--- respondido não volta; com a IA do boleto conversando no pedido, também não.
+-- respondido volta para a fila (reabrir); com a IA do boleto conversando no pedido, também não.
 begin;
 create temporary table ae as select gen_random_uuid() plat,gen_random_uuid() equipe,gen_random_uuid() semperm,gen_random_uuid() parc,gen_random_uuid() parcuser,null::uuid pedido;
 grant select,update on ae to authenticated;
@@ -64,6 +64,10 @@ do $$ declare f ae; r public.pedidos; begin
  select * into f from ae;
  perform set_config('request.jwt.claim.sub',f.equipe::text,true);
  r:=public.atendimento_responder(f.pedido,'emitido','{}');
- begin perform public.atendimento_devolver(f.pedido);raise exception 'Devolveu respondido';exception when invalid_parameter_value then null;end;
+ r:=public.atendimento_devolver(f.pedido);
+ if r.status<>'aguardando' or r.atendente_id is not null or r.respondido_em is not null then raise exception 'Respondido não voltou para a fila: %',r.status;end if;
+ r:=public.atendimento_assumir(f.pedido);
+ r:=public.atendimento_responder(f.pedido,'emitido','{}');
+ if r.respondido_em is null then raise exception 'Reaberto não pôde ser respondido de novo';end if;
 end $$;
 rollback;
