@@ -78,7 +78,7 @@ class Provedores(unittest.TestCase):
 
  def test_openai(self):
   r,c=self.chamar('openai',{'choices':[{'message':{'content':json.dumps(RESPOSTA)},'finish_reason':'stop'}]})
-  self.assertEqual(r,{**RESPOSTA,'motivo':None})
+  self.assertEqual(r,{**RESPOSTA,'motivo':None,'boleto':None})
   url,kw=c[0];self.assertEqual(url,'https://api.openai.com/v1/chat/completions')
   self.assertEqual(kw['cabecalhos'],{'Authorization':'Bearer chave-de-teste-123'})
   corpo=kw['corpo'];self.assertEqual(corpo['model'],'gpt-5');self.assertEqual(corpo['messages'][0],{'role':'system','content':'PROMPT'})
@@ -91,7 +91,7 @@ class Provedores(unittest.TestCase):
 
  def test_gemini(self):
   r,c=self.chamar('gemini',{'candidates':[{'content':{'parts':[{'text':'pensando','thought':True},{'text':json.dumps(RESPOSTA)}]},'finishReason':'STOP'}]})
-  self.assertEqual(r,{**RESPOSTA,'motivo':None})
+  self.assertEqual(r,{**RESPOSTA,'motivo':None,'boleto':None})
   url,kw=c[0];self.assertTrue(url.endswith('/v1beta/models/gemini-2.5-pro:generateContent'))
   self.assertEqual(kw['cabecalhos'],{'x-goog-api-key':'chave-de-teste-123'})
   corpo=kw['corpo'];self.assertEqual(corpo['systemInstruction'],{'parts':[{'text':'PROMPT'}]})
@@ -118,7 +118,7 @@ class Provedores(unittest.TestCase):
    def create(s,**kw):chamadas.append(('create',kw));return types.SimpleNamespace(stop_reason='end_turn',content=[Block('thinking'),Block('text',json.dumps(RESPOSTA))])
   with patch.object(anthropic,'Anthropic',Cliente):
    r=ia_provedores.gerar(cfg('anthropic'),'PROMPT',HIST)
-  self.assertEqual(r,{**RESPOSTA,'motivo':None})
+  self.assertEqual(r,{**RESPOSTA,'motivo':None,'boleto':None})
   kw=chamadas[1][1];self.assertEqual(kw['system'],'PROMPT');self.assertEqual(kw['model'],'claude-opus-5-5')
   self.assertEqual(kw['fallbacks'],'default');self.assertIn('server-side-fallback-2026-07-01',kw['betas'])
   self.assertNotIn('thinking',kw);self.assertNotIn('temperature',kw)
@@ -329,7 +329,9 @@ class IAFalhaNaConversa(unittest.TestCase):
   async def abrir(context,timeout=None):return Chat()
   async def pedir(chat,pedido,opcao,timeout,sistema):return 'atendente',None,None
   async def enviar(chat,texto):enviados.append(texto)
-  async def registrar(situacao,mensagens,observacao=None,motivo=None):gravados.append((situacao,[dict(m) for m in mensagens],observacao));return True
+  self.boletos=[]
+  async def registrar(situacao,mensagens,observacao=None,motivo=None,boleto=None):
+   gravados.append((situacao,[dict(m) for m in mensagens],observacao));self.boletos.append(boleto);return True
   async def controlar():return estados.pop(0) if estados else {'aberta':True,'equipe':False,'saida':[]}
   def responder_ia(prompt,pedido,historico):
    chamadas.append(1);r=respostas.pop(0) if respostas else respostas_padrao
@@ -418,6 +420,60 @@ class Revisao(unittest.TestCase):
   self.assertEqual(self.chamar({'mensagem':'','situacao':'revisao','motivo':'nenhum','observacao':''})['motivo'],'outro')
   self.assertIsNone(self.chamar({'mensagem':'x','situacao':'conversando','motivo':'email','observacao':''})['motivo'])
   self.assertIn('motivo',ia_provedores.SCHEMA['required']);self.assertIn('revisao',ia_provedores.SCHEMA_GEMINI['properties']['situacao']['enum'])
+
+
+class ValorDoBoleto(unittest.TestCase):
+ """Com vencimento à frente o Digi+ muda o valor: a IA anota valor e vencimento ditos pelo atendente."""
+ def chamar(self,dados):
+  resposta={'choices':[{'message':{'content':json.dumps(dados)},'finish_reason':'stop'}]}
+  with patch.object(ia_provedores,'http_json',lambda url,**kw:resposta):
+   return ia_provedores.gerar(cfg('xai'),'PROMPT',HIST)
+ def test_campos_no_formato(self):
+  for campo in ('valor_boleto','vencimento_boleto'):
+   self.assertIn(campo,ia_provedores.SCHEMA['required']);self.assertIn(campo,ia_provedores.SCHEMA['properties'])
+   self.assertIn(campo,ia_provedores.SCHEMA_GEMINI['required']);self.assertIn(campo,ia_provedores.SCHEMA_GEMINI['propertyOrdering'])
+  self.assertIn('enviado',ia_provedores.SCHEMA['properties']['situacao']['description'])
+ def test_resposta_com_valor_e_vencimento(self):
+  r=self.chamar({'mensagem':'Obrigada, vou conferir.','situacao':'boleto_enviado','motivo':'nenhum','observacao':'',
+   'valor_boleto':'5398.70','vencimento_boleto':'17/12/2026'})
+  self.assertEqual(r['boleto'],{'valor':5398.7,'vencimento':'2026-12-17'})
+  self.assertIsNone(self.chamar({'mensagem':'x','situacao':'conversando','motivo':'nenhum','observacao':'','valor_boleto':'','vencimento_boleto':''})['boleto'])
+  self.assertIsNone(self.chamar({'mensagem':'x','situacao':'conversando','motivo':'nenhum','observacao':''})['boleto'],'Resposta antiga, sem os campos')
+ def test_valores(self):
+  for texto,v in (('5398.70',5398.7),('5.398,70',5398.7),('R$ 5.398,70',5398.7),('193,88',193.88),('1.234',1234.0),(5398.7,5398.7),
+                  ('',None),('abc',None),('0',None),(None,None),(True,None)):
+   self.assertEqual(ia_provedores.valor_reais(texto),v,texto)
+ def test_datas(self):
+  from datetime import date
+  hoje=date(2026,12,14)
+  for texto,d in (('17/12',  '2026-12-17'),('17/12/2026','2026-12-17'),('17/12/26','2026-12-17'),('2026-12-17','2026-12-17'),
+                  ('05/01','2027-01-05'),('10/12','2026-12-10'),('dia 21/12','2026-12-21'),('31/02',None),('',None),('amanhã',None)):
+   self.assertEqual(ia_provedores.data_vencimento(texto,hoje),d,texto)
+ def test_conversa_grava_valor_dito_antes(self):
+  t=IAFalhaNaConversa()
+  boleto={'valor':5398.7,'vencimento':'2026-12-17'}
+  enviados,gravados,n,erro=t.rodar([{'mensagem':'Ok, aguardo.','situacao':'conversando','observacao':'','boleto':boleto},
+   {'mensagem':'Obrigada, vou conferir no e-mail.','situacao':'boleto_enviado','observacao':'','boleto':None}],[],
+   [['O boleto ficou em R$ 5.398,70 para 17/12. Um momento.'],[],['Pronto, o boleto foi enviado ao seu e-mail.']])
+  self.assertIsNone(erro);self.assertEqual(gravados[-1][0],'boleto_enviado')
+  self.assertEqual(t.boletos[-1],boleto,'Valor anotado num turno anterior vai com o desfecho')
+  self.assertTrue(all(b is None for b in t.boletos[:-1]),'Só o desfecho leva o valor')
+ def test_robo_envia_ao_banco(self):
+  calls=[]
+  job={'conversa_id':'c1','pedido':{'id':'p1'},'prompt':'x','opcao_atendente':'atendente','max_turnos':5}
+  def request(path,payload=None):
+   calls.append((path,payload))
+   if path=='rpc/ia_boleto_proximo':
+    if sum(1 for c in calls if c[0]==path)==1:return job
+    raise asyncio.CancelledError()
+   return True
+  async def conversa(job,registrar,**kw):
+   await registrar('em_andamento',[]);await registrar('boleto_enviado',[],'ok',boleto={'valor':5398.7,'vencimento':'2026-12-17'})
+  with patch.object(ia_boleto,'conversar',conversa):
+   with self.assertRaises(asyncio.CancelledError):asyncio.run(ia_boleto.ia_loop(request,intervalo=0,vagas=1))
+  reg=[c[1] for c in calls if c[0]=='rpc/ia_boleto_registrar']
+  self.assertNotIn('p_boleto',reg[0])
+  self.assertEqual(reg[1]['p_boleto'],{'valor':5398.7,'vencimento':'2026-12-17'})
 
 
 class Botao:

@@ -52,6 +52,6 @@ do $$ declare f ir; job jsonb; conv uuid; pend jsonb; seg timestamptz='2026-12-0
  if public.admin_ia_boleto_conversas(10)->0->>'motivo' is null and public.admin_ia_boleto_conversas(10)->1->>'motivo' is null then raise exception 'histórico sem motivo';end if;
 end $$;
 do $$ begin
- if has_function_privilege('authenticated','public.ia_boleto_registrar(uuid,text,jsonb,text,text)','execute') then raise exception 'registrar exposto';end if;
+ if has_function_privilege('authenticated','public.ia_boleto_registrar(uuid,text,jsonb,text,text,jsonb)','execute') then raise exception 'registrar exposto';end if;
 end $$;
 rollback;
