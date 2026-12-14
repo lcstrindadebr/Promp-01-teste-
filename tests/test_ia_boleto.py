@@ -303,6 +303,97 @@ class ConversaComEquipe(unittest.TestCase):
   self.assertTrue(any('Lucas assumiu a conversa' in t for t in textos));self.assertTrue(any('voltou para a IA' in t for t in textos))
   self.assertEqual(next(m for m in mensagens if m['de']=='equipe')['por'],'Lucas')
 
+class IAFalhaNaConversa(unittest.TestCase):
+ """Fornecedor da IA no limite (429): novas tentativas; esgotadas, a conversa fica aberta para a equipe
+ assumir, sem apagar nada; sem ninguém no prazo, o pedido volta para o Atendimento."""
+ def rodar(self,respostas,estados,roteiro,**kw):
+  enviados=[];gravados=[];chamadas=[]
+  class Leitor:
+   def __init__(s,chat,context):s.chat=chat;s.ultima=0.0
+   def marcar_lido(s):pass
+   async def fixar_base(s):pass
+   async def pagina(s):return 'chat'
+   async def coletar(s,env):return roteiro.pop(0) if roteiro else []
+   async def coletar_sem_consumir(s,env):return False
+  class Botoes:
+   async def count(s):return 0
+  class Chat:
+   def get_by_role(s,*a,**k):return Botoes()
+  class Browser:
+   async def new_context(s,**k):return object()
+   async def close(s):pass
+  class PW:
+   async def __aenter__(s):return types.SimpleNamespace(chromium=types.SimpleNamespace(launch=s.launch))
+   async def __aexit__(s,*a):return False
+   async def launch(s,**k):return Browser()
+  async def abrir(context,timeout=None):return Chat()
+  async def pedir(chat,pedido,opcao,timeout,sistema):return 'atendente',None,None
+  async def enviar(chat,texto):enviados.append(texto)
+  async def registrar(situacao,mensagens,observacao=None,motivo=None):gravados.append((situacao,[dict(m) for m in mensagens],observacao));return True
+  async def controlar():return estados.pop(0) if estados else {'aberta':True,'equipe':False,'saida':[]}
+  def responder_ia(prompt,pedido,historico):
+   chamadas.append(1);r=respostas.pop(0) if respostas else respostas_padrao
+   if isinstance(r,Exception):raise r
+   return r
+  respostas_padrao=kw.pop('padrao',ia_provedores.IAErro('Limite de uso da IA atingido no fornecedor.',429))
+  async def nada(*a):return None
+  modulos={'playwright':types.ModuleType('playwright'),'playwright.async_api':types.SimpleNamespace(async_playwright=PW),
+   'chat_browser':types.SimpleNamespace(CHROMIUM_ARGS=[],open_direct_chat=abrir),'digimais_proxy':types.SimpleNamespace(launch_options=lambda:{})}
+  job={'conversa_id':'c1','pedido':{'nome':'Ana','cpf':'00000000191','telefone':'71999990000'},'prompt':'P','opcao_atendente':'a','max_turnos':5}
+  erro=None
+  with patch.dict(sys.modules,modulos),patch.object(ia_boleto,'Leitor',Leitor),patch.object(ia_boleto,'pedir_atendente',pedir),\
+       patch.object(ia_boleto,'enviar',enviar),patch.object(ia_boleto.asyncio,'sleep',nada):
+   try:
+    asyncio.run(ia_boleto.conversar(job,registrar=registrar,controlar=controlar,responder_ia=responder_ia,silencio=(0,0),
+     dormir=nada,controle_intervalo=0,esperas_ia=(0,0,0,0),**kw))
+   except Exception as e:erro=e
+  return enviados,gravados,len(chamadas),erro
+ def sistema(self,gravados):return [m['texto'] for m in gravados[-1][1] if m['de']=='sistema']
+ def test_limite_passageiro_tenta_de_novo(self):
+  limite=ia_provedores.IAErro('Limite de uso da IA atingido no fornecedor.',429)
+  enviados,gravados,n,erro=self.rodar([limite,limite,{'mensagem':'Obrigado!','situacao':'boleto_enviado','observacao':'ok'}],[],[['Boa tarde, pode falar']])
+  self.assertIsNone(erro);self.assertEqual(n,3);self.assertEqual(enviados,['Obrigado!'])
+  self.assertEqual(gravados[-1][0],'boleto_enviado')
+  self.assertEqual(sum('Nova tentativa' in t for t in self.sistema(gravados)),2)
+ def test_sem_equipe_volta_para_atendimento_com_a_conversa(self):
+  enviados,gravados,n,erro=self.rodar([],[],[['Boa tarde, pode falar']],espera_equipe=0)
+  self.assertIsNone(erro);self.assertEqual(n,5,'1 tentativa + 4 novas');self.assertEqual(enviados,[])
+  situacao,mensagens,obs=gravados[-1]
+  self.assertEqual(situacao,'encaminhar_humano');self.assertIn('ninguém da equipe',obs);self.assertIn('Limite de uso',obs)
+  self.assertIn(('atendente','Boa tarde, pode falar'),[(m['de'],m['texto']) for m in mensagens],'A conversa não é apagada')
+  self.assertTrue(any('assuma em' in t for t in self.sistema(gravados)))
+  self.assertTrue(any(g[0]=='em_andamento' and g[2] and 'aguardando a equipe' in g[2] for g in gravados))
+ def test_equipe_assume_depois_da_falha(self):
+  # IA falha 5 vezes; a equipe assume, escreve e encerra (a conversa deixa de estar aberta no banco).
+  livre={'aberta':True,'equipe':False,'saida':[]}
+  estados=[livre]*12+[{'aberta':True,'equipe':True,'equipe_nome':'Lucas','saida':[{'texto':'Pode enviar ao e-mail da cliente.','por':'Lucas'}]},
+           {'aberta':True,'equipe':True,'saida':[]},{'aberta':False}]
+  enviados,gravados,n,erro=self.rodar([],estados,[['Boa tarde, pode falar'],['Enviado.']],espera_equipe=3600)
+  self.assertIsInstance(erro,ia_boleto.Cancelada);self.assertEqual(n,5)
+  self.assertEqual(enviados,['Pode enviar ao e-mail da cliente.'])
+ def test_erro_definitivo_nao_repete(self):
+  enviados,gravados,n,erro=self.rodar([],[],[['Boa tarde']],espera_equipe=0,
+   padrao=ia_provedores.IAErro('O fornecedor recusou a chave da IA. Confira a chave salva.'))
+  self.assertEqual(n,1);self.assertEqual(gravados[-1][0],'encaminhar_humano');self.assertIn('recusou a chave',gravados[-1][2])
+ def test_falha_do_robo_grava_a_conversa(self):
+  gravados=[]
+  async def registrar(situacao,mensagens,observacao=None,motivo=None):gravados.append((situacao,mensagens,observacao))
+  asyncio.run(ia_boleto._falha(registrar,'Falha do robô (RuntimeError).',[{'de':'atendente','texto':'Oi'}]))
+  self.assertEqual(gravados,[('falhou',[{'de':'atendente','texto':'Oi'}],'Falha do robô (RuntimeError).')])
+  class PW:
+   async def __aenter__(s):raise RuntimeError('x')
+   async def __aexit__(s,*a):return False
+  modulos={'playwright':types.ModuleType('playwright'),'playwright.async_api':types.SimpleNamespace(async_playwright=PW),
+   'chat_browser':types.SimpleNamespace(CHROMIUM_ARGS=[],open_direct_chat=None),'digimais_proxy':types.SimpleNamespace(launch_options=lambda:{})}
+  async def reg(*a,**k):return True
+  with patch.dict(sys.modules,modulos):
+   with self.assertRaises(RuntimeError) as ctx:
+    asyncio.run(ia_boleto.conversar({'pedido':{},'prompt':'P','opcao_atendente':'a'},registrar=reg))
+  self.assertEqual(ctx.exception.historico,[])
+ def test_detalhe_do_limite(self):
+  e=ia_provedores.erro_http(429,'Rate limit for grok-4 reached.')
+  self.assertEqual(e.status,429);self.assertIn('Rate limit for grok-4',str(e))
+
 class Humano(unittest.TestCase):
  def test_partes(self):
   self.assertEqual(ia_boleto.partes('Oi, boa tarde!\n\nPreciso do boleto.'),['Oi, boa tarde!','Preciso do boleto.'])

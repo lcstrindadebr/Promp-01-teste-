@@ -314,6 +314,31 @@ async def pedir_atendente(chat, pedido, opcao, timeout, sistema=lambda texto: No
                       'Administração › IA do boleto.'), menu
 
 
+# Erros passageiros do fornecedor da IA (limite por minuto, fora do ar, sem conexão): o robô espera e tenta de novo.
+IA_PASSAGEIRO = (429, 500, 502, 503, 504)
+
+
+async def responder_com_espera(responder_ia, prompt, pedido, historico, *, esperas, controle, sistema, gravar):
+    """Pede a resposta à IA; com erro passageiro, espera (10 s, 20 s, 40 s, 60 s) e tenta de novo.
+    Devolve None se a equipe assumir durante a espera. Esgotadas as tentativas, repassa o IAErro."""
+    for tentativa in range(len(esperas) + 1):
+        try:
+            return await asyncio.to_thread(responder_ia, prompt, pedido, historico)
+        except IAErro as erro:
+            if getattr(erro, 'status', None) not in IA_PASSAGEIRO or tentativa >= len(esperas):
+                raise
+            espera = esperas[tentativa]
+            sistema(f'A IA não respondeu ({erro}). Nova tentativa em {espera} s '
+                    f'({tentativa + 1} de {len(esperas)}).')
+            await gravar('em_andamento')
+            fim = time.monotonic() + espera
+            while time.monotonic() < fim:
+                await asyncio.sleep(min(1, max(0, fim - time.monotonic())))
+                await controle.atualizar()
+                if controle.equipe:
+                    return None
+
+
 class Cancelada(Exception):
     """A equipe cancelou o teste (ou a conversa já foi encerrada no banco): fecha o chat sem gravar."""
 
@@ -361,13 +386,12 @@ class Controle:
 
 async def conversar(job, *, registrar, controlar=None, responder_ia=responder, timeout=60000,
                     espera_atendente=None, silencio=(6, 12), sem_resposta=1800, sinal=60,
-                    cutucar=(600, 900), dormir=asyncio.sleep, controle_intervalo=3):
+                    cutucar=(600, 900), dormir=asyncio.sleep, controle_intervalo=3,
+                    esperas_ia=(10, 20, 40, 60), espera_equipe=900):
     """Uma conversa completa. registrar(situacao, mensagens, observacao) grava o andamento e o desfecho
     e devolve False quando a conversa não está mais aberta no banco (cancelada pela equipe).
-    controlar() devolve o estado lido por Controle (equipe no comando, mensagens dela, dados adicionais)."""
-    from playwright.async_api import async_playwright
-    from chat_browser import CHROMIUM_ARGS, open_direct_chat
-    from digimais_proxy import launch_options
+    controlar() devolve o estado lido por Controle (equipe no comando, mensagens dela, dados adicionais).
+    Se a IA falhar mesmo depois das novas tentativas, a conversa fica aberta para a equipe assumir."""
     pedido, historico = job['pedido'], []
     if espera_atendente is None:
         espera_atendente = int(job.get('espera_atendente') or 5400)  # o atendente pode levar até 1h30
@@ -387,6 +411,23 @@ async def conversar(job, *, registrar, controlar=None, responder_ia=responder, t
     def sistema(texto):
         historico.append({'de': 'sistema', 'texto': texto, 'em': time.time()})
 
+    try:
+        return await _conversar(job, pedido, historico, gravar, sistema, ultimo_sinal, controlar=controlar,
+                                responder_ia=responder_ia, timeout=timeout, espera_atendente=espera_atendente,
+                                silencio=silencio, sem_resposta=sem_resposta, sinal=sinal, cutucar=cutucar,
+                                dormir=dormir, controle_intervalo=controle_intervalo, esperas_ia=esperas_ia,
+                                espera_equipe=espera_equipe)
+    except Exception as erro:
+        erro.historico = historico  # a falha é gravada com a conversa até aqui, sem apagá-la
+        raise
+
+
+async def _conversar(job, pedido, historico, gravar, sistema, ultimo_sinal, *, controlar, responder_ia, timeout,
+                     espera_atendente, silencio, sem_resposta, sinal, cutucar, dormir, controle_intervalo,
+                     esperas_ia, espera_equipe):
+    from playwright.async_api import async_playwright
+    from chat_browser import CHROMIUM_ARGS, open_direct_chat
+    from digimais_proxy import launch_options
     async with async_playwright() as pw:
         browser = await pw.chromium.launch(headless=True, args=list(CHROMIUM_ARGS), **launch_options())
         try:
@@ -408,6 +449,7 @@ async def conversar(job, *, registrar, controlar=None, responder_ia=responder, t
             proximo_oi = time.monotonic() + random.uniform(*cutucar)
             pendentes = []
             quieto_por = random.uniform(*silencio)
+            ia_parada = None  # erro da IA que esgotou as tentativas: a conversa espera a equipe assumir
             while True:
                 # A equipe no comando: envia o que ela escreveu no painel; a IA não responde.
                 await controle.atualizar()
@@ -418,7 +460,7 @@ async def conversar(job, *, registrar, controlar=None, responder_ia=responder, t
                 if controle.equipe:
                     pendentes = []; espera = time.monotonic() + sem_resposta
                 elif controle.voltou:
-                    controle.voltou = False
+                    controle.voltou = False; ia_parada = None
                     ultima = next((h for h in reversed(historico) if h['de'] != 'sistema'), None)
                     if ultima and ultima['de'] == 'atendente':
                         pendentes.append(ultima['texto'])  # a IA responde ao que ficou sem resposta
@@ -442,12 +484,28 @@ async def conversar(job, *, registrar, controlar=None, responder_ia=responder, t
                 if FIM_CHAT.search(pagina) or await chat.get_by_role('button', name='Novo Chat', exact=True).count():
                     return await gravar('encerrado', 'O chat foi encerrado pelo Digi+ antes de confirmar o boleto.')
                 quieto = time.monotonic() - leitor.ultima >= quieto_por
-                if pendentes and quieto and not controle.equipe:
+                if ia_parada and not controle.equipe:
+                    pendentes = []  # a IA está parada: quem responde agora é a equipe, ao assumir
+                if ia_parada and not controle.equipe and time.monotonic() > ia_parada['ate']:
+                    return await gravar('encaminhar_humano',
+                                        f'A IA não conseguiu responder ({ia_parada["erro"]}) e ninguém da equipe '
+                                        f'assumiu a conversa em {espera_equipe // 60} minutos.')
+                if pendentes and quieto and not controle.equipe and not ia_parada:
                     pendentes = []; quieto_por = random.uniform(*silencio)
-                    resposta = await asyncio.to_thread(responder_ia, job['prompt'], pedido,
-                                                       [h for h in historico if h['de'] != 'sistema'])
+                    try:
+                        resposta = await responder_com_espera(
+                            responder_ia, job['prompt'], pedido, [h for h in historico if h['de'] != 'sistema'],
+                            esperas=esperas_ia, controle=controle, sistema=sistema, gravar=gravar)
+                    except IAErro as erro:
+                        # Sem apagar nada: a conversa fica aberta para a equipe assumir pelo painel.
+                        ia_parada = {'erro': str(erro), 'ate': time.monotonic() + espera_equipe}
+                        sistema(f'A IA não conseguiu responder ({erro}). A conversa continua aberta: assuma em '
+                                f'Administração › IA do boleto para responder ao atendente. Sem ninguém em '
+                                f'{espera_equipe // 60} minutos, o pedido volta para o Atendimento.')
+                        await gravar('em_andamento', 'A IA parou de responder: aguardando a equipe assumir.')
+                        continue
                     await controle.atualizar(forcar=True)
-                    if controle.equipe:
+                    if resposta is None or controle.equipe:
                         sistema('A equipe assumiu enquanto a IA escrevia: a resposta da IA não foi enviada.')
                         await gravar('em_andamento')
                         continue
@@ -476,7 +534,7 @@ async def conversar(job, *, registrar, controlar=None, responder_ia=responder, t
                         return await gravar('encaminhar_humano', 'Limite de mensagens da IA atingido sem confirmar o boleto.')
                     await gravar('em_andamento')
                     espera = time.monotonic() + sem_resposta
-                elif not pendentes and not controle.equipe and time.monotonic() > espera:
+                elif not pendentes and not controle.equipe and not ia_parada and time.monotonic() > espera:
                     return await gravar('encaminhar_humano', 'O atendente não respondeu no prazo.')
                 elif not entrou and not pendentes and not controle.equipe and time.monotonic() >= proximo_oi:
                     # Fila de atendentes ocupados: um "Oi?" a cada 10-15 minutos mantém o chat aberto.
@@ -525,14 +583,14 @@ async def _vaga(request, n, intervalo):
             print(f'IA BOLETO | vaga {n + 1} | pedido {job["pedido"]["id"]} | cancelada pela equipe', flush=True)
             continue
         except IAErro as erro:
-            await _falha(registrar, str(erro))
+            await _falha(registrar, str(erro), getattr(erro, 'historico', []))
         except Exception as erro:
-            await _falha(registrar, f'Falha do robô ({type(erro).__name__}).')
+            await _falha(registrar, f'Falha do robô ({type(erro).__name__}).', getattr(erro, 'historico', []))
         print(f'IA BOLETO | vaga {n + 1} | pedido {job["pedido"]["id"]} | {tipo} encerrada', flush=True)
 
 
-async def _falha(registrar, texto):
+async def _falha(registrar, texto, historico=()):
     try:
-        await registrar('falhou', [], texto)
+        await registrar('falhou', list(historico)[-200:], texto)
     except Exception:
         pass

@@ -158,7 +158,7 @@ def erro_http(status, detalhe=''):
     if status == 404:
         return IAErro('Modelo não encontrado neste fornecedor. Confira o nome do modelo.' + (' ' + detalhe if detalhe else ''))
     if status == 429:
-        return IAErro('Limite de uso da IA atingido no fornecedor. Tente de novo em instantes.', 429)
+        return IAErro('Limite de uso da IA atingido no fornecedor. Tente de novo em instantes.' + (' ' + detalhe if detalhe else ''), 429)
     if status == 400:
         return IAErro('O fornecedor recusou o pedido.' + (' ' + detalhe if detalhe else ''))
     return IAErro(f'O fornecedor da IA não respondeu (HTTP {status}).', 502)
