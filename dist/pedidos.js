@@ -596,7 +596,7 @@
   const acao=col==='fila'?`<button type="button"${i===0?' class="primary"':''} data-at-take="${esc(p.id)}">Assumir</button>`
    :col==='andamento'?`<button type="button" class="primary" data-at-open="${esc(p.id)}">Responder</button>`
    :`<button type="button" data-at-open="${esc(p.id)}">Ver</button>`;
-  return `<article class="at-card atendimento-item at-${esc(p.modulo)}${col==='fila'&&i===0?' is-next':''}" data-at-item="${esc(p.id)}" data-at-col="${col}"${col!=='respondidos'?` draggable="true" title="Arraste para mudar de coluna"`:''}>
+  return `<article class="at-card atendimento-item at-${esc(p.modulo)}${col==='fila'&&i===0?' is-next':''}" data-at-item="${esc(p.id)}" data-at-col="${col}" draggable="true" title="${col==='respondidos'?'Arraste para Na fila para tentar de novo':'Arraste para mudar de coluna'}">
    <div class="at-card-top"><span class="at-tag">${esc(kind(p))}</span>${wait}</div>
    ${atRevTag(p)}
    ${col==='fila'&&i===0?'<span class="at-next">Próximo da fila</span>':''}
@@ -706,7 +706,8 @@
    ${revisaoBloco(p)}
    ${open(p)?(p.status==='aguardando'?`<div class="actions"><button type="button" class="primary" data-at-take="${esc(p.id)}">Assumir pedido</button>${extraBotao(p)}<span class="muted">Assuma para responder.</span></div>`:answerForm(p))
     :`<div class="atendimento-final">${resultCell(p)}</div>`}
-   ${open(p)&&p.status!=='aguardando'?`<div class="actions at-devolver"><button type="button" data-at-devolver="${esc(p.id)}">Devolver à fila</button><span class="muted">Outro atendente pode assumir.</span></div>`:''}</div>`;
+   ${open(p)&&p.status!=='aguardando'?`<div class="actions at-devolver"><button type="button" data-at-devolver="${esc(p.id)}">Devolver à fila</button><span class="muted">Outro atendente pode assumir.</span></div>`:''}
+   ${!open(p)?`<div class="actions at-devolver"><button type="button" data-at-devolver="${esc(p.id)}">Voltar para a fila</button><span class="muted">Para tentar de novo. A nova resposta substitui esta.</span></div>`:''}</div>`;
   if(!drawer.open){if(typeof drawer.showModal==='function')drawer.showModal();else drawer.open=true;}
  }
  function closeDrawer(){drawerId=null;if(drawer.open)drawer.close();}
@@ -743,13 +744,15 @@
  page.addEventListener('input',e=>{if(e.target.id==='atBusca'){busca=e.target.value;renderFila();}});
  // Devolver à fila: o pedido em atendimento volta para "Na fila", sem atendente.
  async function devolver(id){
-  try{await rpc('atendimento_devolver',{p_id:id});toast('Pedido devolvido à fila.');await loadFila();if(drawerId===id)renderDrawer(id);}
+  const reaberto=!open(fila.find(x=>x.id===id)||{status:'aguardando'});
+  try{await rpc('atendimento_devolver',{p_id:id});toast(reaberto?'Pedido voltou para a fila para tentar de novo.':'Pedido devolvido à fila.');await loadFila();if(drawerId===id)renderDrawer(id);}
   catch(error){const msg=error.message||'Não foi possível devolver o pedido.';await loadFila();$('#atendimentoStatus').textContent=msg;toast(msg);if(drawerId===id)renderDrawer(id);}
  }
  // Kanban: arrastar o card entre as colunas.
  // Na fila → Em atendimento: assume. Em atendimento → Na fila: devolve. Para Respondidos: abre a resposta.
+ // Respondidos → Na fila: volta para tentar de novo (só para a fila).
  let arrastando=null;
- const destinoOk=(de,para)=>de&&para&&de!==para&&de!=='respondidos';
+ const destinoOk=(de,para)=>de&&para&&de!==para&&(de!=='respondidos'||para==='fila');
  const limparDrop=()=>page.querySelectorAll('.at-drop-alvo').forEach(x=>x.classList.remove('at-drop-alvo'));
  page.addEventListener('dragstart',e=>{
   const c=e.target.closest?.('[data-at-item][draggable="true"]');if(!c)return;

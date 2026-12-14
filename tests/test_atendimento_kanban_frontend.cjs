@@ -35,7 +35,8 @@ function load(state){
   }
   if(rpc==='pedido_boleto')return json({id:'b-new'});
   if(rpc==='atendimento_listar')return json(body.p_abertos===false?(state.respondidos||[]):(state.fila||[]));
-  if(rpc==='atendimento_devolver'){if(state.falhaDevolver)return json({message:state.falhaDevolver},400);state.fila=state.fila.map(p=>p.id===body.p_id?{...p,status:'aguardando',atendente:null}:p);return json({});}
+  if(rpc==='atendimento_devolver'){if(state.falhaDevolver)return json({message:state.falhaDevolver},400);const r=(state.respondidos||[]).find(p=>p.id===body.p_id);if(r){state.respondidos=state.respondidos.filter(p=>p!==r);state.fila.push({...r,status:'aguardando',atendente:null,respondido_em:null});}
+   state.fila=state.fila.map(p=>p.id===body.p_id?{...p,status:'aguardando',atendente:null}:p);return json({});}
   if(rpc==='atendimento_assumir'){state.fila=state.fila.map(p=>p.id===body.p_id?{...p,status:'solicitado'}:p);return json({});}
   if(rpc==='atendimento_responder'){const p=state.fila.find(x=>x.id===body.p_id);state.fila=state.fila.filter(x=>x.id!==body.p_id);(state.respondidos=state.respondidos||[]).push({...p,status:body.p_status,resultado:body.p_resultado,respondido_em:new Date().toISOString()});return json({});}
   if(rpc==='pedidos_revisao_pendentes')return json(state.pendentes||[]);
@@ -68,7 +69,7 @@ const arrastar=(w,doc,id,para)=>{
  const col=id=>doc.querySelector(`.at-card[data-at-item="${id}"]`)?.closest('[data-at-drop]')?.dataset.atDrop;
  assert.equal(col('k1'),'andamento');assert.equal(col('k2'),'fila');
  assert.equal(doc.querySelector('.at-card[data-at-item="k1"]').getAttribute('draggable'),'true','Aberto arrasta');
- assert.equal(doc.querySelector('.at-card[data-at-item="k3"]').getAttribute('draggable'),null,'Respondido não arrasta');
+ assert.equal(doc.querySelector('.at-card[data-at-item="k3"]').getAttribute('draggable'),'true','Respondido arrasta (para tentar de novo)');
  // Em atendimento → Na fila: devolve.
  assert.ok(arrastar(w,doc,'k1','fila').aceitou,'Fila aceita o card em atendimento');await tick(20);
  assert.deepEqual(state.calls.atendimento_devolver,[{p_id:'k1'}]);
@@ -96,7 +97,18 @@ const arrastar=(w,doc,id,para)=>{
  arrastar(w,doc,'k1','fila');await tick(20);
  assert.equal(col('k1'),'andamento','Fica em atendimento');
  assert.match(doc.querySelector('#atendimentoStatus').textContent,/IA do boleto está atendendo/);
- // Respondido não sai da coluna.
- assert.ok(!arrastar(w,doc,'k3','fila').aceitou);
+ // Respondido só pode voltar para a fila (não vai direto para Em atendimento).
+ assert.ok(!arrastar(w,doc,'k3','andamento').aceitou,'Respondido não vai para Em atendimento');await tick(10);
+ state.falhaDevolver=null;
+ // O detalhe do respondido mostra "Voltar para a fila".
+ run(`document.querySelector('.at-card[data-at-item="k3"] [data-at-open]')?.click()`);await tick(20);
+ const voltar=doc.querySelector('dialog[open] [data-at-devolver="k3"]');
+ assert.ok(voltar&&/Voltar para a fila/.test(voltar.textContent),'Respondido mostra Voltar para a fila');
+ doc.querySelector('dialog[open] [data-at-close]')?.click();
+ // Respondidos → Na fila: volta para tentar de novo.
+ assert.ok(arrastar(w,doc,'k3','fila').aceitou,'Fila aceita o respondido');await tick(20);
+ assert.deepEqual(state.calls.atendimento_devolver.at(-1),{p_id:'k3'});
+ assert.equal(col('k3'),'fila','Respondido voltou para a fila');
+ assert.match(doc.querySelector('#toast').textContent,/tentar de novo/);
  console.log('atendimento kanban frontend ok');
 })().catch(e=>{console.error(e);process.exit(1);});
