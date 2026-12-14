@@ -896,6 +896,13 @@ td:has(>.row-action){width:1%;white-space:nowrap}
 .ia-real-head>div{display:flex;flex-direction:column;min-width:0;flex:1}
 .ia-real-head small{font-size:12px}
 .ia-real-live .ia-log{min-height:360px;max-height:560px}
+.ia-msg-equipe{align-self:flex-end;background:var(--c-warning-50,#fbf6ea);border-color:var(--c-warning-200)}
+.ia-msg.is-pending{opacity:.65;border-style:dashed}
+.ia-real-acoes{display:flex;flex-wrap:wrap;gap:8px}
+.ia-real-acoes [hidden],.ia-real-equipe[hidden]{display:none}
+.ia-real-equipe{margin-top:10px;padding-top:10px;border-top:1px solid var(--c-line)}
+.ia-real-fim{flex-wrap:wrap}
+.ia-client-sub{grid-column:1/-1;margin:10px 0 2px;font-size:12px;font-weight:600}
 .ia-msg-sistema{align-self:center;max-width:100%;background:none;border:0;padding:0;font-size:12px;color:var(--c-text-3);text-align:center}
 .ia-live::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:currentColor;margin-right:6px;vertical-align:1px;animation:ia-pulse 1.4s ease-in-out infinite}
 @keyframes ia-pulse{50%{opacity:.25}}
@@ -911,3 +918,17 @@ td:has(>.row-action){width:1%;white-space:nowrap}
 .at-col.at-drop-alvo{background:color-mix(in srgb,var(--c-brand-600) 8%,var(--c-surface-2));box-shadow:inset 0 0 0 2px var(--c-brand-600)}
 .at-devolver{margin-top:12px;padding-top:12px;border-top:1px solid var(--c-line)}
 @media (prefers-reduced-motion:no-preference){.at-col{transition:background-color .15s ease,box-shadow .15s ease,opacity .15s ease}}
+
+/* Atendimento · dados adicionais do cliente */
+.at-extras{margin:12px 0}
+.at-extras:empty{display:none}
+.at-extras-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.at-extras h3{margin:0;font-size:14px}
+.at-extras-lista .at-extras-largo{grid-column:1/-1}
+.at-extras-form{margin-top:8px;padding:12px;border:1px solid var(--c-line);border-radius:10px;background:var(--c-surface-2)}
+.at-extras-form[hidden]{display:none}
+.at-extras-form>p{margin:0 0 8px;font-size:13px}
+.at-extras-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px}
+.at-extras-grid .field{display:flex;flex-direction:column;gap:4px}
+.at-extras-grid .at-extras-largo{grid-column:1/-1}
+@media (max-width:600px){.at-extras-grid{grid-template-columns:1fr}}

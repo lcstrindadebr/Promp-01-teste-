@@ -10,8 +10,13 @@
  const TOM={revisao:'warn',boleto_enviado:'ok',encaminhar_humano:'warn',encerrado:'',falhou:'err',em_andamento:'',conversando:'',na_fila:'',cancelado:''};
  const MOTIVO={email:'E-mail incorreto',endereco:'Endereço incorreto',contrato:'Dados do contrato incorretos',telefone:'Telefone inválido',dados_cliente:'Dados do cliente incorretos',documento:'Falta um documento',outro:'Outro dado'};
  const situacaoNome=(s,m)=>(SITUACAO[s]||s)+(s==='revisao'&&m?' · '+(MOTIVO[m]||m):'');
- const CLIENTE={nome:'Maria de Teste',cpf:'00000000191',telefone:'71999990000',email:'maria.teste@exemplo.com',produto:'Empréstimo consignado',convenio:'Governo da Bahia',valor_parcela:'350,00',data_nascimento:'1980-05-31',endereco:'Rua das Flores, 120, Apto 3 - Centro, Salvador/BA - CEP 40000-000',cep:'40000000'};
- const VARIAVEIS=[['nome','Nome'],['cpf','CPF'],['telefone','Telefone'],['email','E-mail'],['produto','Produto'],['convenio','Convênio'],['valor_parcela','Valor da parcela'],['data_nascimento','Data de nascimento'],['endereco','Endereço'],['cep','CEP']];
+ const CLIENTE={nome:'Maria de Teste',cpf:'00000000191',telefone:'71999990000',email:'maria.teste@exemplo.com',produto:'Empréstimo consignado',convenio:'Governo da Bahia',valor_parcela:'350,00',data_nascimento:'1980-05-31',endereco:'Rua das Flores, 120, Apto 3 - Centro, Salvador/BA - CEP 40000-000',cep:'40000000',
+  nome_mae:'Joana de Teste',nome_pai:'José de Teste',email_2:'maria.outro@exemplo.com',telefone_2:'71988887777',endereco_2:'Av. Sete de Setembro, 50 - Salvador/BA',informacoes_adicionais:''};
+ const VARIAVEIS=[['nome','Nome'],['cpf','CPF'],['telefone','Telefone'],['email','E-mail'],['produto','Produto'],['convenio','Convênio'],['valor_parcela','Valor da parcela'],['data_nascimento','Data de nascimento'],['endereco','Endereço'],['cep','CEP'],
+  ['nome_mae','Nome da mãe'],['nome_pai','Nome do pai'],['email_2','Segundo e-mail'],['telefone_2','Segundo telefone'],['endereco_2','Segundo endereço'],['informacoes_adicionais','Outras informações']];
+ // Dados adicionais que o atendente acrescenta no pedido (Atendimento) e que a IA pode usar.
+ const ADICIONAIS=['nome_mae','nome_pai','email_2','telefone_2','endereco_2','informacoes_adicionais'];
+ const telFmt=v=>{const d=String(v||'').replace(/\D/g,'');return d.length===10||d.length===11?`(${d.slice(0,2)}) ${d.slice(2,-4)}-${d.slice(-4)}`:String(v||'');};
  const dataBr=v=>{const t=String(v||'').trim(),m=t.match(/^(\d{4})-(\d{2})-(\d{2})/);return m?`${m[3]}/${m[2]}/${m[1]}`:(/^\d{2}\/\d{2}\/\d{4}$/.test(t)?t:'');};
  const cepFmt=v=>{const d=String(v||'').replace(/\D/g,'');return d.length===8?d.slice(0,5)+'-'+d.slice(5):'';};
  const enderecoDe=d=>{d=d||{};const t=k=>String(d[k]||'').replace(/\s+/g,' ').trim();const rua=[t('logradouro'),t('numero'),t('complemento')].filter(Boolean).join(', ');
@@ -65,6 +70,13 @@
 <label class="field" for="iaCliNascimento">Data de nascimento</label><input id="iaCliNascimento" type="date">
 <label class="field" for="iaCliEndereco">Endereço</label><input id="iaCliEndereco" maxlength="300">
 <label class="field" for="iaCliCep">CEP</label><input id="iaCliCep" maxlength="9" inputmode="numeric">
+<p class="ia-client-sub muted">Dados adicionais (o atendente acrescenta no Atendimento)</p>
+<label class="field" for="iaCliMae">Nome da mãe</label><input id="iaCliMae" maxlength="160">
+<label class="field" for="iaCliPai">Nome do pai</label><input id="iaCliPai" maxlength="160">
+<label class="field" for="iaCliEmail2">Segundo e-mail</label><input id="iaCliEmail2" maxlength="160" type="email">
+<label class="field" for="iaCliTelefone2">Segundo telefone</label><input id="iaCliTelefone2" maxlength="20" inputmode="tel">
+<label class="field" for="iaCliEndereco2">Segundo endereço</label><input id="iaCliEndereco2" maxlength="300">
+<label class="field" for="iaCliInfo">Outras informações</label><input id="iaCliInfo" maxlength="300">
 </fieldset>
 <div class="ia-chat"><ol id="iaMensagens" class="ia-log" aria-live="polite" aria-label="Conversa de teste"></ol>
 <form id="iaTesteForm" class="ia-compose"><label class="sr-only" for="iaTexto">Mensagem do atendente</label>
@@ -72,7 +84,7 @@
 <div class="ia-compose-actions"><button class="primary" type="submit" id="iaEnviar">Enviar</button></div></form>
 <p id="iaTesteStatus" class="muted" role="status"></p></div></div></section>
 <section class="card ia-card" id="iaRealCard"><div class="heading"><div><span class="section-kicker">VALIDAR COM CASO REAL</span><h2>Conversa real com o Digi+</h2>
-<p>Escolha um pedido de boleto Digi+ do Atendimento e escreva o prompt deste teste. O robô abre um chat real com o atendente e a IA usa o mesmo fornecedor e modelo. O desfecho vale para o pedido: boleto enviado marca como emitido; qualquer outro devolve para a equipe.</p></div>
+<p>Escolha um pedido de boleto Digi+ do Atendimento e escreva o prompt deste teste. O robô abre um chat real com o atendente e a IA usa o mesmo fornecedor e modelo. O desfecho vale para o pedido: boleto enviado marca como emitido; qualquer outro devolve para a equipe. Com o chat aberto, você pode <strong>assumir a conversa</strong> e escrever ao atendente no lugar da IA.</p></div>
 <button type="button" id="iaRealRecarregar">Atualizar lista</button></div>
 <div class="ia-test ia-real">
 <form id="iaRealForm" class="ia-real-setup"><fieldset id="iaRealFields">
@@ -85,8 +97,13 @@
 <details class="ia-rules"><summary>Prévia com este cliente</summary><pre id="iaRealPrevia" class="ia-preview"></pre></details>
 <div class="actions"><button class="primary" type="submit" id="iaRealIniciar">Iniciar conversa real</button><span id="iaRealStatus" class="muted" role="status"></span></div>
 </fieldset></form>
-<div class="ia-chat ia-real-live"><div class="ia-real-head"><div><strong id="iaRealNome">Nenhum teste em andamento</strong><small id="iaRealInfo" class="muted"></small></div><span id="iaRealSituacao" class="pill" hidden></span><button type="button" id="iaRealCancelar" class="danger" hidden>Cancelar</button></div>
-<ol id="iaRealLog" class="ia-log" aria-live="polite" aria-label="Conversa real em tempo real"><li class="ia-empty muted">Inicie um teste para acompanhar a conversa em tempo real.</li></ol></div></div></section>
+<div class="ia-chat ia-real-live"><div class="ia-real-head"><div><strong id="iaRealNome">Nenhum teste em andamento</strong><small id="iaRealInfo" class="muted"></small></div><span id="iaRealSituacao" class="pill" hidden></span>
+<div class="ia-real-acoes"><button type="button" id="iaRealAssumir" class="primary" hidden>Assumir conversa</button><button type="button" id="iaRealDevolver" hidden>Devolver para a IA</button><button type="button" id="iaRealCancelar" class="danger" hidden>Cancelar</button></div></div>
+<ol id="iaRealLog" class="ia-log" aria-live="polite" aria-label="Conversa real em tempo real"><li class="ia-empty muted">Inicie um teste para acompanhar a conversa em tempo real.</li></ol>
+<form id="iaRealEquipe" class="ia-compose ia-real-equipe" hidden><label class="sr-only" for="iaRealTexto">Mensagem para o atendente do Digi+</label>
+<textarea id="iaRealTexto" rows="2" maxlength="2000" placeholder="Escreva para o atendente do Digi+ (Enter envia, Shift+Enter quebra a linha)"></textarea>
+<div class="ia-compose-actions ia-real-fim"><button type="button" id="iaRealConfirmar" title="O pedido fica como emitido e o robô fecha o chat">Boleto confirmado</button><button type="button" id="iaRealEncerrar" title="O pedido volta para a fila do Atendimento e o robô fecha o chat">Encerrar e devolver à equipe</button><button class="primary" type="submit" id="iaRealEnviar">Enviar ao atendente</button></div>
+<p id="iaRealEquipeStatus" class="muted" role="status"></p></form></div></div></section>
 <section class="card ia-card"><div class="heading"><div><span class="section-kicker">HISTÓRICO</span><h2>Últimas conversas com o Digi+</h2>
 <p>Conversas reais da IA com os atendentes. Abra uma para ler.</p></div><button type="button" id="iaHistRecarregar">Atualizar</button></div>
 <div id="iaHistorico"><p class="muted">Nenhuma conversa ainda.</p></div></section>`;
@@ -94,8 +111,11 @@
  let config=null,epoch=-1,mensagens=[],ocupado=false;
  const fmt=d=>d?new Date(d).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'';
  const cliente=()=>({nome:$('#iaCliNome').value.trim(),cpf:$('#iaCliCpf').value.replace(/\D/g,''),telefone:$('#iaCliTelefone').value.replace(/\D/g,''),email:$('#iaCliEmail').value.trim(),
-  produto:$('#iaCliProduto').value.trim(),convenio:$('#iaCliConvenio').value.trim(),valor_parcela:$('#iaCliParcela').value.trim(),data_nascimento:$('#iaCliNascimento').value,endereco:$('#iaCliEndereco').value.trim(),cep:$('#iaCliCep').value.replace(/\D/g,'')});
- function preencherCliente(){$('#iaCliParcela').value=CLIENTE.valor_parcela;$('#iaCliNascimento').value=CLIENTE.data_nascimento;$('#iaCliEndereco').value=CLIENTE.endereco;$('#iaCliCep').value=CLIENTE.cep;$('#iaCliNome').value=CLIENTE.nome;$('#iaCliCpf').value=CLIENTE.cpf;$('#iaCliTelefone').value=CLIENTE.telefone;$('#iaCliEmail').value=CLIENTE.email;$('#iaCliProduto').value=CLIENTE.produto;$('#iaCliConvenio').value=CLIENTE.convenio;}
+  produto:$('#iaCliProduto').value.trim(),convenio:$('#iaCliConvenio').value.trim(),valor_parcela:$('#iaCliParcela').value.trim(),data_nascimento:$('#iaCliNascimento').value,endereco:$('#iaCliEndereco').value.trim(),cep:$('#iaCliCep').value.replace(/\D/g,''),
+  nome_mae:$('#iaCliMae').value.trim(),nome_pai:$('#iaCliPai').value.trim(),email_2:$('#iaCliEmail2').value.trim(),telefone_2:$('#iaCliTelefone2').value.replace(/\D/g,''),
+  endereco_2:$('#iaCliEndereco2').value.trim(),informacoes_adicionais:$('#iaCliInfo').value.trim()});
+ function preencherCliente(){$('#iaCliParcela').value=CLIENTE.valor_parcela;$('#iaCliNascimento').value=CLIENTE.data_nascimento;$('#iaCliEndereco').value=CLIENTE.endereco;$('#iaCliCep').value=CLIENTE.cep;$('#iaCliNome').value=CLIENTE.nome;$('#iaCliCpf').value=CLIENTE.cpf;$('#iaCliTelefone').value=CLIENTE.telefone;$('#iaCliEmail').value=CLIENTE.email;$('#iaCliProduto').value=CLIENTE.produto;$('#iaCliConvenio').value=CLIENTE.convenio;
+  $('#iaCliMae').value=CLIENTE.nome_mae;$('#iaCliPai').value=CLIENTE.nome_pai;$('#iaCliEmail2').value=CLIENTE.email_2;$('#iaCliTelefone2').value=CLIENTE.telefone_2;$('#iaCliEndereco2').value=CLIENTE.endereco_2;$('#iaCliInfo').value=CLIENTE.informacoes_adicionais;}
  preencherCliente();
  async function vps(path,body){
   await refreshSession();
@@ -174,8 +194,8 @@
   $('#iaPrevia').textContent=substituir($('#iaPrompt').value,dados)||'(prompt vazio)';
  }
  function substituir(texto,dados){
-  return texto.replace(/\{\{\s*([A-Za-z_]+)\s*\}\}/g,(m,v)=>{const k=v.toLowerCase();if(!VARIAVEIS.some(([x])=>x===k))return m;
-   return k==='valor_parcela'?reais(dados.valor_parcela):k==='data_nascimento'?dataBr(dados.data_nascimento):k==='cep'?cepFmt(dados.cep):(dados[k]||'');});
+  return texto.replace(/\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g,(m,v)=>{const k=v.toLowerCase();if(!VARIAVEIS.some(([x])=>x===k))return m;
+   return k==='valor_parcela'?reais(dados.valor_parcela):k==='data_nascimento'?dataBr(dados.data_nascimento):k==='cep'?cepFmt(dados.cep):k==='telefone_2'?telFmt(dados.telefone_2):(dados[k]||'');});
  }
  panel.querySelectorAll('.ia-vars').forEach(g=>g.onclick=ev=>{
   const b=ev.target.closest('[data-var]');if(!b)return;const t=g.id==='iaRealVars'?$('#iaRealPrompt'):$('#iaPrompt'),tag='{{'+b.dataset.var+'}}';
@@ -228,7 +248,7 @@
  function previaReal(){
   const c=escolhido(),t=$('#iaRealPrompt').value;$('#iaRealConta').textContent=t.length.toLocaleString('pt-BR');
   $('#iaRealCliente').textContent=c?[c.empresa,'CPF '+fmtCpf(c.cpf),c.convenio,'pedido de '+fmt(c.created_at),c.ultima_ia?'última IA: '+(SITUACAO[c.ultima_ia]||c.ultima_ia):''].filter(Boolean).join(' · '):'';
-  $('#iaRealPrevia').textContent=c?(substituir(t,{...c,cpf:fmtCpf(c.cpf),endereco:enderecoDe(c.dados),cep:c.dados?.cep})||'(prompt vazio)'):'Escolha um pedido.';
+  $('#iaRealPrevia').textContent=c?(substituir(t,{...c,...Object.fromEntries(ADICIONAIS.map(k=>[k,c.adicionais?.[k]||''])),cpf:fmtCpf(c.cpf),endereco:enderecoDe(c.dados),cep:c.dados?.cep})||'(prompt vazio)'):'Escolha um pedido.';
  }
  async function casos(){
   if(!isAdmin()||panel.hidden)return;const e=authEpoch,sel=$('#iaRealPedido'),antes=sel.value;
@@ -246,14 +266,22 @@
   $('#iaRealNome').textContent=teste?(teste.nome||'Cliente')+(teste.empresa?' · '+teste.empresa:''):'Nenhum teste em andamento';
   const pill=$('#iaRealSituacao');pill.hidden=!teste;
   if(teste){pill.textContent=situacaoNome(teste.situacao,teste.motivo);pill.className='pill '+(TOM[teste.situacao]||'')+(aberta?' ia-live':'');}
-  $('#iaRealCancelar').hidden=!aberta;$('#iaRealIniciar').disabled=!!aberta;
-  $('#iaRealInfo').textContent=teste?(aberta?'Ao vivo · atualiza a cada 3 segundos · último sinal do robô '+fmtHora(teste.atualizado_em):(teste.observacao||'Conversa encerrada.')):'';
-  const msgs=teste?.mensagens||[];
-  log.innerHTML=msgs.length?msgs.map(m=>m.de==='sistema'?`<li class="ia-msg ia-msg-sistema"><p>${escapeHTML(m.texto)}${m.em?' · '+fmtHora(m.em*1000):''}</p></li>`
-   :`<li class="ia-msg ia-msg-${m.de==='ia'?'ia':'atendente'}"><span class="ia-who">${m.de==='ia'?'IA':'Atendente Digi+'}${m.em?' · '+fmtHora(m.em*1000):''}</span><p>${escapeHTML(m.texto)}</p></li>`).join('')
+  // Equipe no comando: a IA para; quem assumiu escreve ao atendente e dá o desfecho.
+  const chat=teste?.situacao==='em_andamento',eq=chat&&!!teste.equipe,meu=eq&&!!teste.equipe_eu;
+  if(eq){pill.textContent='Equipe no comando · '+(teste.equipe_nome||'equipe');pill.className='pill warn ia-live';}
+  $('#iaRealAssumir').hidden=!chat||meu;$('#iaRealAssumir').textContent=eq?'Assumir no lugar de '+(teste.equipe_nome||'quem assumiu'):'Assumir conversa';
+  $('#iaRealDevolver').hidden=!eq;$('#iaRealEquipe').hidden=!meu;
+  $('#iaRealCancelar').hidden=!aberta;$('#iaRealIniciar').disabled=!!(aberta&&teste.teste);
+  $('#iaRealInfo').textContent=teste?(aberta?(teste.teste?'Teste':'Conversa da fila')+' · ao vivo · atualiza a cada 3 segundos · último sinal do robô '+fmtHora(teste.atualizado_em)
+   +(eq&&!meu?' · '+teste.equipe_nome+' está escrevendo ao atendente':''):(teste.observacao||'Conversa encerrada.')):'';
+  const msgs=teste?.mensagens||[],pendentes=chat?teste.pendentes||[]:[];
+  log.innerHTML=msgs.length||pendentes.length?msgs.map(m=>m.de==='sistema'?`<li class="ia-msg ia-msg-sistema"><p>${escapeHTML(m.texto)}${m.em?' · '+fmtHora(m.em*1000):''}</p></li>`
+   :`<li class="ia-msg ia-msg-${m.de==='atendente'?'atendente':m.de==='equipe'?'equipe':'ia'}"><span class="ia-who">${quem(m)}${m.em?' · '+fmtHora(m.em*1000):''}</span><p>${escapeHTML(m.texto)}</p></li>`).join('')
+   +pendentes.map(m=>`<li class="ia-msg ia-msg-equipe is-pending"><span class="ia-who">${escapeHTML('Equipe · '+(m.por||''))} · enviando…</span><p>${escapeHTML(m.texto)}</p></li>`).join('')
    :`<li class="ia-empty muted">${teste?'Aguardando o robô abrir o chat…':'Inicie um teste para acompanhar a conversa em tempo real.'}</li>`;
   if(fim)log.scrollTop=log.scrollHeight;
  }
+ const quem=m=>m.de==='ia'?'IA':m.de==='equipe'?escapeHTML('Equipe · '+(m.por||'')):'Atendente Digi+';
  const fmtHora=d=>d?new Date(d).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',second:'2-digit'}):'';
  async function acompanhar(id){
   clearTimeout(timer);const e=authEpoch;
@@ -280,6 +308,38 @@
   }catch(error){status.textContent='Não foi possível iniciar: '+error.message;}
   finally{$('#iaRealFields').disabled=false;desenharReal();}
  };
+
+ // A equipe assume a conversa: a IA para, as mensagens do painel vão para o chat real (o robô envia).
+ async function equipe(rpc,body,msg){
+  const e=authEpoch,status=$('#iaRealEquipeStatus');
+  try{const r=await sbRequest('/rest/v1/rpc/'+rpc,{method:'POST',body:JSON.stringify({p_conversa:teste.id,...body})});
+   if(e!==authEpoch)return null;if(r){teste=r;desenharReal();}if(msg)toast(msg);acompanhar(teste.id);return r;}
+  catch(error){if(e===authEpoch){status.textContent=error.message;toast(error.message);}return null;}
+ }
+ $('#iaRealAssumir').onclick=async()=>{
+  if(!teste)return;const b=$('#iaRealAssumir');b.disabled=true;
+  const r=await equipe('admin_ia_boleto_assumir',{p_assumir:true},'Você assumiu a conversa. A IA parou de responder.');
+  b.disabled=false;if(r)$('#iaRealTexto').focus();
+ };
+ $('#iaRealDevolver').onclick=async()=>{
+  if(!teste||!confirm('Devolver a conversa para a IA? Mensagens que o robô ainda não enviou são descartadas.'))return;
+  await equipe('admin_ia_boleto_assumir',{p_assumir:false},'A IA voltou a conduzir a conversa.');
+ };
+ $('#iaRealEquipe').onsubmit=async ev=>{
+  ev.preventDefault();const campo=$('#iaRealTexto'),texto=campo.value.trim(),b=$('#iaRealEnviar');if(!texto||!teste||b.disabled)return;
+  b.disabled=true;$('#iaRealEquipeStatus').textContent='Enviando para o robô…';
+  const r=await equipe('admin_ia_boleto_enviar',{p_texto:texto});
+  b.disabled=false;if(r){campo.value='';$('#iaRealEquipeStatus').textContent='O robô envia em alguns segundos.';campo.focus();}
+ };
+ $('#iaRealTexto').addEventListener('keydown',ev=>{if(ev.key==='Enter'&&!ev.shiftKey){ev.preventDefault();$('#iaRealEquipe').requestSubmit();}});
+ $('#iaRealConfirmar').onclick=()=>{
+  if(!teste||!confirm('Confirmar que o atendente enviou o boleto? O pedido fica como emitido e o robô fecha o chat.'))return;
+  equipe('admin_ia_boleto_finalizar',{p_situacao:'boleto_enviado'},'Boleto confirmado. Pedido emitido.');
+ };
+ $('#iaRealEncerrar').onclick=()=>{
+  if(!teste)return;const motivo=prompt('Encerrar a conversa e devolver o pedido à fila do Atendimento. Observação para a equipe (opcional):','');
+  if(motivo===null)return;equipe('admin_ia_boleto_finalizar',{p_situacao:'encaminhar_humano',p_observacao:motivo.trim()||null},'Conversa encerrada. Pedido devolvido à equipe.');
+ };
  $('#iaRealCancelar').onclick=async()=>{
   if(!teste||!confirm('Cancelar o teste? O robô fecha o chat e o pedido volta para a equipe.'))return;
   try{await sbRequest('/rest/v1/rpc/admin_ia_boleto_cancelar',{method:'POST',body:JSON.stringify({p_conversa:teste.id})});acompanhar(teste.id);}
@@ -293,12 +353,17 @@
   try{
    const rows=await sbRequest('/rest/v1/rpc/admin_ia_boleto_conversas',{method:'POST',body:JSON.stringify({p_limit:30})});
    if(e!==authEpoch)return;
-   box.innerHTML=rows.length?rows.map(r=>`<details class="ia-conv"><summary><strong>${escapeHTML(r.nome)}</strong><span class="muted">${escapeHTML(r.empresa||'')} · ${fmt(r.iniciado_em)}${r.teste?' · teste com caso real':''}</span><span class="pill ${TOM[r.situacao]||''}">${escapeHTML(situacaoNome(r.situacao,r.motivo))}</span></summary>
-${r.observacao?`<p class="ia-conv-obs">${escapeHTML(r.observacao)}</p>`:''}<ol class="ia-log ia-log-static">${(r.mensagens||[]).filter(m=>m.de!=='sistema').map(m=>`<li class="ia-msg ia-msg-${m.de==='ia'?'ia':'atendente'}"><span class="ia-who">${m.de==='ia'?'IA':'Atendente Digi+'}</span><p>${escapeHTML(m.texto)}</p></li>`).join('')||'<li class="muted">Sem mensagens.</li>'}</ol></details>`).join('')
+   box.innerHTML=rows.length?rows.map(r=>`<details class="ia-conv"><summary><strong>${escapeHTML(r.nome)}</strong><span class="muted">${escapeHTML(r.empresa||'')} · ${fmt(r.iniciado_em)}${r.teste?' · teste com caso real':''}</span><span class="pill ${r.equipe&&ABERTA(r.situacao)?'warn':TOM[r.situacao]||''}">${escapeHTML(r.equipe&&ABERTA(r.situacao)?'Equipe no comando · '+(r.equipe_nome||''):situacaoNome(r.situacao,r.motivo))}</span></summary>
+${ABERTA(r.situacao)?`<div class="actions"><button type="button" class="primary" data-ia-acompanhar="${escapeHTML(r.id)}">Acompanhar ao vivo e assumir</button></div>`:''}
+${r.observacao?`<p class="ia-conv-obs">${escapeHTML(r.observacao)}</p>`:''}<ol class="ia-log ia-log-static">${(r.mensagens||[]).filter(m=>m.de!=='sistema').map(m=>`<li class="ia-msg ia-msg-${m.de==='atendente'?'atendente':m.de==='equipe'?'equipe':'ia'}"><span class="ia-who">${quem(m)}</span><p>${escapeHTML(m.texto)}</p></li>`).join('')||'<li class="muted">Sem mensagens.</li>'}</ol></details>`).join('')
     :'<p class="muted">Nenhuma conversa ainda.</p>';
   }catch(error){if(e===authEpoch)box.innerHTML=`<p class="muted">Não foi possível carregar: ${escapeHTML(error.message)}</p>`;}
  }
  $('#iaHistRecarregar').onclick=()=>historico();
+ $('#iaHistorico').addEventListener('click',ev=>{
+  const b=ev.target.closest('[data-ia-acompanhar]');if(!b)return;
+  teste=null;acompanhar(b.dataset.iaAcompanhar);$('#iaRealCard').scrollIntoView?.({behavior:'smooth',block:'start'});
+ });
 
  // Aba só para a equipe; recarrega ao entrar.
  const baseSwitch=switchSettings;

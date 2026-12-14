@@ -42,6 +42,12 @@ class Variaveis(unittest.TestCase):
   self.assertEqual(ia_boleto.aplicar_variaveis('{{endereco}}',{'dados':{'cidade':'Feira','uf':'BA'}}),'Feira/BA')
   self.assertEqual(ia_boleto.aplicar_variaveis('[{{endereco}}][{{cep}}]',{}),'[][]')
   self.assertEqual(ia_boleto.aplicar_variaveis('{{endereco}}',{'endereco':'Rua X, 1'}),'Rua X, 1')
+  # Dados adicionais acrescentados pela equipe (ou campos do cliente de teste).
+  extra={'adicionais':{'nome_mae':'Maria  da Silva','nome_pai':'João','email_2':'ana2@exemplo.invalid','telefone_2':'71988887777','endereco_2':'Rua B, 2','informacoes_adicionais':'Ligar à tarde'}}
+  self.assertEqual(ia_boleto.aplicar_variaveis('{{nome_mae}}|{{nome_pai}}|{{email_2}}|{{telefone_2}}|{{endereco_2}}|{{informacoes_adicionais}}',extra),
+   'Maria da Silva|João|ana2@exemplo.invalid|(71) 98888-7777|Rua B, 2|Ligar à tarde')
+  self.assertEqual(ia_boleto.aplicar_variaveis('[{{nome_mae}}][{{telefone_2}}]',{'nome_mae':'Teste','telefone_2':'7133334444'}),'[Teste][(71) 3333-4444]')
+  self.assertEqual(ia_boleto.aplicar_variaveis('[{{nome_mae}}]',{}),'[]')
   for pedido,texto in(({'dados':{'data_nascimento':'1980-05-31'}},'31/05/1980'),({'data_nascimento':'1975-01-02T00:00:00'},'02/01/1975'),({'dados':{'data_nascimento':'09/10/1990'}},'09/10/1990'),({'dados':{'data_nascimento':'ontem'}},''),({},'')):
    self.assertEqual(ia_boleto.aplicar_variaveis('Nasc {{data_nascimento}}',pedido),'Nasc '+texto)
 
@@ -56,6 +62,9 @@ class Conversa(unittest.TestCase):
  def test_alterna_e_exige_mensagem_do_atendente(self):
   m=ia_provedores.conversa([{'de':'ia','texto':'x'},{'de':'atendente','texto':'a'},{'de':'atendente','texto':'b'},{'de':'ia','texto':'c'},{'de':'atendente','texto':'d'}])
   self.assertEqual(m,[{'role':'user','content':'a\nb'},{'role':'assistant','content':'c'},{'role':'user','content':'d'}])
+  # Quem da equipe assumiu fala do nosso lado: para a IA, é como se ela tivesse escrito.
+  m=ia_provedores.conversa([{'de':'atendente','texto':'a'},{'de':'equipe','texto':'e','por':'Lucas'},{'de':'ia','texto':'c'},{'de':'atendente','texto':'d'}])
+  self.assertEqual(m,[{'role':'user','content':'a'},{'role':'assistant','content':'e\nc'},{'role':'user','content':'d'}])
   for h in ([],[{'de':'atendente','texto':'a'},{'de':'ia','texto':'b'}]):
    with self.assertRaisesRegex(IAErro,'mensagem do atendente'):ia_provedores.conversa(h)
 
@@ -161,7 +170,7 @@ class Loop(unittest.TestCase):
     if sum(1 for c in calls if c[0]==path)==1:return job
     raise asyncio.CancelledError()
    return True
-  async def quebra(job,registrar):raise RuntimeError('boom')
+  async def quebra(job,registrar,**kw):raise RuntimeError('boom')
   with patch.object(ia_boleto,'conversar',quebra):
    with self.assertRaises(asyncio.CancelledError):asyncio.run(ia_boleto.ia_loop(request,intervalo=0,vagas=1))
   reg=[c for c in calls if c[0]=='rpc/ia_boleto_registrar']
@@ -176,7 +185,7 @@ class Loop(unittest.TestCase):
     if sum(1 for c in calls if c[0]==path)==1:return job
     raise asyncio.CancelledError()
    return True
-  async def cancela(job,registrar):raise ia_boleto.Cancelada()
+  async def cancela(job,registrar,**kw):raise ia_boleto.Cancelada()
   with patch.object(ia_boleto,'conversar',cancela):
    with self.assertRaises(asyncio.CancelledError):asyncio.run(ia_boleto.ia_loop(request,intervalo=0,vagas=1))
   self.assertFalse([c for c in calls if c[0]=='rpc/ia_boleto_registrar'])
@@ -187,7 +196,7 @@ class Loop(unittest.TestCase):
    n=next(jobs,None)
    if n is None:raise asyncio.CancelledError()
    return {'conversa_id':f'c{n}','pedido':{'id':f'p{n}'},'prompt':'x','opcao_atendente':'a','max_turnos':5}
-  async def conversa(job,registrar):
+  async def conversa(job,registrar,**kw):
    ativos[0]+=1;pico[0]=max(pico[0],ativos[0]);await asyncio.sleep(.05);ativos[0]-=1
   async def roda():
    with patch.object(ia_boleto,'conversar',conversa):
@@ -195,6 +204,104 @@ class Loop(unittest.TestCase):
   with self.assertRaises(asyncio.CancelledError):asyncio.run(roda())
   self.assertEqual(pico[0],3)
 
+
+class ControleEquipe(unittest.TestCase):
+ def rodar(self,c):return asyncio.run(c)
+ def test_equipe_assume_envia_e_devolve(self):
+  estados=[{'aberta':True,'equipe':False,'saida':[],'adicionais':{}},
+           {'aberta':True,'equipe':True,'equipe_nome':'Lucas','saida':[{'texto':' Oi, tudo bem? ','por':'Lucas'},{'texto':'  '}],'adicionais':{'nome_mae':'Maria'}},
+           {'aberta':True,'equipe':True,'saida':[]},
+           {'aberta':True,'equipe':False,'saida':[]},
+           {'aberta':False}]
+  async def consultar():return estados.pop(0)
+  pedido={'nome':'Ana'};log=[]
+  c=ia_boleto.Controle(consultar,pedido,log.append,intervalo=0)
+  self.rodar(c.atualizar());self.assertFalse(c.equipe);self.assertEqual(c.retirar(),[]);self.assertEqual(log,[])
+  self.rodar(c.atualizar())
+  self.assertTrue(c.equipe);self.assertEqual(pedido['adicionais'],{'nome_mae':'Maria'})
+  self.assertEqual(c.retirar(),[{'texto':'Oi, tudo bem?','por':'Lucas'}]);self.assertEqual(c.retirar(),[])
+  self.assertIn('Lucas assumiu a conversa',log[-1])
+  self.rodar(c.atualizar());self.assertEqual(len(log),1)  # sem troca, sem nova nota
+  self.rodar(c.atualizar());self.assertFalse(c.equipe);self.assertTrue(c.voltou);self.assertIn('voltou para a IA',log[-1])
+  with self.assertRaises(ia_boleto.Cancelada):self.rodar(c.atualizar())
+ def test_intervalo_e_rede(self):
+  chamadas=[]
+  async def consultar():chamadas.append(1);return {'aberta':True,'equipe':False}
+  c=ia_boleto.Controle(consultar,{},lambda t:None,intervalo=60)
+  self.rodar(c.atualizar());self.rodar(c.atualizar());self.assertEqual(len(chamadas),1)
+  self.rodar(c.atualizar(forcar=True));self.assertEqual(len(chamadas),2)
+  async def falha():raise OSError('rede')
+  c=ia_boleto.Controle(falha,{},lambda t:None,intervalo=0);self.rodar(c.atualizar());self.assertFalse(c.equipe)
+  c=ia_boleto.Controle(None,{},lambda t:None);self.rodar(c.atualizar());self.assertFalse(c.equipe)  # banco antigo: só a IA
+ def test_vaga_consulta_controle(self):
+  calls=[];vistos=[]
+  job={'conversa_id':'c9','pedido':{'id':'p9'},'prompt':'x','opcao_atendente':'a','max_turnos':5}
+  def request(path,payload=None):
+   calls.append((path,payload))
+   if path=='rpc/ia_boleto_proximo':
+    if sum(1 for c in calls if c[0]==path)==1:return job
+    raise asyncio.CancelledError()
+   return {'aberta':True,'equipe':True}
+  async def conversa(job,registrar,controlar=None):vistos.append(await controlar())
+  with patch.object(ia_boleto,'conversar',conversa):
+   with self.assertRaises(asyncio.CancelledError):asyncio.run(ia_boleto.ia_loop(request,intervalo=0,vagas=1))
+  self.assertEqual(vistos,[{'aberta':True,'equipe':True}])
+  self.assertIn(('rpc/ia_boleto_controle',{'p_conversa':'c9'}),calls)
+
+class ConversaComEquipe(unittest.TestCase):
+ """O laço inteiro com navegador e chat falsos: a equipe assume, escreve, o atendente responde só a ela,
+ a equipe devolve e a IA responde ao que ficou sem resposta."""
+ def test_equipe_no_meio_da_conversa(self):
+  enviados=[];gravados=[];chamadas_ia=[]
+  roteiro=[['Boa tarde, qual o nome da mãe?'],[],['Obrigado. Vou gerar o boleto.'],[],[],[],[],[],[]]
+  estados=[{'aberta':True,'equipe':True,'equipe_nome':'Lucas','saida':[]},
+           {'aberta':True,'equipe':True,'equipe_nome':'Lucas','saida':[{'texto':'É Maria da Silva.','por':'Lucas'}],'adicionais':{'nome_mae':'Maria da Silva'}},
+           {'aberta':True,'equipe':True,'saida':[]},
+           {'aberta':True,'equipe':False,'saida':[]}]
+  class Leitor:
+   def __init__(s,chat,context):s.chat=chat;s.ultima=0.0
+   def marcar_lido(s):pass
+   async def fixar_base(s):pass
+   async def pagina(s):return 'chat'
+   async def coletar(s,env):return roteiro.pop(0) if roteiro else []
+   async def coletar_sem_consumir(s,env):return False
+  class Botoes:
+   async def count(s):return 0
+  class Chat:
+   def get_by_role(s,*a,**k):return Botoes()
+  class Browser:
+   async def new_context(s,**k):return object()
+   async def close(s):pass
+  class PW:
+   async def __aenter__(s):return types.SimpleNamespace(chromium=types.SimpleNamespace(launch=s.launch))
+   async def __aexit__(s,*a):return False
+   async def launch(s,**k):return Browser()
+  async def abrir(context,timeout=None):return Chat()
+  async def pedir(chat,pedido,opcao,timeout,sistema):return 'atendente',None,None
+  async def enviar(chat,texto):enviados.append(texto)
+  async def registrar(situacao,mensagens,observacao=None,motivo=None):gravados.append((situacao,[dict(m) for m in mensagens],observacao));return True
+  async def controlar():return estados.pop(0) if estados else {'aberta':True,'equipe':False,'saida':[]}
+  def responder_ia(prompt,pedido,historico):
+   chamadas_ia.append((ia_boleto.aplicar_variaveis(prompt,pedido),[(h['de'],h['texto']) for h in historico]))
+   return {'mensagem':'Perfeito, obrigado!','situacao':'boleto_enviado','observacao':'ok'}
+  async def nada(*a):return None
+  modulos={'playwright':types.ModuleType('playwright'),'playwright.async_api':types.SimpleNamespace(async_playwright=PW),
+   'chat_browser':types.SimpleNamespace(CHROMIUM_ARGS=[],open_direct_chat=abrir),'digimais_proxy':types.SimpleNamespace(launch_options=lambda:{})}
+  job={'conversa_id':'c1','pedido':{'nome':'Ana','cpf':'00000000191','telefone':'71999990000'},'prompt':'Mãe: {{nome_mae}}','opcao_atendente':'a','max_turnos':5}
+  with patch.dict(sys.modules,modulos),patch.object(ia_boleto,'Leitor',Leitor),patch.object(ia_boleto,'pedir_atendente',pedir),\
+       patch.object(ia_boleto,'enviar',enviar),patch.object(ia_boleto.asyncio,'sleep',nada):
+   asyncio.run(ia_boleto.conversar(job,registrar=registrar,controlar=controlar,responder_ia=responder_ia,silencio=(0,0),
+    dormir=nada,controle_intervalo=0))
+  self.assertEqual(enviados,['É Maria da Silva.','Perfeito, obrigado!'])
+  self.assertEqual(len(chamadas_ia),1,'A IA só responde depois que a equipe devolve')
+  sistema,hist=chamadas_ia[0]
+  self.assertEqual(sistema,'Mãe: Maria da Silva','Dados adicionais lidos durante a conversa')
+  self.assertEqual(hist,[('atendente','Boa tarde, qual o nome da mãe?'),('equipe','É Maria da Silva.'),('atendente','Obrigado. Vou gerar o boleto.')])
+  situacao,mensagens,obs=gravados[-1]
+  self.assertEqual((situacao,obs),('boleto_enviado','ok'))
+  textos=[m['texto'] for m in mensagens if m['de']=='sistema']
+  self.assertTrue(any('Lucas assumiu a conversa' in t for t in textos));self.assertTrue(any('voltou para a IA' in t for t in textos))
+  self.assertEqual(next(m for m in mensagens if m['de']=='equipe')['por'],'Lucas')
 
 class Humano(unittest.TestCase):
  def test_partes(self):

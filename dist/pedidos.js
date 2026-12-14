@@ -671,17 +671,40 @@
     ${p.atendente?`<div><dt>Atendente</dt><dd>${esc(p.atendente)}</dd></div>`:''}
    </dl>`;
  }
+ // Dados adicionais do cliente: além do que a promotora enviou, o atendente acrescenta o que o banco pedir.
+ // A IA do boleto usa esses dados pelas variáveis {{nome_mae}}, {{email_2}}… (upgrade_atendimento_adicionais.sql).
+ const EXTRAS=[['nome_mae','Nome da mãe','maxlength="160" autocomplete="off"'],['nome_pai','Nome do pai','maxlength="160" autocomplete="off"'],
+  ['email_2','Segundo e-mail','type="email" maxlength="160" autocomplete="off"'],['telefone_2','Segundo telefone','inputmode="tel" maxlength="20" placeholder="(71) 99999-9999" autocomplete="off"'],
+  ['endereco_2','Segundo endereço','maxlength="300" placeholder="Rua, número, bairro, cidade/UF e CEP" autocomplete="off"'],['informacoes_adicionais','Outras informações','']];
+ const extras=p=>p.adicionais&&typeof p.adicionais==='object'?p.adicionais:{};
+ const temExtras=p=>EXTRAS.some(([k])=>extras(p)[k]);
+ const extraBotao=p=>`<button type="button" data-at-extra-toggle="${esc(p.id)}" aria-expanded="false">${temExtras(p)?'Editar dados adicionais':'Acrescentar dados do cliente'}</button>`;
+ function extrasBloco(p){
+  const d=extras(p),mostra=EXTRAS.filter(([k])=>d[k]);
+  const lista=mostra.length?`<dl class="atendimento-dados at-extras-lista">${mostra.map(([k,l])=>`<div${k==='informacoes_adicionais'||k==='endereco_2'?' class="at-extras-largo"':''}><dt>${l}</dt><dd>${esc(k==='telefone_2'?phone(d[k]):d[k])}</dd></div>`).join('')}</dl>`:'';
+  if(!open(p))return mostra.length?`<section class="at-extras"><h3>Dados adicionais</h3>${lista}</section>`:'';
+  const form=`<form class="at-extras-form" data-at-adicionais="${esc(p.id)}" hidden>
+   <p class="muted">O banco pediu algo além do padrão? Acrescente aqui. Os dados ficam no pedido e a IA do boleto também pode usá-los.</p>
+   <div class="at-extras-grid">${EXTRAS.map(([k,l,a])=>k==='informacoes_adicionais'
+    ?`<label class="field at-extras-largo">${l}<textarea name="${k}" maxlength="1000" rows="2">${esc(d[k]||'')}</textarea></label>`
+    :`<label class="field${k==='endereco_2'?' at-extras-largo':''}">${l}<input name="${k}" ${a} value="${esc(k==='telefone_2'&&d[k]?phone(d[k]):d[k]||'')}"></label>`).join('')}</div>
+   <div class="actions"><button type="submit" class="primary">Salvar dados adicionais</button><button type="button" data-at-extra-cancel>Cancelar</button><span class="muted" role="status"></span></div></form>`;
+  // Na fila, o botão fica ao lado de "Assumir pedido"; em atendimento, aqui.
+  return `<section class="at-extras">${mostra.length||p.status!=='aguardando'?`<div class="at-extras-head"><h3>Dados adicionais</h3>${p.status!=='aguardando'?extraBotao(p):''}</div>`:''}${lista}${form}</section>`;
+ }
  function renderDrawer(id,refresh){
   const p=fila.find(x=>x.id===id);if(!p){if(drawer.open)closeDrawer();return;}
   // Não apaga o que o atendente está digitando numa atualização automática.
+  if(refresh&&drawer.querySelector('form[data-at-adicionais]:not([hidden])')&&open(p))return;
   if(refresh&&(drawer.querySelector('form[data-at-answer]')||drawer.querySelector('details.at-revisao[open]'))&&open(p)&&p.status!=='aguardando')return;
   drawerId=id;
   drawer.innerHTML=`<header class="at-drawer-head"><div><span class="at-tag">${esc(kind(p))}</span><h2 id="atDrawerTitle">${esc(p.nome)}</h2><p class="at-cpf">${esc(cpfText(p.cpf))}</p></div>
    <div class="at-drawer-state">${pill(p)}<button type="button" class="at-close" data-at-close aria-label="Fechar">×</button></div></header>
    <div class="at-drawer-body">${detalhes(p)}
    ${p.observacao?`<p class="atendimento-obs"><b>Observação:</b> ${esc(p.observacao)}</p>`:''}
+   ${extrasBloco(p)}
    ${revisaoBloco(p)}
-   ${open(p)?(p.status==='aguardando'?`<div class="actions"><button type="button" class="primary" data-at-take="${esc(p.id)}">Assumir pedido</button><span class="muted">Assuma para responder.</span></div>`:answerForm(p))
+   ${open(p)?(p.status==='aguardando'?`<div class="actions"><button type="button" class="primary" data-at-take="${esc(p.id)}">Assumir pedido</button>${extraBotao(p)}<span class="muted">Assuma para responder.</span></div>`:answerForm(p))
     :`<div class="atendimento-final">${resultCell(p)}</div>`}
    ${open(p)&&p.status!=='aguardando'?`<div class="actions at-devolver"><button type="button" data-at-devolver="${esc(p.id)}">Devolver à fila</button><span class="muted">Outro atendente pode assumir.</span></div>`:''}</div>`;
   if(!drawer.open){if(typeof drawer.showModal==='function')drawer.showModal();else drawer.open=true;}
@@ -762,6 +785,13 @@
  drawer.addEventListener('click',e=>{
   const t=e.target.closest('button');if(!t)return;
   if(t.matches('[data-at-close]'))closeDrawer();
+  else if(t.dataset.atExtraToggle||t.matches('[data-at-extra-cancel]')){
+   const f=drawer.querySelector('form[data-at-adicionais]');if(!f)return;
+   f.hidden=t.matches('[data-at-extra-cancel]')?true:!f.hidden;
+   drawer.querySelectorAll('[data-at-extra-toggle]').forEach(b=>b.setAttribute('aria-expanded',String(!f.hidden)));
+   if(!f.hidden){f.querySelector('input,textarea')?.focus();f.scrollIntoView?.({block:'nearest'});}
+   else if(t.matches('[data-at-extra-cancel]'))renderDrawer(drawerId);
+  }
   else if(t.dataset.atTake)assumir(t);
   else if(t.dataset.atDevolver){t.disabled=true;devolver(t.dataset.atDevolver);}
   else if(t.dataset.atRevisaoRetirar){
@@ -771,6 +801,19 @@
   }
  });
  drawer.addEventListener('submit',async e=>{
+  const ex=e.target.closest('[data-at-adicionais]');
+  if(ex){
+   e.preventDefault();
+   const data=Object.fromEntries(new FormData(ex)),status=ex.querySelector('[role="status"]'),button=ex.querySelector('button[type="submit"]');
+   const dados=Object.fromEntries(EXTRAS.map(([k])=>[k,String(data[k]||'').trim()||null]));
+   if(dados.email_2&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(dados.email_2)){status.textContent='Confira o segundo e-mail.';ex.querySelector('[name="email_2"]').focus();return;}
+   if(dados.telefone_2&&!/^\d{10,13}$/.test(dados.telefone_2.replace(/\D/g,''))){status.textContent='O segundo telefone precisa ter DDD.';ex.querySelector('[name="telefone_2"]').focus();return;}
+   button.disabled=true;status.textContent='Salvando…';
+   try{await rpc('atendimento_adicionais',{p_id:ex.dataset.atAdicionais,p_dados:dados});
+    toast('Dados adicionais salvos.');ex.hidden=true;await loadFila();renderDrawer(ex.dataset.atAdicionais);}
+   catch(error){status.textContent=error.message||'Não foi possível salvar os dados adicionais.';button.disabled=false;}
+   return;
+  }
   const rv=e.target.closest('[data-at-revisao]');
   if(rv){
    e.preventDefault();
