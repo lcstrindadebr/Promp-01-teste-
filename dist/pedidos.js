@@ -108,7 +108,8 @@
  const baseIndividual=individualRecords;
  individualRecords=function(...args){
   const rows=baseIndividual(...args);
-  if(!saldoModule()||selectedService()!=='digimais_saldo_parcela')return rows;
+  // Fora do saldo (ex.: Consulta de margem), o filtro Digi+ / Master some.
+  if(!saldoModule()||selectedService()!=='digimais_saldo_parcela'){saldoFiltroBox.hidden=true;return rows;}
   const master=pedidos.filter(p=>p.modulo==='saldo'&&p.provedor==='master'&&!p.lote_id).map(masterRow);
   saldoContagem={digimais:rows.length,master:master.length};syncSaldoFiltro();
   // Filtro por banco: Todos (Digi+ e Master juntos), só Digi+ ou só Master.
