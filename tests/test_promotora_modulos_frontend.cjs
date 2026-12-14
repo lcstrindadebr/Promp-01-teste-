@@ -22,7 +22,8 @@ const json=body=>({ok:true,status:200,json:async()=>body,text:async()=>JSON.stri
  w.fetch=async(u,o)=>{u=String(u);const b=o?.body?JSON.parse(o.body):null;
   if(u.endsWith('/rpc/admin_promotora_modulos')){calls.push(['modulos',b]);if(b.p_input)state={...state,saque:b.p_input.saque,
     amigoz:b.p_input.amigoz_credencial?{credencial:'apoiarcred'}:null,simuladores:state.simuladores.map(s=>({...s,liberado:b.p_input.simuladores.includes(s.codigo)})),
-    ...('higienizacao' in b.p_input?{higienizacao:b.p_input.higienizacao}:{})};return json(state);}
+    ...('higienizacao' in b.p_input?{higienizacao:b.p_input.higienizacao}:{}),
+    ...(b.p_input.hig_cobranca?{hig_cobranca:{...state.hig_cobranca,...b.p_input.hig_cobranca}}:{})};return json(state);}
   if(u.includes('/api/admin/parceiros')){calls.push(['parceiros',u,b]);return json(b?{data:{}}:{data:[partner]});}
   if(u.endsWith('/rpc/painel_resumo'))return json({contagens:[],atencao:[],concluidas_hoje:{},campanhas_ativas:[]});
   return json([]);};
@@ -74,5 +75,28 @@ const json=body=>({ok:true,status:200,json:async()=>body,text:async()=>JSON.stri
  assert.equal(calls[0][0],'modulos');assert.equal(calls[0][1].p_input.higienizacao,false,'Bloqueio enviado');
  assert.equal(state.higienizacao,false);
  assert.equal(doc.querySelector('#pmHigBody').hidden,true,'Bloco volta ao aviso ao limpar');
+ assert.ok(!('hig_cobranca' in calls[0][1].p_input),'Banco sem preço por parceiro: nada enviado');
+
+ // Cobrança e preço por CPF da higienização, por promotora.
+ state={...state,higienizacao:true,hig_cobranca:{cobrar:null,preco:null,cobrar_empresa:false,preco_padrao:1}};
+ doc.querySelector('[data-edit-partner="u2"]').click();await tick(12);
+ assert.equal(hig.closest('[data-step="3"]')!==null,true,'Bloco na etapa 3');
+ assert.equal(doc.querySelector('#pmHigCob').hidden,false);
+ assert.equal(doc.querySelector('#pmHigCobrar').value,'');
+ assert.match(doc.querySelector('#pmHigCobInfo').textContent,/Sem cobrança/);
+ assert.match(doc.querySelector('#pmHigPreco').placeholder,/Padrão: R\$/);
+ doc.querySelector('#pmHigCobrar').value='sim';doc.querySelector('#pmHigCobrar').dispatchEvent(new w.Event('change',{bubbles:true}));
+ doc.querySelector('#pmHigPreco').value='0.35';doc.querySelector('#pmHigPreco').dispatchEvent(new w.Event('input',{bubbles:true}));
+ await tick(4);
+ assert.match(doc.querySelector('#pmHigCobInfo').textContent,/Cobrada.*0,35/);
+ assert.match(doc.querySelector('#partnerSummary').textContent,/Higienização de dados.*cobrada a R\$\s?0,35 por CPF/);
+ doc.querySelector('#pmHigPreco').value='0';
+ calls.length=0;doc.querySelector('#partnerForm').dispatchEvent(new w.Event('submit',{cancelable:true}));await tick(20);
+ assert.equal(calls.length,0,'Preço inválido não salva');
+ assert.match(doc.querySelector('#pmStatus').textContent,/R\$ 0,01/);
+ doc.querySelector('#pmHigPreco').value='0.35';
+ doc.querySelector('#partnerForm').dispatchEvent(new w.Event('submit',{cancelable:true}));await tick(20);
+ assert.deepEqual(calls[0][1].p_input.hig_cobranca,{cobrar:true,preco:0.35});
+ assert.equal(doc.querySelector('#pmHigCob').hidden,true,'Limpo ao terminar');
  console.log('promotora modulos frontend ok');
 })().catch(e=>{console.error(e);process.exit(1);});
