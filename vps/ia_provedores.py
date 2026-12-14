@@ -165,13 +165,14 @@ def erro_http(status, detalhe=''):
 
 
 def conversa(historico):
-    """Atendente → usuário; IA → assistente. Mensagens seguidas do mesmo lado viram uma."""
+    """Atendente → usuário; IA e equipe (quem assumiu a conversa, do nosso lado) → assistente.
+    Mensagens seguidas do mesmo lado viram uma."""
     saida = []
     for item in historico or []:
         texto = str((item or {}).get('texto') or '').strip()
-        if not texto or item.get('de') not in ('atendente', 'ia'):
+        if not texto or item.get('de') not in ('atendente', 'ia', 'equipe'):
             continue
-        papel = 'assistant' if item['de'] == 'ia' else 'user'
+        papel = 'assistant' if item['de'] in ('ia', 'equipe') else 'user'
         if saida and saida[-1]['role'] == papel:
             saida[-1]['content'] += '\n' + texto
         else:

@@ -7,14 +7,21 @@ o prompt escrito pela equipe em Administração › IA do boleto.
 O sistema não acrescenta nada ao prompt: os dados do cliente entram só onde o prompt tiver as
 variáveis {{nome}}, {{cpf}}, {{telefone}}, {{email}}, {{produto}}, {{convenio}},
 {{valor_parcela}}, {{data_nascimento}},
-{{endereco}} e {{cep}}. Fornecedor, modelo
-e chave: ia_provedores.py.
+{{endereco}} e {{cep}}; e os dados adicionais que o atendente da equipe acrescenta no Atendimento:
+{{nome_mae}}, {{nome_pai}}, {{email_2}}, {{telefone_2}}, {{endereco_2}} e {{informacoes_adicionais}}.
+Fornecedor, modelo e chave: ia_provedores.py.
+
+A equipe pode assumir a conversa (Administração › IA do boleto): a IA para de responder e o robô envia
+ao atendente do Digi+ as mensagens escritas no painel (Controle, a cada poucos segundos).
 """
 import asyncio, random, re, time
 import ia_provedores
 from ia_provedores import IAErro
 
-VARIAVEIS = ('nome', 'cpf', 'telefone', 'email', 'produto', 'convenio', 'valor_parcela', 'data_nascimento', 'endereco', 'cep')
+VARIAVEIS = ('nome', 'cpf', 'telefone', 'email', 'produto', 'convenio', 'valor_parcela', 'data_nascimento', 'endereco', 'cep',
+             'nome_mae', 'nome_pai', 'email_2', 'telefone_2', 'endereco_2', 'informacoes_adicionais')
+# Dados adicionais (pedidos.adicionais), acrescentados pela equipe no Atendimento.
+ADICIONAIS = ('nome_mae', 'nome_pai', 'email_2', 'telefone_2', 'endereco_2', 'informacoes_adicionais')
 
 
 def reais(valor):
@@ -50,6 +57,15 @@ def cep_fmt(valor):
     return f'{digitos[:5]}-{digitos[5:]}' if len(digitos) == 8 else ''
 
 
+def telefone_fmt(valor):
+    """'71988887777' → '(71) 98888-7777'; outro formato fica como está."""
+    texto = str(valor or '').strip()
+    d = re.sub(r'\D', '', texto)
+    if len(d) in (10, 11):
+        return f'({d[:2]}) {d[2:-4]}-{d[-4:]}'
+    return texto
+
+
 def endereco(d):
     """'Rua A, 123, Apto 2 - Centro, Salvador/BA - CEP 40000-000' (só as partes preenchidas)."""
     t = lambda k: re.sub(r'\s+', ' ', str(d.get(k) or '')).strip()
@@ -70,7 +86,16 @@ def valores(pedido):
             'convenio': pedido.get('convenio'), 'valor_parcela': reais(pedido.get('valor_parcela')),
             'data_nascimento': data_br(pedido.get('data_nascimento') or dados.get('data_nascimento')),
             'endereco': pedido.get('endereco') if isinstance(pedido.get('endereco'), str) else endereco(dados),
-            'cep': cep_fmt(pedido.get('cep') or dados.get('cep'))}
+            'cep': cep_fmt(pedido.get('cep') or dados.get('cep')),
+            **adicionais(pedido)}
+
+
+def adicionais(pedido):
+    """Dados adicionais do pedido (ou, no chat de teste, os campos do cliente de teste)."""
+    extra = pedido.get('adicionais') if isinstance(pedido.get('adicionais'), dict) else {}
+    saida = {k: re.sub(r'\s+', ' ', str(pedido.get(k) or extra.get(k) or '')).strip() for k in ADICIONAIS}
+    saida['telefone_2'] = telefone_fmt(saida['telefone_2'])
+    return saida
 
 
 def aplicar_variaveis(prompt, pedido):
@@ -79,7 +104,7 @@ def aplicar_variaveis(prompt, pedido):
     def troca(m):
         nome = m.group(1).lower()
         return str(dados.get(nome) or '') if nome in VARIAVEIS else m.group(0)
-    return re.sub(r'\{\{\s*([A-Za-z_]+)\s*\}\}', troca, prompt or '')
+    return re.sub(r'\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}', troca, prompt or '')
 
 
 def responder(prompt, pedido, historico, *, config=None):
@@ -293,11 +318,53 @@ class Cancelada(Exception):
     """A equipe cancelou o teste (ou a conversa já foi encerrada no banco): fecha o chat sem gravar."""
 
 
-async def conversar(job, *, registrar, responder_ia=responder, timeout=60000,
+class Controle:
+    """Lê do banco, a cada poucos segundos (ia_boleto_controle), se a conversa continua aberta, se a equipe
+    assumiu, as mensagens da equipe a enviar e os dados adicionais atuais do pedido.
+    Sem a função no banco ou com a rede instável, a conversa segue só com a IA."""
+    def __init__(self, consultar, pedido, sistema, intervalo=3):
+        self.consultar, self.pedido, self.sistema, self.intervalo = consultar, pedido, sistema, intervalo
+        self.equipe = False; self.voltou = False; self.fila = []; self.proxima = 0.0
+
+    async def atualizar(self, forcar=False):
+        agora = time.monotonic()
+        if not self.consultar or (not forcar and agora < self.proxima):
+            return
+        self.proxima = agora + self.intervalo
+        try:
+            estado = await self.consultar()
+        except Exception:
+            return
+        if not isinstance(estado, dict):
+            return
+        if estado.get('aberta') is False:
+            raise Cancelada()
+        if isinstance(estado.get('adicionais'), dict):
+            self.pedido['adicionais'] = estado['adicionais']
+        equipe = bool(estado.get('equipe'))
+        if equipe != self.equipe:
+            self.equipe = equipe
+            if equipe:
+                self.sistema(f'{estado.get("equipe_nome") or "A equipe"} assumiu a conversa. A IA parou de responder.')
+            else:
+                self.voltou = True
+                self.sistema('A conversa voltou para a IA.')
+        for m in estado.get('saida') or []:
+            texto = str((m or {}).get('texto') or '').strip() if isinstance(m, dict) else ''
+            if texto:
+                self.fila.append({'texto': texto, 'por': m.get('por')})
+
+    def retirar(self):
+        fila, self.fila = self.fila, []
+        return fila
+
+
+async def conversar(job, *, registrar, controlar=None, responder_ia=responder, timeout=60000,
                     espera_atendente=None, silencio=(6, 12), sem_resposta=1800, sinal=60,
-                    cutucar=(600, 900), dormir=asyncio.sleep):
+                    cutucar=(600, 900), dormir=asyncio.sleep, controle_intervalo=3):
     """Uma conversa completa. registrar(situacao, mensagens, observacao) grava o andamento e o desfecho
-    e devolve False quando a conversa não está mais aberta no banco (cancelada pela equipe)."""
+    e devolve False quando a conversa não está mais aberta no banco (cancelada pela equipe).
+    controlar() devolve o estado lido por Controle (equipe no comando, mensagens dela, dados adicionais)."""
     from playwright.async_api import async_playwright
     from chat_browser import CHROMIUM_ARGS, open_direct_chat
     from digimais_proxy import launch_options
@@ -336,11 +403,26 @@ async def conversar(job, *, registrar, responder_ia=responder, timeout=60000,
             sistema(f'Pedido de atendente enviado. Aguardando até {espera_atendente // 60} minutos.')
             await gravar('em_andamento')
             enviados, turnos, entrou = [], 0, False
+            controle = Controle(controlar, pedido, sistema, controle_intervalo)
             espera = time.monotonic() + espera_atendente  # o especialista pode demorar a entrar
             proximo_oi = time.monotonic() + random.uniform(*cutucar)
             pendentes = []
             quieto_por = random.uniform(*silencio)
             while True:
+                # A equipe no comando: envia o que ela escreveu no painel; a IA não responde.
+                await controle.atualizar()
+                for m in controle.retirar():
+                    await enviar(chat, m['texto']); enviados.append(m['texto'])
+                    historico.append({'de': 'equipe', 'texto': m['texto'], 'por': m.get('por'), 'em': time.time()})
+                    await gravar('em_andamento')
+                if controle.equipe:
+                    pendentes = []; espera = time.monotonic() + sem_resposta
+                elif controle.voltou:
+                    controle.voltou = False
+                    ultima = next((h for h in reversed(historico) if h['de'] != 'sistema'), None)
+                    if ultima and ultima['de'] == 'atendente':
+                        pendentes.append(ultima['texto'])  # a IA responde ao que ficou sem resposta
+                    await gravar('em_andamento')
                 novas = await leitor.coletar(enviados)
                 humanas = []
                 for texto in novas:
@@ -360,19 +442,31 @@ async def conversar(job, *, registrar, responder_ia=responder, timeout=60000,
                 if FIM_CHAT.search(pagina) or await chat.get_by_role('button', name='Novo Chat', exact=True).count():
                     return await gravar('encerrado', 'O chat foi encerrado pelo Digi+ antes de confirmar o boleto.')
                 quieto = time.monotonic() - leitor.ultima >= quieto_por
-                if pendentes and quieto:
+                if pendentes and quieto and not controle.equipe:
                     pendentes = []; quieto_por = random.uniform(*silencio)
                     resposta = await asyncio.to_thread(responder_ia, job['prompt'], pedido,
                                                        [h for h in historico if h['de'] != 'sistema'])
+                    await controle.atualizar(forcar=True)
+                    if controle.equipe:
+                        sistema('A equipe assumiu enquanto a IA escrevia: a resposta da IA não foi enviada.')
+                        await gravar('em_andamento')
+                        continue
                     # Mensagens curtas, uma de cada vez, com pausa aleatória (leitura + digitação).
+                    assumiu = False
                     for i, parte in enumerate(partes(resposta['mensagem'])):
                         await dormir(pausa_digitando(parte, i == 0))
                         if i and await leitor.coletar_sem_consumir(enviados):
                             break  # o atendente escreveu no meio: a IA lê antes de continuar
+                        await controle.atualizar(forcar=True)
+                        if controle.equipe:
+                            assumiu = True
+                            break  # a equipe assumiu no meio da resposta
                         await enviar(chat, parte)
                         enviados.append(parte)
                         historico.append({'de': 'ia', 'texto': parte, 'em': time.time()})
                         await gravar('em_andamento')
+                    if assumiu:
+                        continue
                     if resposta['mensagem']:
                         turnos += 1
                     if resposta['situacao'] != 'conversando':
@@ -382,9 +476,9 @@ async def conversar(job, *, registrar, responder_ia=responder, timeout=60000,
                         return await gravar('encaminhar_humano', 'Limite de mensagens da IA atingido sem confirmar o boleto.')
                     await gravar('em_andamento')
                     espera = time.monotonic() + sem_resposta
-                elif not pendentes and time.monotonic() > espera:
+                elif not pendentes and not controle.equipe and time.monotonic() > espera:
                     return await gravar('encaminhar_humano', 'O atendente não respondeu no prazo.')
-                elif not entrou and not pendentes and time.monotonic() >= proximo_oi:
+                elif not entrou and not pendentes and not controle.equipe and time.monotonic() >= proximo_oi:
                     # Fila de atendentes ocupados: um "Oi?" a cada 10-15 minutos mantém o chat aberto.
                     await enviar(chat, 'Oi?'); enviados.append('Oi?')
                     sistema('Ainda sem atendente: o robô enviou "Oi?" para manter o chat aberto.')
@@ -421,10 +515,12 @@ async def _vaga(request, n, intervalo):
             if motivo:
                 dados['p_motivo'] = motivo
             return await asyncio.to_thread(request, 'rpc/ia_boleto_registrar', dados)
+        async def controlar(conversa=conversa):
+            return await asyncio.to_thread(request, 'rpc/ia_boleto_controle', {'p_conversa': conversa})
         tipo = 'teste' if job.get('teste') else 'conversa'
         print(f'IA BOLETO | vaga {n + 1} | pedido {job["pedido"]["id"]} | {tipo} iniciada', flush=True)
         try:
-            await conversar(job, registrar=registrar)
+            await conversar(job, registrar=registrar, controlar=controlar)
         except Cancelada:
             print(f'IA BOLETO | vaga {n + 1} | pedido {job["pedido"]["id"]} | cancelada pela equipe', flush=True)
             continue
