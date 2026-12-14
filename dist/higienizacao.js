@@ -289,9 +289,11 @@
  // ---------- Administração › Higienização ----------
  const painel=$('#settings-higienizacao');if(!painel)return;
  painel.innerHTML=`<section class="card hig-admin"><div class="heading"><div><span class="section-kicker">EQUIPE APOIARCRED</span><h2>Higienização de dados</h2>
- <p>Com o módulo ligado, as empresas higienizam CPFs. O preço por consulta fica em Cobrança.</p></div><span id="higAdmEstado" class="pill">Carregando…</span></div>
+ <p>Com o módulo ligado, as empresas higienizam CPFs. O preço padrão vale para todas; em Parceiros você pode dar um preço próprio a cada promotora.</p></div><span id="higAdmEstado" class="pill">Carregando…</span></div>
  <div class="hig-adm-linha"><label class="hig-switch"><input type="checkbox" id="higAdmAtivo"><span>Módulo ligado</span></label>
   <div><label class="field" for="higAdmTtl">Guardar resultado</label><select id="higAdmTtl"><option value="30">30 dias</option><option value="60">60 dias</option><option value="90">90 dias</option><option value="180">180 dias</option><option value="365">365 dias</option></select></div>
+  <form id="higAdmPrecoForm" class="hig-adm-preco"><label class="field" for="higAdmPreco">Preço padrão por CPF (R$)</label>
+   <div class="hig-adm-preco-linha"><input id="higAdmPreco" type="number" min="0.01" max="100000" step="0.01" inputmode="decimal" required><button type="submit">Salvar preço</button></div></form>
   <div class="hig-adm-info" id="higAdmInfo"></div></div></section>
  <section class="card hig-admin"><div class="heading"><div><span class="section-kicker">API · FICA SÓ NA VPS</span><h2>Requisição</h2>
  <p>Só o método e o endereço são obrigatórios. O sistema troca <code class="hig-var">{{cpf}}</code> pelo CPF de cada consulta. Autorização, cabeçalhos e corpo, só se a API pedir.</p></div></div>
@@ -393,11 +395,19 @@
  async function salvarDb(dados){try{desenharAdmin(await rpc('admin_higienizacao_config',{p_input:dados}));toast('Configuração salva.');}catch(error){toast(error.message);carregarAdmin();}}
  $('#higAdmAtivo').onchange=e=>salvarDb({ativo:e.target.checked});
  $('#higAdmTtl').onchange=e=>salvarDb({ttl_dias:Number(e.target.value)});
+ // Preço padrão da higienização (o mesmo campo de Administração › Cobrança).
+ $('#higAdmPrecoForm').onsubmit=async e=>{e.preventDefault();
+  const v=Number($('#higAdmPreco').value);
+  if(!(v>=0.01&&v<=100000))return toast('Informe um preço por CPF entre R$ 0,01 e R$ 100.000.');
+  const b=e.submitter||$('#higAdmPrecoForm button');b.disabled=true;
+  try{await rpc('admin_cobranca_config',{p_precos:{higienizacao:v}});toast('Preço da higienização salvo: '+money(v)+' por CPF.');$('#higAdmPreco').blur();carregarAdmin();}
+  catch(error){toast(error.message);}finally{b.disabled=false;}};
  function desenharAdmin(c){
   $('#higAdmAtivo').checked=!!c.ativo;$('#higAdmTtl').value=String(c.ttl_dias);
   if(![...$('#higAdmTtl').options].some(o=>o.value===String(c.ttl_dias)))$('#higAdmTtl').add(new Option(c.ttl_dias+' dias',String(c.ttl_dias),true,true));
   const pill=$('#higAdmEstado');pill.textContent=c.ativo?'Ligado':'Desligado';pill.className='pill '+(c.ativo?'ok':'');
-  $('#higAdmInfo').innerHTML=`<span><b>${money(c.preco)}</b> por CPF (Cobrança)</span><span><b>${num(c.fila)}</b> na fila · <b>${num(c.processando)}</b> consultando</span><span><b>${num(c.hoje)}</b> consultas hoje</span>`;
+  if(document.activeElement!==$('#higAdmPreco'))$('#higAdmPreco').value=c.preco??'';
+  $('#higAdmInfo').innerHTML=`<span><b>${num(c.fila)}</b> na fila · <b>${num(c.processando)}</b> consultando</span><span><b>${num(c.hoje)}</b> consultas hoje</span>`;
  }
  async function carregarAdmin(){
   if(!isAdmin()||painel.hidden)return;
