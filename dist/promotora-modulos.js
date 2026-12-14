@@ -1,4 +1,5 @@
-// Tela de Parceiros (equipe ApoiarCred): Saque complementar, simuladores, API Amigoz e Higienização de dados de cada promotora.
+// Tela de Parceiros (equipe ApoiarCred): Saque complementar, simuladores, API Amigoz e Higienização de dados
+// (liberação, cobrança e preço por CPF) de cada promotora.
 // Fase 1b do plano diretor (seção 16.1). Lê e grava em public.admin_promotora_modulos, que confere
 // no banco que quem chama é da equipe. Carrega depois de partners.js.
 (()=>{
@@ -21,6 +22,13 @@
  <div id="pmHigBody" hidden>
   <label class="portal-enable"><input type="checkbox" id="pmHig"> Liberar o módulo Higienização de dados</label>
   <small class="muted">Desmarcado, o módulo some para a promotora e o banco recusa as consultas de higienização dela.</small>
+  <div id="pmHigCob" hidden>
+   <label class="field" for="pmHigCobrar">Cobrança por consulta</label>
+   <select id="pmHigCobrar"><option value="">Seguir a empresa em Cobrança</option><option value="sim">Cobrar desta promotora</option><option value="nao">Não cobrar desta promotora</option></select>
+   <label class="field" for="pmHigPreco">Preço por CPF (R$)</label>
+   <input id="pmHigPreco" type="number" min="0.01" max="100000" step="0.01" inputmode="decimal">
+   <small id="pmHigCobInfo" class="muted"></small>
+  </div>
  </div>`;
  box.after(hig);
  let state=null,tenant=null,generation=0;
@@ -31,7 +39,7 @@
   generation++;state=null;tenant=null;
   $('#pmBody').hidden=true;$('#pmHint').hidden=false;$('#pmStatus').textContent='';
   $('#pmHint').textContent='Salve o parceiro para liberar o Saque complementar.';
-  $('#pmHigBody').hidden=true;$('#pmHigHint').hidden=false;$('#pmHigHint').textContent='Salve o parceiro para liberar a Higienização de dados.';
+  $('#pmHigBody').hidden=true;$('#pmHigCob').hidden=true;$('#pmHigHint').hidden=false;$('#pmHigHint').textContent='Salve o parceiro para liberar a Higienização de dados.';
  }
  // A pendência do Amigoz depende da API escolhida aqui, antes de salvar.
  function pendencia(s){
@@ -63,6 +71,9 @@
    // Banco sem a liberação da higienização (atualização pendente): o bloco fica oculto e nada é gravado.
    const hasHig=typeof data.higienizacao==='boolean';hig.hidden=!hasHig;
    if(hasHig){$('#pmHig').checked=data.higienizacao;$('#pmHigHint').hidden=true;$('#pmHigBody').hidden=false;}
+   // Cobrança da higienização por promotora (banco sem a atualização: os campos ficam ocultos).
+   const cob=data.hig_cobranca;$('#pmHigCob').hidden=!cob;
+   if(cob){$('#pmHigCobrar').value=cob.cobrar===true?'sim':cob.cobrar===false?'nao':'';$('#pmHigPreco').value=cob.preco??'';higInfo();}
   }catch(error){
    if(mine!==generation)return;
    $('#pmHigHint').textContent='Não foi possível carregar a liberação.';
@@ -75,6 +86,11 @@
    simuladores:[...$('#pmSims').querySelectorAll('[data-pm-sim]:checked')].map(b=>b.value),
    amigoz_credencial:$('#pmAmigozCred').value||null};
   if(typeof state.higienizacao==='boolean')input.higienizacao=$('#pmHig').checked;
+  if(state.hig_cobranca){
+   const v=$('#pmHigCobrar').value,raw=$('#pmHigPreco').value.trim(),preco=raw===''?null:Number(raw);
+   if(preco!==null&&!(preco>=0.01&&preco<=100000)){$('#pmStatus').textContent='O preço por CPF da higienização vai de R$ 0,01 a R$ 100.000,00. Deixe vazio para usar o padrão.';return false;}
+   input.hig_cobranca={cobrar:v==='sim'?true:v==='nao'?false:null,preco};
+  }
   if(input.saque&&!input.simuladores.length){$('#pmStatus').textContent='Marque ao menos um banco ou desligue o Saque complementar.';return false;}
   $('#pmStatus').textContent='Salvando a liberação…';
   try{
@@ -82,6 +98,18 @@
    $('#pmStatus').textContent='';return true;
   }catch(error){$('#pmStatus').textContent='Não foi possível salvar a liberação: '+(error.message||'erro');return false;}
  }
+ const brl=v=>Number(v).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+ // Explica o que vale com as escolhas atuais: cobrada ou não, e por qual preço.
+ function higInfo(){
+  const cob=state?.hig_cobranca;if(!cob)return;
+  const v=$('#pmHigCobrar').value,raw=$('#pmHigPreco').value.trim();
+  const cobra=v==='sim'||(v===''&&cob.cobrar_empresa);
+  const preco=raw!==''&&Number(raw)>0?Number(raw):cob.preco_padrao;
+  $('#pmHigPreco').placeholder=cob.preco_padrao!=null?'Padrão: '+brl(cob.preco_padrao):'';
+  $('#pmHigCobInfo').textContent=(cobra?`Cobrada: cada CPF novo gasta 1 crédito, vendido a ${preco!=null?brl(preco):'—'} no Pix.`:'Sem cobrança: a promotora consulta sem créditos.')
+   +(v===''?` Hoje a empresa ${cob.cobrar_empresa?'é':'não é'} cobrada em Administração › Cobrança.`:'')+' Vazio usa o preço padrão de Cobrança.';
+ }
+ $('#pmHigCobrar').onchange=higInfo;$('#pmHigPreco').oninput=higInfo;
  $('#pmSaque').onchange=render;$('#pmAmigozCred').onchange=render;
 
  // Editar abre a liberação; limpar ou criar volta ao aviso.

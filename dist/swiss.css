@@ -995,6 +995,7 @@ button.hig-var{cursor:pointer}
 .hig-preview b{color:#A8E6C6}
 .hig-admin h3{margin:18px 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--c-text-2)}
 .hig-adm-linha{display:flex;gap:24px;align-items:flex-end;flex-wrap:wrap}
+.hig-adm-preco-linha{display:flex;gap:8px}.hig-adm-preco-linha input{max-width:140px}
 .hig-adm-info{display:flex;gap:18px;flex-wrap:wrap;font-size:13px;color:var(--c-text-2)}
 .hig-switch{display:inline-flex;align-items:center;gap:8px;font-weight:600}
 @media (max-width:760px){.hig-previa-grid,.hig-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.hig-kv{grid-template-columns:1fr 1fr}.hig-best{flex-direction:column;align-items:flex-start}.hig-best-lado{align-items:flex-start;text-align:left}}

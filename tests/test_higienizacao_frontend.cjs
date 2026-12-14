@@ -112,6 +112,13 @@ const parceiro={role:'partner',active:true,services:[],tenant:{permissions:['hig
  const A=load(adm);login(A.run,{role:'admin',active:true,services:[],tenant:{permissions:['higienizacao.consultar']}});await tick();
  assert.equal(A.doc.querySelector('#settings-tab-higienizacao').hidden,false,'Equipe vê a aba');
  A.run(`navigate('admin');switchSettings('higienizacao');`);await tick();
+ assert.equal(A.doc.querySelector('#higAdmPreco').value,'0.9','Preço padrão editável na tela');
+ A.doc.querySelector('#higAdmPreco').value='0';
+ A.doc.querySelector('#higAdmPrecoForm').dispatchEvent(new A.w.Event('submit',{cancelable:true}));await tick();
+ assert.ok(!adm.calls?.admin_cobranca_config,'Preço inválido não é enviado');
+ A.doc.querySelector('#higAdmPreco').value='0.45';
+ A.doc.querySelector('#higAdmPrecoForm').dispatchEvent(new A.w.Event('submit',{cancelable:true}));await tick();
+ assert.deepEqual(adm.calls.admin_cobranca_config,[{p_precos:{higienizacao:0.45}}],'Salva o preço padrão');
  assert.equal(A.doc.querySelector('#higBlocos').children.length,0,'Sem autorização, cabeçalho nem corpo por padrão');
  assert.equal(A.doc.querySelector('[data-hig-add="corpo"]').hidden,true,'Corpo só com POST');
  A.doc.querySelector('#higUrl').value='https://api.exemplo.com/v1/';

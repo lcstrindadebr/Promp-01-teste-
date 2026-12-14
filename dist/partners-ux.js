@@ -3,7 +3,7 @@
 // Carrega depois de partners.js, promotora-modulos.js e promotora-margem.js.
 (()=>{
  const form=$('#partnerForm'),list=$('#partnerSummary'),step=$('#partnerStepModules');if(!form||!list||!step)return;
- for(const id of ['partnerModules','partnerMargem','partnerSaque']){const box=document.getElementById(id);if(box)step.appendChild(box);}
+ for(const id of ['partnerModules','partnerMargem','partnerSaque','partnerHigienizacao']){const box=document.getElementById(id);if(box)step.appendChild(box);}
  const checked=id=>!!document.getElementById(id)?.checked;
  const value=id=>document.getElementById(id)?.value;
  const item=(on,title,detail)=>`<li class="${on?'on':'off'}"><strong>${escapeHTML(title)}</strong><span>${escapeHTML(detail)}</span></li>`;
@@ -13,6 +13,12 @@
    const parts=[checked('partnerIndividual-'+id)?'individual':'',checked('partnerCampaign-'+id)?'em lote':''].filter(Boolean);
    return item(on,label,on?(parts.length?'Consultas '+parts.join(' e '):'Liberado, sem consultas marcadas'):'Não liberado');
   }).join('');
+ }
+ function higItem(editing){
+  if($('#pmHigBody')?.hidden!==false)return item(false,'Higienização de dados',editing?'Carregando…':'Configure depois de criar o parceiro');
+  if(!checked('pmHig'))return item(false,'Higienização de dados','Não liberada');
+  const info=$('#pmHigCob')?.hidden===false?$('#pmHigCobInfo')?.textContent||'':'';
+  return item(true,'Higienização de dados',info.startsWith('Cobrada')?'Liberada · cobrada'+(info.match(/R\$\s?[\d.,]+/)?' a '+info.match(/R\$\s?[\d.,]+/)[0]+' por CPF':''):info.startsWith('Sem cobrança')?'Liberada · sem cobrança':'Liberada');
  }
  function render(){
   const editing=!!value('partnerEditId'),active=checked('partnerActive');
@@ -32,11 +38,12 @@
     :item(false,'Saque complementar',editing?'Carregando…':'Configure depois de criar o parceiro'),
    margem?item(true,'Margem por convênio',margem):'',
    saqueConv?item(true,'Saque por convênio',saqueConv):'',
-   item(checked('partnerIntegrations'),'API e webhooks',checked('partnerIntegrations')?'Liberados':'Não liberados'),
+   higItem(editing),
+   item(checked('partnerIntegrations'),'API e webhooks',(checked('partnerIntegrations')?'Liberados':'Não liberados')+' · etapa 4'),
   ].join('');
  }
  form.addEventListener('input',render);form.addEventListener('change',render);
- for(const id of ['pmSims','pmBody','pmgCount','psqCount','psqBody','partnerEditId']){const el=document.getElementById(id);if(el)new MutationObserver(render).observe(el,{childList:true,subtree:true,attributes:true,characterData:true});}
+ for(const id of ['pmSims','pmBody','pmgCount','psqCount','psqBody','partnerEditId','pmHigBody','pmHigCobInfo']){const el=document.getElementById(id);if(el)new MutationObserver(render).observe(el,{childList:true,subtree:true,attributes:true,characterData:true});}
  const baseClear=clearPartnerForm;clearPartnerForm=function(...args){const r=baseClear(...args);render();return r;};
  const baseList=$('#partnerList').onclick;
  $('#partnerList').onclick=e=>{const r=baseList?.(e);if(e.target.dataset?.editPartner){render();$('.partner-editor')?.scrollIntoView({behavior:'smooth',block:'start'});}return r;};
