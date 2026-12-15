@@ -59,7 +59,7 @@ def _final(valor):
 def publico(config):
     """O que o painel vê. Segredos: só se existem e os 4 últimos caracteres."""
     if not config:
-        return {'configurada': False, 'metodo': 'GET', 'url': '', 'auth': None, 'cabecalhos': [], 'corpo': None, 'timeout': 30}
+        return {'configurada': False, 'metodo': 'GET', 'url': '', 'auth': None, 'cabecalhos': [], 'corpo': None, 'timeout': 30, 'intervalo': 0}
     auth = config.get('auth')
     vista = None
     if auth:
@@ -73,7 +73,8 @@ def publico(config):
     cabecalhos = [{'nome': c['nome'], 'secreto': True, 'final': _final(c['valor'])} if SENSIVEL.search(c['nome'])
                   else {'nome': c['nome'], 'valor': c['valor']} for c in config.get('cabecalhos') or []]
     return {'configurada': True, 'metodo': config['metodo'], 'url': config['url'], 'auth': vista,
-            'cabecalhos': cabecalhos, 'corpo': config.get('corpo'), 'timeout': config.get('timeout', 30)}
+            'cabecalhos': cabecalhos, 'corpo': config.get('corpo'), 'timeout': config.get('timeout', 30),
+            'intervalo': config.get('intervalo', 0)}
 
 
 def _texto(valor, nome, maximo, vazio=False):
@@ -108,6 +109,13 @@ def validar(payload, anterior=None):
         timeout = 0
     if not 5 <= timeout <= 120:
         raise HigErro('Tempo limite de 5 a 120 segundos.')
+    # Intervalo entre uma consulta e outra (segundos). 0 = sem espera, até 4 consultas ao mesmo tempo.
+    try:
+        intervalo = round(float(payload.get('intervalo') or 0), 1)
+    except (TypeError, ValueError):
+        intervalo = -1
+    if not 0 <= intervalo <= 300:
+        raise HigErro('Intervalo entre consultas de 0 a 300 segundos.')
 
     auth = None
     pedido = payload.get('auth')
@@ -162,7 +170,8 @@ def validar(payload, anterior=None):
     tudo = url + ''.join(c['valor'] for c in cabecalhos) + (corpo or '')
     if '{{cpf}}' not in tudo and '{{cpf_formatado}}' not in tudo:
         raise HigErro('Coloque {{cpf}} ou {{cpf_formatado}} na URL, num cabeçalho ou no corpo.')
-    return {'metodo': metodo, 'url': url, 'auth': auth, 'cabecalhos': cabecalhos, 'corpo': corpo, 'timeout': timeout}
+    return {'metodo': metodo, 'url': url, 'auth': auth, 'cabecalhos': cabecalhos, 'corpo': corpo, 'timeout': timeout,
+            'intervalo': intervalo}
 
 
 def salvar(payload):
@@ -533,19 +542,24 @@ def normalizar(dados, cpf, hoje=None):
 # ---------------------------------------------------------------- robô
 
 async def loop(request, intervalo=10, simultaneas=4):
-    """Pega até `simultaneas` consultas por vez (avulsas antes dos lotes) e grava o resultado."""
+    """Pega consultas da fila (avulsas antes dos lotes) e grava o resultado.
+    Sem intervalo configurado: até `simultaneas` ao mesmo tempo. Com intervalo: uma por vez,
+    esperando o intervalo entre o fim de uma consulta e o início da próxima."""
     while True:
-        try:
-            trabalhos = await asyncio.to_thread(request, 'rpc/higienizacao_proximo', {'p_limite': simultaneas})
-        except Exception:
-            trabalhos = None
-        if not trabalhos:
-            await asyncio.sleep(intervalo); continue
         try:
             config = ler()
         except HigErro:
             config = None
+        espera = float((config or {}).get('intervalo') or 0)
+        try:
+            trabalhos = await asyncio.to_thread(request, 'rpc/higienizacao_proximo', {'p_limite': 1 if espera else simultaneas})
+        except Exception:
+            trabalhos = None
+        if not trabalhos:
+            await asyncio.sleep(intervalo); continue
         await asyncio.gather(*(_processar(request, config, t) for t in trabalhos))
+        if espera:
+            await asyncio.sleep(espera)
 
 
 async def _processar(request, config, trabalho):

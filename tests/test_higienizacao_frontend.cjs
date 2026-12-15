@@ -111,13 +111,17 @@ const parceiro={role:'partner',active:true,services:[],tenant:{permissions:['hig
  doc.querySelector('#higLoteDetalhe [data-hig-exportar]').click();await tick(20);
  assert.equal(baixados.length,1,'Baixou a planilha');
  assert.deepEqual(s.calls.higienizacao_lote_exportar.map(c=>c.p_offset),[0,1],'Busca as páginas');
- const R=baixados[0].abas.Resumo,T=baixados[0].abas.Telefones;
+ const R=baixados[0].abas.Resumo,C=baixados[0].abas.Celulares,F=baixados[0].abas.Fixos,col=n=>R[0].indexOf(n);
  assert.equal(baixados[0].n,'higienizacao-Base-teste.xlsx');
- assert.equal(R.length,3);assert.deepEqual(R[1].slice(0,8),['529.982.247-25','Ana','02/05/1980','Concluída','71991112222','Ótimo',85,'Sim']);
- assert.equal(R[1][R[0].indexOf('Telefone 2')],'1133334444');assert.equal(R[1][R[0].indexOf('E-mail')],'ana@exemplo.com');
- assert.match(R[1][R[0].indexOf('Endereço')],/RUA DAS FLORES, 10 · SALVADOR\/BA · 40000-000/);
- assert.match(R[2][3],/Sem dados · A API não trouxe/);
- assert.equal(T.length,3);assert.deepEqual(T[2].slice(2,8),[2,'1133334444','Fixo',10,'Descartar','01/2010']);assert.match(T[1][8],/Nenhuma outra pessoa usa o número; Celular/);
+ assert.deepEqual(Object.keys(baixados[0].abas),['Resumo','Celulares','Fixos'],'Uma aba por tipo de telefone');
+ assert.equal(R.length,3);assert.deepEqual(R[1].slice(0,9),['529.982.247-25','Ana','02/05/1980','Concluída','71991112222','Celular','Ótimo',85,'Sim']);
+ assert.equal(R[1][col('Melhor celular')],'71991112222');assert.equal(R[1][col('Selo do celular')],'Ótimo');
+ assert.equal(R[1][col('Melhor fixo')],'1133334444');assert.equal(R[1][col('Selo do fixo')],'Descartar');
+ assert.equal(R[1][col('Celulares')],1);assert.equal(R[1][col('Fixos')],1);assert.equal(R[1][col('E-mail')],'ana@exemplo.com');
+ assert.match(R[1][col('Endereço')],/RUA DAS FLORES, 10 · SALVADOR\/BA · 40000-000/);
+ assert.match(R[2][3],/Sem dados · A API não trouxe/);assert.equal(R[2][col('Celulares')],0);
+ assert.deepEqual(C.slice(1).map(l=>l[3]),['71991112222']);assert.match(C[1][7],/Nenhuma outra pessoa usa o número; Celular/);
+ assert.deepEqual(F[1].slice(2,7),[1,'1133334444',10,'Descartar','01/2010']);
  doc.querySelector('[data-hig-voltar]').click();await tick();
  assert.match(doc.querySelector('#higLotesRows').textContent,/Base teste/);
  doc.querySelector('#higLotesRows [data-hig-exportar="l1"]').click();await tick(20);
@@ -151,12 +155,15 @@ const parceiro={role:'partner',active:true,services:[],tenant:{permissions:['hig
  A.doc.querySelector('[data-bloco="cab"] [data-f="valor"]').value='painel';
  A.doc.querySelector('#higReq').dispatchEvent(new A.w.Event('submit',{cancelable:true}));await tick();
  const salvo=adm.vps.find(v=>v.u.endsWith('/config')).body;
- assert.deepEqual(salvo,{metodo:'GET',url:'https://api.exemplo.com/v1/{{cpf}}',timeout:30,auth:{tipo:'header',nome:'x-api-key',valor:'segredo-1234567890'},
+ assert.deepEqual(salvo,{metodo:'GET',url:'https://api.exemplo.com/v1/{{cpf}}',timeout:30,intervalo:0,auth:{tipo:'header',nome:'x-api-key',valor:'segredo-1234567890'},
   cabecalhos:[{nome:'X-Origem',valor:'painel'}],corpo:null});
  assert.match(A.doc.querySelector('[data-bloco="auth"] [data-f="valor"]').placeholder,/termina em 7890/,'Chave salva aparece mascarada');
- // Salvar de novo sem digitar a chave: envia null (a VPS mantém a salva).
+ assert.equal(A.doc.querySelector('#higIntervalo').value,'0','Intervalo volta da VPS');
+ // Salvar de novo sem digitar a chave: envia null (a VPS mantém a salva). Com intervalo de 2 s.
+ A.doc.querySelector('#higIntervalo').value='2';
  A.doc.querySelector('#higReq').dispatchEvent(new A.w.Event('submit',{cancelable:true}));await tick();
  assert.equal(adm.vps.filter(v=>v.u.endsWith('/config')).at(-1).body.auth.valor,null);
+ assert.equal(adm.vps.filter(v=>v.u.endsWith('/config')).at(-1).body.intervalo,2);
  A.doc.querySelector('#higTesteCpf').value='529.982.247-25';
  A.doc.querySelector('#higTeste').dispatchEvent(new A.w.Event('submit',{cancelable:true}));await tick();
  const saida=A.doc.querySelector('#higTesteSaida').textContent;

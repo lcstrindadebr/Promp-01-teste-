@@ -242,7 +242,7 @@
   const x=e.target.closest('[data-hig-exportar]');if(x)return exportar(x.dataset.higExportar||loteAberto,x);
   if(e.target.closest('[data-hig-refresh]')){carregarInfo(true);atualizar();}
  });
- // Baixa o resultado completo do lote: aba "Resumo" (um CPF por linha) e aba "Telefones" (um telefone por linha).
+ // Baixa o resultado completo do lote: aba "Resumo" (um CPF por linha) e abas "Celulares" e "Fixos" (um telefone por linha).
  let baixando=false;
  async function exportar(id,botao){
   if(!id||baixando)return;baixando=true;const texto=botao?.textContent;
@@ -254,22 +254,29 @@
    const SN={otimo:'Ótimo',bom:'Bom',duvidoso:'Duvidoso',descartar:'Descartar'};
    const nasc=v=>v?String(v).slice(0,10).split('-').reverse().join('/'):'';
    const end=e=>e?[[e.logradouro,e.numero].filter(Boolean).join(', '),e.complemento,e.bairro,[e.cidade,e.uf].filter(Boolean).join('/'),e.cep?e.cep.replace(/^(\d{5})(\d{3})$/,'$1-$2'):''].filter(Boolean).join(' · '):'';
-   const MAX=5,cab=['CPF','Nome','Nascimento','Situação','Melhor telefone','Selo','Nota','Na ficha do CRM'];
-   for(let n=2;n<=MAX;n++)cab.push('Telefone '+n,'Selo '+n);
-   cab.push('Total de telefones','E-mail','Endereço');
-   const resumo=[cab],fones=[['CPF','Nome','Posição','Telefone','Tipo','Nota','Selo','Último uso','Por quê']];
+   // Celulares e fixos separados: colunas próprias no Resumo e uma aba para cada tipo.
+   const CEL=3,FIX=2,cab=['CPF','Nome','Nascimento','Situação','Melhor telefone','Tipo','Selo','Nota','Na ficha do CRM'];
+   for(let n=1;n<=CEL;n++)cab.push(n===1?'Melhor celular':'Celular '+n,n===1?'Selo do celular':'Selo celular '+n);
+   for(let n=1;n<=FIX;n++)cab.push(n===1?'Melhor fixo':'Fixo '+n,n===1?'Selo do fixo':'Selo fixo '+n);
+   cab.push('Celulares','Fixos','E-mail','Endereço');
+   const cabTel=['CPF','Nome','Posição','Telefone','Nota','Selo','Último uso','Por quê'];
+   const resumo=[cab],celulares=[cabTel],fixos=[cabTel];
+   const tipo=f=>f?.tipo==='celular'?'Celular':f?.tipo==='fixo'?'Fixo':'';
    for(const i of itens){
     const t=Array.isArray(i.telefones)?i.telefones:[],m=t[0];
+    const cel=t.filter(f=>f.tipo==='celular'),fix=t.filter(f=>f.tipo!=='celular');
     const linha=[cpfTxt(i.cpf),i.nome||'',nasc(i.nascimento),(STATUS[i.status]||[i.status])[0]+(i.erro&&i.status!=='concluido'?' · '+i.erro:''),
-     i.melhor_telefone||'',SN[i.melhor_selo]||'',m?.score??'',i.no_crm?'Sim':'Não'];
-    for(let n=1;n<MAX;n++)linha.push(t[n]?.numero||'',SN[t[n]?.selo]||'');
-    linha.push(t.length,(i.emails||[])[0]||'',end((i.enderecos||[])[0]));resumo.push(linha);
-    t.forEach((f,k)=>fones.push([cpfTxt(i.cpf),i.nome||'',k+1,f.numero||'',f.tipo==='celular'?'Celular':'Fixo',f.score??'',SN[f.selo]||'',
+     i.melhor_telefone||'',i.melhor_telefone?tipo(m):'',SN[i.melhor_selo]||'',m?.score??'',i.no_crm?'Sim':'Não'];
+    for(let n=0;n<CEL;n++)linha.push(cel[n]?.numero||'',SN[cel[n]?.selo]||'');
+    for(let n=0;n<FIX;n++)linha.push(fix[n]?.numero||'',SN[fix[n]?.selo]||'');
+    linha.push(cel.length,fix.length,(i.emails||[])[0]||'',end((i.enderecos||[])[0]));resumo.push(linha);
+    const fone=(lista,dest)=>lista.forEach((f,k)=>dest.push([cpfTxt(i.cpf),i.nome||'',k+1,f.numero||'',f.score??'',SN[f.selo]||'',
      f.ultimo_uso?f.ultimo_uso.split('-').reverse().join('/'):'',(f.motivos||[]).join('; ')]));
+    fone(cel,celulares);fone(fix,fixos);
    }
    const nome=('higienizacao-'+(lote?.nome||'lote')).replace(/[^\wÀ-ú.-]+/g,'-').slice(0,80);
    if(typeof XLSX!=='undefined'){const wb=XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(resumo),'Resumo');XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(fones),'Telefones');
+    XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(resumo),'Resumo');XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(celulares),'Celulares');XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(fixos),'Fixos');
     XLSX.writeFile(wb,nome+'.xlsx');}
    else{const csv=resumo.map(l=>l.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(';')).join('\n');
     const url=URL.createObjectURL(new Blob(['﻿'+csv],{type:'text/csv'}));const link=document.createElement('a');link.href=url;link.download=nome+'.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
@@ -327,7 +334,9 @@
   <p class="hig-vars">Inserir: <button type="button" class="hig-var" data-hig-var="{{cpf}}">{{cpf}}</button><button type="button" class="hig-var" data-hig-var="{{cpf_formatado}}">{{cpf_formatado}}</button><small class="muted">somente números · 000.000.000-00</small></p>
   <div id="higBlocos"></div>
   <div class="hig-adds"><button type="button" data-hig-add="auth">+ Autorização</button><button type="button" data-hig-add="cabecalho">+ Cabeçalho</button><button type="button" data-hig-add="corpo">+ Corpo (JSON)</button></div>
-  <div class="hig-req-linha"><div><label class="field" for="higTimeout">Tempo limite</label><select id="higTimeout"><option value="10">10 s</option><option value="20">20 s</option><option value="30">30 s</option><option value="60">60 s</option><option value="120">120 s</option></select></div></div>
+  <div class="hig-req-linha"><div><label class="field" for="higTimeout">Tempo limite</label><select id="higTimeout"><option value="10">10 s</option><option value="20">20 s</option><option value="30">30 s</option><option value="60">60 s</option><option value="120">120 s</option></select></div>
+   <div><label class="field" for="higIntervalo">Intervalo entre consultas</label><select id="higIntervalo"><option value="0">Sem intervalo</option><option value="0.5">0,5 s</option><option value="1">1 s</option><option value="2">2 s</option><option value="3">3 s</option><option value="5">5 s</option><option value="10">10 s</option><option value="30">30 s</option><option value="60">60 s</option></select></div></div>
+  <p class="muted hig-dica">Com intervalo, as consultas saem uma por vez, esperando o tempo escolhido entre uma e outra (útil se a API limita requisições). Sem intervalo, até 4 ao mesmo tempo.</p>
   <div class="actions"><button class="primary" type="submit">Salvar requisição</button><button type="button" id="higRemover" class="danger" hidden>Remover configuração</button><span id="higReqStatus" class="muted" role="status"></span></div>
  </form></section>
  <section class="card hig-admin"><div class="heading"><div><span class="section-kicker">TESTE</span><h2>Testar requisição</h2><p>Envia a requisição do formulário (mesmo sem salvar) com um CPF e mostra o que seria guardado. Dados de outras pessoas aparecem como descartados.</p></div></div>
@@ -375,12 +384,13 @@
   lerBlocos();
   const a=blocos.auth;let auth=null;
   if(a){auth={tipo:a.tipo};if(a.tipo==='bearer')auth.token=a.token||null;else if(a.tipo==='header'){auth.nome=a.nome;auth.valor=a.valor||null;}else{auth.usuario=a.usuario;auth.senha=a.senha||null;}}
-  return {metodo:$('#higMetodo').value,url:$('#higUrl').value.trim(),timeout:Number($('#higTimeout').value),auth,
+  return {metodo:$('#higMetodo').value,url:$('#higUrl').value.trim(),timeout:Number($('#higTimeout').value),intervalo:Number($('#higIntervalo').value),auth,
    cabecalhos:blocos.cabecalhos.map(c=>({nome:c.nome.trim(),valor:c.secreto?(c.novo||null):c.valor})),
    corpo:$('#higMetodo').value==='POST'&&blocos.corpo!=null&&blocos.corpo.trim()?blocos.corpo:null};
  }
  function preencher(c){
   cfg=c;$('#higMetodo').value=c.metodo||'GET';$('#higUrl').value=c.url||'';$('#higTimeout').value=String([10,20,30,60,120].includes(c.timeout)?c.timeout:30);
+  {const v=String(c.intervalo||0),sel=$('#higIntervalo');if(![...sel.options].some(o=>o.value===v))sel.add(new Option(v.replace('.',',')+' s',v));sel.value=v;}
   blocos={auth:c.auth?{...c.auth}:null,cabecalhos:(c.cabecalhos||[]).map(x=>({...x})),corpo:c.corpo??null};
   $('#higRemover').hidden=!c.configurada;desenharBlocos();
  }
