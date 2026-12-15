@@ -42,6 +42,10 @@ function load(state){
    {id:'i2',cpf:'11144477735',status:'concluido',nome:'Bia',melhor_telefone:'71988887777',melhor_selo:'bom',no_crm:false,outros:[]},
    {id:'i3',cpf:'22233344405',status:'fila'}]});
   if(rpc==='higienizacao_lote_pausar')return json({});
+  if(rpc==='higienizacao_lote_exportar'){const todos=[
+   {cpf:'52998224725',status:'concluido',nome:'Ana',nascimento:'1980-05-02',melhor_telefone:'71991112222',melhor_selo:'otimo',no_crm:true,telefones:resultado.telefones,emails:['ana@exemplo.com'],enderecos:resultado.enderecos},
+   {cpf:'22233344405',status:'sem_dados',erro:'A API não trouxe dados para este CPF.',telefones:[],emails:[],enderecos:[]}];
+   return json({id:body.p_id,nome:'Base teste',total:2,itens:todos.slice(body.p_offset,body.p_offset+1)});}
   if(rpc==='admin_higienizacao_config')return json({ativo:body?.p_input?.ativo??true,ttl_dias:90,preco:0.9,fila:2,processando:1,hoje:10});
   return json([]);
  };
@@ -101,8 +105,23 @@ const parceiro={role:'partner',active:true,services:[],tenant:{permissions:['hig
  assert.match(doc.querySelector('#higLoteDetalhe .hig-stats').textContent.replace(/\s+/g,''),/3CPFs1Ótimo1Bom/);
  doc.querySelector('[data-hig-pausar]').click();await tick();
  assert.deepEqual(s.calls.higienizacao_lote_pausar[0],{p_id:'l1',p_pausado:true});
+ // Baixar resultado: todas as páginas, abas Resumo e Telefones.
+ const baixados=[];w.XLSX={utils:{book_new:()=>({abas:{}}),aoa_to_sheet:l=>l,book_append_sheet:(wb,l,n)=>{wb.abas[n]=l;}},writeFile:(wb,n)=>baixados.push({n,abas:wb.abas})};
+ s.calls.higienizacao_lote_exportar=[];
+ doc.querySelector('#higLoteDetalhe [data-hig-exportar]').click();await tick(20);
+ assert.equal(baixados.length,1,'Baixou a planilha');
+ assert.deepEqual(s.calls.higienizacao_lote_exportar.map(c=>c.p_offset),[0,1],'Busca as páginas');
+ const R=baixados[0].abas.Resumo,T=baixados[0].abas.Telefones;
+ assert.equal(baixados[0].n,'higienizacao-Base-teste.xlsx');
+ assert.equal(R.length,3);assert.deepEqual(R[1].slice(0,8),['529.982.247-25','Ana','02/05/1980','Concluída','71991112222','Ótimo',85,'Sim']);
+ assert.equal(R[1][R[0].indexOf('Telefone 2')],'1133334444');assert.equal(R[1][R[0].indexOf('E-mail')],'ana@exemplo.com');
+ assert.match(R[1][R[0].indexOf('Endereço')],/RUA DAS FLORES, 10 · SALVADOR\/BA · 40000-000/);
+ assert.match(R[2][3],/Sem dados · A API não trouxe/);
+ assert.equal(T.length,3);assert.deepEqual(T[2].slice(2,8),[2,'1133334444','Fixo',10,'Descartar','01/2010']);assert.match(T[1][8],/Nenhuma outra pessoa usa o número; Celular/);
  doc.querySelector('[data-hig-voltar]').click();await tick();
  assert.match(doc.querySelector('#higLotesRows').textContent,/Base teste/);
+ doc.querySelector('#higLotesRows [data-hig-exportar="l1"]').click();await tick(20);
+ assert.equal(baixados.length,2,'Baixar direto da lista de lotes');
 
  // Parceiro não vê a aba de administração.
  assert.equal(doc.querySelector('#settings-tab-higienizacao').hidden,true);

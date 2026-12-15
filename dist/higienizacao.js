@@ -56,7 +56,7 @@
    <div class="hig-linha"><div><label class="field" for="higLoteNome">Nome do lote</label><input id="higLoteNome" maxlength="120" placeholder="Ex.: Base SIAPE dezembro"></div></div>
    <div id="higPrevia" class="hig-previa" hidden></div>
    <div class="actions"><button type="button" class="primary" id="higEnviarLote" disabled>Enviar lote</button><span id="higLoteStatus" class="muted" role="status"></span></div></section>
-  <section class="card" id="higLotesCard"><div class="heading"><div><h2>Lotes</h2><p>Quantos telefones saíram em cada selo. Abra o lote para ver os CPFs e exportar a planilha.</p></div></div>
+  <section class="card" id="higLotesCard"><div class="heading"><div><h2>Lotes</h2><p>Quantos telefones saíram em cada selo. Abra o lote para ver os CPFs ou baixe o resultado em planilha.</p></div></div>
    <div class="table-wrap"><table class="hig-tabela"><thead><tr><th>Lote</th><th>Progresso</th><th>Ótimo</th><th>Bom</th><th>Duvidoso</th><th>Descartar</th><th>Sem dados</th><th>Ação</th></tr></thead><tbody id="higLotesRows"></tbody></table></div></section>
   <section class="card" id="higLoteDetalhe" hidden></section>
  </div>`;
@@ -207,7 +207,7 @@
   catch(error){if(e===authEpoch)$('#higLotesRows').innerHTML=`<tr><td colspan="8" class="empty">${esc(error.message)}</td></tr>`;return;}
   $('#higLotesRows').innerHTML=lotes.map(l=>`<tr><td><strong>${esc(l.nome)}</strong><span class="cell-sub muted">${when(l.criado_em)} · ${l.origem==='crm'?'Clientes do CRM':'Planilha'}</span></td>
 <td class="hig-prog">${progresso(l)}</td><td>${num(l.otimo)}</td><td>${num(l.bom)}</td><td>${num(l.duvidoso)}</td><td>${num(l.descartar)}</td><td>${num(l.sem_dados+l.erros)}</td>
-<td><button type="button" data-hig-lote="${esc(l.id)}">Abrir</button></td></tr>`).join('')||'<tr><td colspan="8" class="empty">Nenhum lote ainda.</td></tr>';
+<td><div class="hig-acoes"><button type="button" data-hig-lote="${esc(l.id)}">Abrir</button><button type="button" data-hig-exportar="${esc(l.id)}" title="Baixar o resultado em planilha">Baixar</button></div></td></tr>`).join('')||'<tr><td colspan="8" class="empty">Nenhum lote ainda.</td></tr>';
   if(loteAberto)carregarLote();
  }
  function abrirLote(id){loteAberto=id;loteDados=null;$('#higLoteDetalhe').hidden=false;$('#higNovoLote').hidden=true;$('#higLotesCard').hidden=true;
@@ -222,7 +222,7 @@
   const resumo={total:itens.length,pendentes:pend,pausado:r.pausado};
   $('#higLoteDetalhe').innerHTML=`<div class="heading"><div><button type="button" class="hig-voltar" data-hig-voltar>← Lotes</button><h2>${esc(r.nome)}</h2>
    <p class="muted">${when(r.criado_em)} · ${r.origem==='crm'?'Clientes do CRM':'Planilha'} · ${num(conta(i=>i.no_crm))} telefone(s) já na ficha do CRM</p></div>
-   <div class="actions">${pend?`<button type="button" data-hig-pausar="${r.pausado?'0':'1'}">${r.pausado?'Retomar':'Pausar'}</button>`:''}<button type="button" data-hig-exportar>Exportar planilha</button></div></div>
+   <div class="actions">${pend?`<button type="button" data-hig-pausar="${r.pausado?'0':'1'}">${r.pausado?'Retomar':'Pausar'}</button>`:''}<button type="button" data-hig-exportar="${esc(r.id)}">Baixar resultado</button></div></div>
    <div class="hig-prog-grande">${progresso(resumo)}</div>
    <div class="hig-stats"><div><b>${num(itens.length)}</b><span>CPFs</span></div><div class="otimo"><b>${num(conta(i=>i.melhor_selo==='otimo'))}</b><span>Ótimo</span></div>
     <div class="bom"><b>${num(conta(i=>i.melhor_selo==='bom'))}</b><span>Bom</span></div><div class="duv"><b>${num(conta(i=>['duvidoso','descartar'].includes(i.melhor_selo)))}</b><span>Duvidoso ou descartar</span></div>
@@ -232,26 +232,50 @@
     <td>${i.melhor_telefone?`<strong class="hig-fone">${fone(i.melhor_telefone)}</strong>${i.no_crm?'<span class="cell-sub muted">Na ficha do CRM</span>':''}`:'—'}</td><td>${selo(i.melhor_selo)}</td>
     <td>${(i.outros||[]).map(t=>`<span class="hig-outro">${fone(t.numero)} ${selo(t.selo)}</span>`).join('')||'—'}</td>
     <td>${situacao(i)}${i.erro&&i.status!=='concluido'?`<span class="cell-sub muted">${esc(i.erro)}</span>`:''}</td><td>${i.status==='concluido'?`<button type="button" data-hig-ver="${esc(i.id)}">Ver</button>`:''}</td></tr>`).join('')}
-   </tbody></table></div>${itens.length>500?`<p class="muted">Mostrando 500 de ${num(itens.length)}. Exporte a planilha para ver todos.</p>`:''}`;
+   </tbody></table></div>${itens.length>500?`<p class="muted">Mostrando 500 de ${num(itens.length)}. Baixe o resultado para ver todos.</p>`:''}`;
  }
  page.addEventListener('click',async e=>{
   const a=e.target.closest('[data-hig-lote]');if(a)return abrirLote(a.dataset.higLote);
   if(e.target.closest('[data-hig-voltar]'))return fecharLote();
   const p=e.target.closest('[data-hig-pausar]');
   if(p){p.disabled=true;try{await rpc('higienizacao_lote_pausar',{p_id:loteAberto,p_pausado:p.dataset.higPausar==='1'});toast(p.dataset.higPausar==='1'?'Lote pausado.':'Lote retomado.');await carregarLote();}catch(error){toast(error.message);p.disabled=false;}return;}
-  if(e.target.closest('[data-hig-exportar]'))return exportar();
+  const x=e.target.closest('[data-hig-exportar]');if(x)return exportar(x.dataset.higExportar||loteAberto,x);
   if(e.target.closest('[data-hig-refresh]')){carregarInfo(true);atualizar();}
  });
- function exportar(){
-  const r=loteDados;if(!r)return;
-  const SN={otimo:'Ótimo',bom:'Bom',duvidoso:'Duvidoso',descartar:'Descartar'};
-  const linhas=[['CPF','Nome','Melhor telefone','Selo','Telefone 2','Selo 2','Telefone 3','Selo 3','Na ficha do CRM','Situação']];
-  for(const i of r.itens||[]){const o=i.outros||[];
-   linhas.push([cpfTxt(i.cpf),i.nome||'',i.melhor_telefone||'',SN[i.melhor_selo]||'',o[0]?.numero||'',SN[o[0]?.selo]||'',o[1]?.numero||'',SN[o[1]?.selo]||'',i.no_crm?'Sim':'Não',(STATUS[i.status]||[i.status])[0]]);}
-  const nome=('higienizacao-'+r.nome).replace(/[^\wÀ-ú.-]+/g,'-').slice(0,80);
-  if(typeof XLSX!=='undefined'){const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(linhas),'Higienização');XLSX.writeFile(wb,nome+'.xlsx');return;}
-  const csv=linhas.map(l=>l.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(';')).join('\n');
-  const url=URL.createObjectURL(new Blob(['﻿'+csv],{type:'text/csv'}));const link=document.createElement('a');link.href=url;link.download=nome+'.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ // Baixa o resultado completo do lote: aba "Resumo" (um CPF por linha) e aba "Telefones" (um telefone por linha).
+ let baixando=false;
+ async function exportar(id,botao){
+  if(!id||baixando)return;baixando=true;const texto=botao?.textContent;
+  try{
+   const itens=[];let lote=null;
+   do{if(botao){botao.disabled=true;botao.textContent=lote?`Baixando ${num(itens.length)} de ${num(lote.total)}…`:'Baixando…';}
+    const r=await rpc('higienizacao_lote_exportar',{p_id:id,p_offset:itens.length,p_limit:1000});lote=lote||r;
+    if(!r.itens?.length)break;itens.push(...r.itens);}while(itens.length<lote.total);
+   const SN={otimo:'Ótimo',bom:'Bom',duvidoso:'Duvidoso',descartar:'Descartar'};
+   const nasc=v=>v?String(v).slice(0,10).split('-').reverse().join('/'):'';
+   const end=e=>e?[[e.logradouro,e.numero].filter(Boolean).join(', '),e.complemento,e.bairro,[e.cidade,e.uf].filter(Boolean).join('/'),e.cep?e.cep.replace(/^(\d{5})(\d{3})$/,'$1-$2'):''].filter(Boolean).join(' · '):'';
+   const MAX=5,cab=['CPF','Nome','Nascimento','Situação','Melhor telefone','Selo','Nota','Na ficha do CRM'];
+   for(let n=2;n<=MAX;n++)cab.push('Telefone '+n,'Selo '+n);
+   cab.push('Total de telefones','E-mail','Endereço');
+   const resumo=[cab],fones=[['CPF','Nome','Posição','Telefone','Tipo','Nota','Selo','Último uso','Por quê']];
+   for(const i of itens){
+    const t=Array.isArray(i.telefones)?i.telefones:[],m=t[0];
+    const linha=[cpfTxt(i.cpf),i.nome||'',nasc(i.nascimento),(STATUS[i.status]||[i.status])[0]+(i.erro&&i.status!=='concluido'?' · '+i.erro:''),
+     i.melhor_telefone||'',SN[i.melhor_selo]||'',m?.score??'',i.no_crm?'Sim':'Não'];
+    for(let n=1;n<MAX;n++)linha.push(t[n]?.numero||'',SN[t[n]?.selo]||'');
+    linha.push(t.length,(i.emails||[])[0]||'',end((i.enderecos||[])[0]));resumo.push(linha);
+    t.forEach((f,k)=>fones.push([cpfTxt(i.cpf),i.nome||'',k+1,f.numero||'',f.tipo==='celular'?'Celular':'Fixo',f.score??'',SN[f.selo]||'',
+     f.ultimo_uso?f.ultimo_uso.split('-').reverse().join('/'):'',(f.motivos||[]).join('; ')]));
+   }
+   const nome=('higienizacao-'+(lote?.nome||'lote')).replace(/[^\wÀ-ú.-]+/g,'-').slice(0,80);
+   if(typeof XLSX!=='undefined'){const wb=XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(resumo),'Resumo');XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(fones),'Telefones');
+    XLSX.writeFile(wb,nome+'.xlsx');}
+   else{const csv=resumo.map(l=>l.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(';')).join('\n');
+    const url=URL.createObjectURL(new Blob(['﻿'+csv],{type:'text/csv'}));const link=document.createElement('a');link.href=url;link.download=nome+'.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+   toast(`Planilha baixada: ${num(itens.length)} CPF(s).`);
+  }catch(error){toast(error.message);}
+  finally{baixando=false;if(botao){botao.disabled=false;botao.textContent=texto;}}
  }
 
  // ---------- Atualização ----------
