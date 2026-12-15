@@ -213,11 +213,18 @@ function matchesLeadSearch(row,query){
  return !query||`${row.nome} ${row.cpf}`.toLowerCase().includes(query)||Boolean(cpfQuery&&digits(row.cpf).includes(cpfQuery));
 }
 $('#cpf').onblur=e=>{const cpf=digits(e.target.value);if(cpf.length===11)e.target.value=formatCpf(cpf);};
+// Matrícula como o portal aceita: só letras e números (o banco faz a mesma limpeza).
+function normalizeMatricula(value){return String(value??'').replace(/[^0-9A-Za-z]/g,'').toUpperCase();}
 function validate(r,service=selectedService()){
  const tjba=service==='tjba_margem';r.nome=(r.nome||'').trim();r.cpf=digits(r.cpf);r.telefone=digits(r.telefone||'');
  if(tjba&&r.cpf.length>0&&r.cpf.length<11)r.cpf=r.cpf.padStart(11,'0');
- if(tjba&&!r.nome)r.nome='CPF '+formatCpf(r.cpf);
- if(!r.nome||r.nome.length>160||r.cpf.length!==11||(!tjba&&!/^\d{10,13}$/.test(r.telefone))||(tjba&&r.telefone&&!/^\d{10,13}$/.test(r.telefone)))throw Error(tjba?'Informe CPF com até 11 dígitos; nome e telefone são opcionais.':'Informe nome, CPF com 11 dígitos e telefone com DDD.');return r;
+ // ConsigX: CPF ou matrícula, à escolha. Com CPF, a matrícula não é usada.
+ const matricula=tjba&&!r.cpf?normalizeMatricula(r.matricula):'';
+ if(tjba&&!r.cpf&&String(r.matricula??'').trim()&&!matricula)throw Error('Matrícula inválida: use letras e números.');
+ if(matricula.length>30)throw Error('A matrícula deve ter até 30 letras ou números.');
+ if(matricula)r.matricula=matricula;else delete r.matricula;
+ if(tjba&&!r.nome)r.nome=matricula?'Matrícula '+matricula:'CPF '+formatCpf(r.cpf);
+ if(!r.nome||r.nome.length>160||(r.cpf.length!==11&&!matricula)||(!tjba&&!/^\d{10,13}$/.test(r.telefone))||(tjba&&r.telefone&&!/^\d{10,13}$/.test(r.telefone)))throw Error(tjba?'Informe o CPF (até 11 dígitos) ou a matrícula; nome e telefone são opcionais.':'Informe nome, CPF com 11 dígitos e telefone com DDD.');return r;
 }
 function csvParse(text){
  const first=text.split(/\r?\n/)[0],sep=first.includes('\t')?'\t':first.includes(';')?';':',';let rows=[],row=[],value='',quoted=false;
@@ -235,7 +242,7 @@ function syncImportButton(message){
 $('#campaignName').oninput=()=>syncImportButton();
 function importHeader(value){
  const key=value.trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[_\s]+/g,' ');
- return ({'nome completo':'nome','nome do cliente':'nome','celular':'telefone','telefone com ddd':'telefone','telefone 1':'telefone','whatsapp':'telefone'})[key]||key;
+ return ({'nome completo':'nome','nome do cliente':'nome','celular':'telefone','telefone com ddd':'telefone','telefone 1':'telefone','whatsapp':'telefone','matricula do servidor':'matricula','numero da matricula':'matricula','n matricula':'matricula'})[key]||key;
 }
 function validateImportClassification(headers, rows, expected = null) {
  const normalized = value => String(value || '').normalize('NFD')
@@ -295,8 +302,8 @@ $('#file').onchange=async e=>{
  }
  if(generation!==importGeneration)return;
  if(!rows.length)throw Error('Arquivo vazio. Preencha o modelo com os dados dos clientes.');
- const headers=rows.shift().map(importHeader),missing=(selectedService()==='tjba_margem'?['cpf']:['nome','cpf','telefone']).filter(h=>!headers.includes(h));
- if(missing.length)throw Error('Colunas ausentes: '+missing.join(', ')+'. Use o modelo padrão e salve como CSV UTF-8.');
+ const headers=rows.shift().map(importHeader),consigxImport=selectedService()==='tjba_margem',missing=(consigxImport?(headers.includes('matricula')?[]:['cpf']):['nome','cpf','telefone']).filter(h=>!headers.includes(h));
+ if(missing.length)throw Error(consigxImport?'Coluna ausente: cpf ou matricula. Use o modelo padrão e salve como CSV UTF-8.':'Colunas ausentes: '+missing.join(', ')+'. Use o modelo padrão e salve como CSV UTF-8.');
  if(new Set(headers).size!==headers.length)throw Error('Há títulos de colunas repetidos. Mantenha uma coluna nome, cpf e telefone.');
  if(!admin&&rows.length>campaignFileLimit)throw Error('Envie até 11.000 registros por campanha.');
  if(!rows.length)throw Error('A planilha contém apenas o cabeçalho. Adicione os clientes antes de enviar.');
@@ -307,11 +314,15 @@ $('#file').onchange=async e=>{
  const r=Object.fromEntries(headers.map((h,j)=>[h,(row[j]||'').trim()]));
  if((r.nome||'').toUpperCase()==='NOME COMPLETO DO CLIENTE'&&digits(r.cpf)==='00000000000')throw Error('Substitua a linha de exemplo pelos dados de um cliente.');
  if(selectedService()!=='tjba_margem'&&(!r.nome||r.nome.length>160))throw Error('Nome ausente ou acima de 160 caracteres.');
+ r.cpf=r.cpf||'';
+ // ConsigX: linha sem CPF segue pela matrícula.
+ const byMatricula=consigxImport&&!r.cpf.trim();
+ if(byMatricula&&!normalizeMatricula(r.matricula))throw Error('Informe o CPF ou a matrícula.');
  if(/^\d{1,11}$/.test(r.cpf))r.cpf=r.cpf.padStart(11,'0');
- if(!/^\d{11}$/.test(digits(r.cpf)))throw Error('CPF deve ter 11 dígitos. Preserve os zeros à esquerda.');
+ if(!byMatricula&&!/^\d{11}$/.test(digits(r.cpf)))throw Error('CPF deve ter 11 dígitos. Preserve os zeros à esquerda.');
  if((selectedService()!=='tjba_margem'||r.telefone)&&!/^\d{10,13}$/.test(digits(r.telefone)))throw Error('Telefone deve conter DDD e 10 a 13 dígitos.');
- if(selectedService()==='tjba_margem'&&/^0+$/.test(digits(r.cpf)))throw Error('Substitua o CPF de exemplo.');
- validate(r);if(seen.has(r.cpf))throw Error('CPF duplicado nesta planilha.');seen.add(r.cpf);valid.push(r);
+ if(selectedService()==='tjba_margem'&&!byMatricula&&/^0+$/.test(digits(r.cpf)))throw Error('Substitua o CPF de exemplo.');
+ validate(r);const key=r.cpf||'M:'+r.matricula;if(seen.has(key))throw Error(r.cpf?'CPF duplicado nesta planilha.':'Matrícula duplicada nesta planilha.');seen.add(key);valid.push(r);
  }catch(error){errors.push('Linha '+(i+2)+': '+error.message);}});
  pending=valid;$('#preview').textContent=`${pending.length} válidos · ${errors.length} inválidos\n`+errors.slice(0,30).join('\n')+(errors.length>30?'\nMais erros: revise as demais linhas.':'');
  if(!pending.length)throw Error('Nenhum cliente válido. Corrija os motivos abaixo e selecione o arquivo novamente.');
@@ -348,7 +359,7 @@ $('#retryCampaign').onclick=async()=>{
  try{const count=await retryCampaign(activeCampaign);toast(count+' consulta(s) reenviada(s) para a fila.');await loadCloud()}catch(e){toast(e.message)}finally{retryingCampaign=false;renderCampaigns()}
 };
 
-$('#rows').onclick=async e=>{const id=e.target.dataset.retry;if(!id)return;const r=findRecord(id);if(!r)return;e.target.disabled=true;try{await add([{nome:r.nome,cpf:digits(r.cpf),telefone:r.telefone}],r.servico||'digimais_saldo_parcela',r.convenio||'tjba')}catch(err){toast(err.message)}finally{if(e.target.isConnected)e.target.disabled=false}};
+$('#rows').onclick=async e=>{const id=e.target.dataset.retry;if(!id)return;const r=findRecord(id);if(!r)return;e.target.disabled=true;try{await add([{nome:r.nome,cpf:digits(r.cpf),telefone:r.telefone,...(!digits(r.cpf)&&r.matricula_busca?{matricula:r.matricula_busca}:{})}],r.servico||'digimais_saldo_parcela',r.convenio||'tjba')}catch(err){toast(err.message)}finally{if(e.target.isConnected)e.target.disabled=false}};
 $('#search').oninput=$('#filter').onchange=()=>{individualPage=1;render();};
 function navigate(page){
  currentPage=page;$('#consultationTabs').hidden=!['home','campaigns'].includes(page);document.querySelectorAll('[data-consultation]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.consultation===page)));if(typeof tickMonitoring==='function')tickMonitoring();$('#serviceContext').classList.toggle('hide',!['home','campaigns'].includes(page));

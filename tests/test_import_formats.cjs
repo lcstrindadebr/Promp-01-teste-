@@ -64,6 +64,29 @@ function textFile(name,text){return {name,size:Buffer.byteLength(text),text:asyn
  assert.deepEqual(parts.map(p=>p.p_items.length),[250,250,101]);assert(cxClosed,'Final empty part releases the campaign');
  assert(parts.every(p=>p.p_convenio==='saeb'&&p.p_total===601&&p.p_id===parts[0].p_id),'Same campaign, agreement and total in every part');
  assert.equal(new Set(parts.flatMap(p=>p.p_items.map(i=>i.cpf))).size,601,'No CPF sent twice after resuming');
+ // ConsigX: each row by CPF or, without it, by matrícula; both may be in the same sheet.
+ const mx=setup();mx.ctx.XLSX=XLSX;partnerLimits(mx);vm.runInContext(fs.readFileSync('dist/tjba.js','utf8'),mx.ctx);
+ vm.runInContext("authenticated=true;currentAccess={role:'admin',active:true};session={access_token:'x',expires_at:Date.now()/1000+3600}",mx.ctx);
+ mx.get('#serviceSelect').value='tjba_margem';mx.get('#serviceSelect').onchange();mx.get('#convenioSelect').value='tjba';
+ assert(!mx.get('#matriculaField').hidden,'Matrícula field shown for ConsigX');assert(!mx.get('#cpf').required,'CPF optional for ConsigX');
+ let mxPayload;mx.handler(async(u,o)=>{if(u.includes('/rpc/create_consigx_campaign')){mxPayload=JSON.parse(o.body);return response('c');}return response([]);});
+ await mx.get('#file').onchange({target:{files:[textFile('mat.csv','nome;cpf;Matrícula\n;00123456789;999\n;;12.345-x\nSEM DADOS;;\n;;12345X')]}});
+ const preview=mx.get('#preview').textContent;
+ assert(preview.startsWith('2 válidos · 2 inválidos'),preview);assert(preview.includes('Linha 4: Informe o CPF ou a matrícula'),preview);assert(preview.includes('Linha 5: Matrícula duplicada'),preview);
+ mx.get('#campaignName').value='Por matrícula';await mx.get('#import').onclick();
+ assert.deepEqual(JSON.parse(JSON.stringify(mxPayload.p_items)),[{nome:'CPF 001.234.567-89',cpf:'00123456789',telefone:''},{nome:'Matrícula 12345X',cpf:'',telefone:'',matricula:'12345X'}]);
+ // A sheet with only the matrícula column is accepted; with neither column it is refused.
+ await mx.get('#file').onchange({target:{files:[textFile('so-mat.csv','matricula\n777')]}});assert.equal(vm.runInContext('pending.length',mx.ctx),1);
+ await mx.get('#file').onchange({target:{files:[textFile('sem.csv','nome\nX')]}});assert(mx.get('#importStatus').textContent.includes('cpf ou matricula'),mx.get('#importStatus').textContent);
+ // Individual form: matrícula without CPF.
+ let single;mx.handler(async(u,o)=>{if(u.includes('/rpc/create_individual_consulta'))single=JSON.parse(o.body);return response([]);});
+ const item=vm.runInContext("validate({nome:'',cpf:'',telefone:'',matricula:' 00.77-a '},'tjba_margem')",mx.ctx);
+ assert.equal(item.matricula,'0077A');assert.equal(item.nome,'Matrícula 0077A');
+ assert.throws(()=>vm.runInContext("validate({nome:'',cpf:'',telefone:'',matricula:''},'tjba_margem')",mx.ctx),/CPF .* ou a matrícula/);
+ const both=vm.runInContext("validate({nome:'',cpf:'191',telefone:'',matricula:'5'},'tjba_margem')",mx.ctx);
+ assert.equal(both.cpf,'00000000191');assert.equal(both.matricula,undefined,'CPF wins');
+ const digi=vm.runInContext("validate({nome:'A',cpf:'00123456789',telefone:'11999999999',matricula:''},'digimais_saldo_parcela')",mx.ctx);assert.equal(digi.matricula,undefined);
+ assert.throws(()=>vm.runInContext("validate({nome:'A',cpf:'',telefone:'11999999999',matricula:'5'},'digimais_saldo_parcela')",mx.ctx),/CPF com 11/);
  // A slow old file must never overwrite the newly selected file.
  let release;const slow={name:'slow.csv',size:100,text:()=>new Promise(r=>release=r)};
  const old=t.get('#file').onchange({target:{files:[slow]}});
