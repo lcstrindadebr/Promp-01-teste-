@@ -30,10 +30,45 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
    self.assertEqual([r['status'] for r in result],['concluida','revisao','nao_encontrado']);self.assertEqual(consult.await_count,3);s.browser.close.assert_not_called()
  async def test_expiration_blocks_repeated_login_until_new_revision(self):
   s=tjba.Session();s.identity=('u','rev');s.browser=MagicMock();s.browser.close=AsyncMock();s.page=MagicMock();s.page.is_closed.return_value=False
-  with patch.object(tjba,'consult',new_callable=AsyncMock,side_effect=tjba.Review('sessao_expirada','Sessão expirada')) as consult:
+  # Senha recusada pelo portal: fica pausado até salvarem o acesso de novo.
+  with patch.object(tjba,'consult',new_callable=AsyncMock,side_effect=tjba.Review('sessao_expirada','O portal informou usuário ou senha inválidos.',{'invalid_password':True})) as consult:
    a=await s.run({'cpf':'1','user_id':'u'},{'enabled':True,'revision':'rev','username':'U'},AsyncMock())
    b=await s.run({'cpf':'2','user_id':'u'},{'enabled':True,'revision':'rev','username':'U'},AsyncMock())
    self.assertEqual(a['tjba_status'],'sessao_expirada');self.assertEqual(b['tjba_status'],'sessao_expirada');self.assertEqual(consult.await_count,1)
+ async def test_unconfirmed_login_waits_and_retries_instead_of_refusing_jobs(self):
+  # "Voltou ao formulário de login": a próxima consulta espera alguns minutos e tenta de novo, sem queimar a fila.
+  s=tjba.Session();s.identity=('u','rev');s.browser=MagicMock();s.browser.close=AsyncMock();s.page=MagicMock();s.page.is_closed.return_value=False
+  clock=[1000.0]
+  async def sleep(seconds):clock[0]+=seconds
+  ok={'status':'consultado','matricula':'1','emprestimo_disponivel':'1','cartao_disponivel':'1'}
+  with patch.object(tjba,'consult',new_callable=AsyncMock,side_effect=[tjba.Review('sessao_expirada','O portal voltou ao formulário de login.',{'retryable_login':True}),ok]) as consult,\
+   patch.object(tjba.time,'monotonic',side_effect=lambda:clock[0]),patch.object(tjba.asyncio,'sleep',side_effect=sleep) as slept,\
+   patch.dict(sys.modules,{'playwright.async_api':LoanOnlyAndMigrationTests().fake_playwright()}),patch.object(tjba,'login_with_retries',new=AsyncMock()),\
+   patch.object(tjba,'install_handlers',new=AsyncMock()),patch.object(tjba,'launch_options',return_value={}):
+   a=await s.run({'cpf':'1','user_id':'u'},{'enabled':True,'revision':'rev','username':'U'},AsyncMock())
+   progress=AsyncMock()
+   b=await s.run({'cpf':'2','user_id':'u'},{'enabled':True,'revision':'rev','username':'U'},progress)
+  self.assertEqual(a['tjba_status'],'sessao_expirada');self.assertEqual(b['status'],'concluida');self.assertEqual(consult.await_count,2)
+  self.assertGreaterEqual(sum(c.args[0] for c in slept.await_args_list),tjba.LOGIN_RETRY_SECONDS)
+  self.assertIn('refazer o login',progress.await_args_list[0].args[1])
+ async def test_search_timeout_keeps_the_logged_session(self):
+  # Pesquisa lenta depois do login: a próxima consulta volta ao formulário, sem novo login.
+  s=tjba.Session();s.identity=('u','rev');s.browser=MagicMock();s.browser.close=AsyncMock();s.page=MagicMock();s.page.is_closed.return_value=False
+  class TimeoutError(Exception):pass
+  async def slow(page,cpf,on_step=None,**k):
+   await on_step(50,'Enviar pesquisa e aguardar retorno ConsigX');raise TimeoutError('Timeout 20000ms exceeded')
+  with patch.object(tjba,'consult',new=AsyncMock(side_effect=slow)),patch.object(tjba,'login_with_retries',new_callable=AsyncMock) as login:
+   r=await s.run({'cpf':'1','user_id':'u'},{'enabled':True,'revision':'rev','username':'U'},AsyncMock())
+  self.assertEqual(r['status'],'erro');s.browser.close.assert_not_called();self.assertIsNotNone(s.page);login.assert_not_called()
+ async def test_timeout_before_search_still_recreates_the_session(self):
+  s=tjba.Session();s.identity=('u','rev');s.browser=MagicMock();s.browser.close=AsyncMock();s.page=MagicMock();s.page.is_closed.return_value=False
+  class TimeoutError(Exception):pass
+  async def slow(page,cpf,on_step=None,**k):
+   await on_step(35,'Preparar formulário TJBA');raise TimeoutError('Timeout')
+  browser=s.browser
+  with patch.object(tjba,'consult',new=AsyncMock(side_effect=slow)):
+   await s.run({'cpf':'1','user_id':'u'},{'enabled':True,'revision':'rev','username':'U'},AsyncMock())
+  browser.close.assert_awaited();self.assertIsNone(s.page)
  async def test_colleagues_share_the_company_session(self):
   # Same company access (username + revision): no new login when the job owner changes.
   s=tjba.Session();s.identity=('u','rev');s.browser=MagicMock();s.browser.close=AsyncMock();s.page=MagicMock();s.page.is_closed.return_value=False
@@ -522,3 +557,19 @@ class MatriculaSearchTests(unittest.IsolatedAsyncioTestCase):
   calls=consult.await_args_list
   self.assertEqual(calls[0].kwargs['matricula'],'555');self.assertEqual(calls[1].args[1],'00000000191');self.assertNotIn('matricula',calls[1].kwargs)
   self.assertEqual(result['status'],'concluida');self.assertEqual(result['cpf'],'00000000191')
+
+class SearchNoticeTests(unittest.IsolatedAsyncioTestCase):
+ def page(self,body,notice_text=None):
+  page=MatriculaSearchTests().fake_page(body)
+  if notice_text is not None:
+   notice=page.locator('#ucAjaxModalPopup1_PanelPopup');notice.is_visible=AsyncMock(return_value=True);notice.inner_text=AsyncMock(return_value=notice_text)
+  return page
+ async def test_not_localized_wording_is_not_found(self):
+  with patch.object(tjba,'prepare',new=AsyncMock()),patch.object(tjba,'challenge',new=AsyncMock()):
+   raw=await tjba.consult(self.page('Servidor não localizado'),'191')
+  self.assertEqual(raw['status'],'nao_encontrado')
+ async def test_portal_notice_becomes_a_readable_reason_without_numbers(self):
+  with patch.object(tjba,'prepare',new=AsyncMock()),patch.object(tjba,'challenge',new=AsyncMock()):
+   with self.assertRaises(tjba.Review) as caught:await tjba.consult(self.page('x','Atenção: consulta 123.456.789-00 indisponível\nOK'),'191')
+  self.assertIn('aviso na pesquisa',caught.exception.message);self.assertNotIn('123.456',caught.exception.message)
+  self.assertEqual(tjba.failure_details(caught.exception)['categoria'],'retorno_portal')
