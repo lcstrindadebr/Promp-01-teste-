@@ -37,6 +37,9 @@ def normalize_cpf(value):
  value=re.sub(r'\D','',str(value))
  if not value or len(value)>11:raise ValueError('CPF inválido')
  return value.zfill(11)
+NOT_FOUND=r'servidor nao (encontrado|localizado)|nenhum servidor (encontrado|localizado)|cpf nao (encontrado|localizado)|matricula nao (encontrada|localizada)|nenhum registro encontrado'
+# Login que só "voltou ao formulário" pausa o robô por alguns minutos, não até alguém salvar o acesso de novo.
+LOGIN_RETRY_SECONDS=180
 def normalize_matricula(value):
  # Matrícula como digitada no portal: só letras e números (pontos, traços e espaços saem).
  value=re.sub(r'[^0-9A-Za-z]','',str(value or '')).upper()
@@ -380,12 +383,16 @@ async def consult(page,cpf,on_step=None,convenio='tjba',matricula=None):
  await page.wait_for_function("""()=>{
  const visible=s=>{const e=document.querySelector(s);return !!e&&e.getClientRects().length>0};
  const body=document.body.innerText.toLowerCase();
- return visible('#body_servidorGridView')||visible('#body_rptMargens1_headerservico1_0')||visible('#body_rptMargens_headerservico_0')||visible('#txtSenha')||/servidor n[aã]o encontrado|nenhum servidor encontrado|cpf n[aã]o encontrado|matr[ií]cula n[aã]o encontrada/.test(body);
+ return visible('#body_servidorGridView')||visible('#body_rptMargens1_headerservico1_0')||visible('#body_rptMargens_headerservico_0')||visible('#txtSenha')||visible('#ucAjaxModalPopup1_PanelPopup')||/servidor n[aã]o (encontrado|localizado)|nenhum servidor (encontrado|localizado)|cpf n[aã]o (encontrado|localizado)|matr[ií]cula n[aã]o (encontrada|localizada)|nenhum registro encontrado/.test(body);
  }""",timeout=15000)
  await challenge(page)
  if await page.locator('#txtSenha').is_visible():raise Review('sessao_expirada','A sessão do portal expirou durante a consulta.')
  text=norm(await page.locator('body').inner_text())
- if re.search(r'servidor nao encontrado|nenhum servidor encontrado|cpf nao encontrado|matricula nao encontrada',text):return {'status':'nao_encontrado','observacoes':f'O portal informou que não encontrou essa {kind} no convênio.' if by_matricula else 'O portal informou que não encontrou esse CPF no convênio.'}
+ if re.search(NOT_FOUND,text):return {'status':'nao_encontrado','observacoes':f'O portal informou que não encontrou essa {kind} no convênio.' if by_matricula else 'O portal informou que não encontrou esse CPF no convênio.'}
+ # Aviso do portal no lugar do resultado: vira motivo legível (sem dados do cliente), não espera até o tempo esgotar.
+ notice=page.locator('#ucAjaxModalPopup1_PanelPopup')
+ if await notice.is_visible():
+  raise Review('erro','O portal exibiu um aviso na pesquisa: '+safe_login_text(await notice.inner_text()))
  await assert_convenio(page,convenio)
  await report_step(on_step,65,'Verificar vínculo e matrícula retornados')
  try:vinculos=await choose_matricula(page,matricula if by_matricula else None)
@@ -472,7 +479,7 @@ def failure_details(exc,page=None):
 
 class Session:
  """One live browser per worker; owner-scoped session and bounded login retries."""
- def __init__(self):self.pw=None;self.browser=None;self.context=None;self.page=None;self.identity=None;self.blocked=None;self.blocked_diagnostic=None;self.last_used=0
+ def __init__(self):self.pw=None;self.browser=None;self.context=None;self.page=None;self.identity=None;self.blocked=None;self.blocked_diagnostic=None;self.blocked_until=None;self.last_used=0
  async def close(self):
   browser,pw=self.browser,self.pw
   self.pw=self.browser=self.context=self.page=None;self.identity=None
@@ -507,6 +514,12 @@ class Session:
   # A sessão segue o acesso (da empresa), não o usuário: colegas reaproveitam o mesmo login.
   def identity_for(convenio):return (credentials.get('username','').strip().casefold(),credentials['revision'])+((convenio,) if convenio!='tjba' else ())
   identity=identity_for(convenio)
+  if identity==self.blocked and self.blocked_until is not None:
+   # Pausa temporária: espera e tenta o login de novo, em vez de recusar consulta atrás de consulta.
+   while (left:=self.blocked_until-time.monotonic())>0:
+    await report(2,f'Aguardar {int(left)+1} s para refazer o login ConsigX')
+    await asyncio.sleep(min(30,left))
+   self.blocked=None;self.blocked_until=None;self.blocked_diagnostic=None
   if identity==self.blocked:return failed(dict(base,status='sessao_expirada',observacoes='Autenticação pausada. Verifique o acesso e salve novamente as configurações.',diagnostico=self.blocked_diagnostic.copy()))
   migrated_from=None
   async def consult_in(convenio):
@@ -563,6 +576,11 @@ class Session:
    if blocked_login or diagnostic['codigo']=='VERIFICACAO_HUMANA':
     self.blocked=identity
     self.blocked_diagnostic=diagnostic.copy()
-   if diagnostic['categoria']!='retorno_portal':await self.close()
+    # Só "voltou ao formulário de login" (senha não recusada): nova tentativa depois de alguns minutos.
+    self.blocked_until=time.monotonic()+LOGIN_RETRY_SECONDS if diagnostic['codigo']=='AUTENTICACAO_NAO_CONFIRMADA' else None
+   # Depois do login, uma pesquisa lenta ou um retorno estranho não derrubam a sessão:
+   # a próxima consulta só volta ao formulário (Voltar) e pesquisa de novo, sem refazer o login.
+   keep=diagnostic['categoria']=='retorno_portal' or (percent>=45 and diagnostic['categoria']=='portal')
+   if not keep:await self.close()
    return failed(dict(base,status=status,observacoes=message,diagnostico=diagnostic,**details))
   finally:self.last_used=time.monotonic()
