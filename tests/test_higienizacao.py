@@ -121,6 +121,39 @@ class ConfigTests(unittest.TestCase):
         hig.salvar({'metodo': 'GET', 'url': 'https://a.exemplo.com/?cpf={{cpf}}', 'auth': {'tipo': 'basic', 'usuario': 'u', 'senha': 'p'}})
         self.assertEqual(hig.montar(hig.ler(), CPF)[2]['Authorization'], 'Basic dTpw')
 
+    def test_interval_saved_and_default(self):
+        self.assertEqual(hig.publico(None)['intervalo'], 0)
+        self.assertEqual(hig.salvar({'metodo': 'GET', 'url': 'https://api.exemplo.com/{{cpf}}'})['intervalo'], 0)
+        self.assertEqual(hig.salvar({'metodo': 'GET', 'url': 'https://api.exemplo.com/{{cpf}}', 'intervalo': '2.5'})['intervalo'], 2.5)
+        self.assertEqual(hig.ler()['intervalo'], 2.5)
+
+    def test_loop_with_interval_one_at_a_time(self):
+        hig.salvar({'metodo': 'GET', 'url': 'https://api.exemplo.com/{{cpf}}', 'intervalo': 3})
+        pedidos, esperas, fila = [], [], [[{'id': 'a', 'cpf': CPF}], [{'id': 'b', 'cpf': OUTRO}]]
+
+        def request(rota, corpo):
+            pedidos.append((rota, corpo))
+            if rota == 'rpc/higienizacao_proximo':
+                if not fila:
+                    raise KeyboardInterrupt
+                return fila.pop(0)
+            return True
+
+        async def dormir(s):
+            esperas.append(s)
+
+        async def rodar():
+            with patch.object(hig, 'consultar', return_value=('sem_dados', None, None)), patch.object(hig.asyncio, 'sleep', dormir):
+                with self.assertRaises(KeyboardInterrupt):
+                    await hig.loop(request)
+
+        import asyncio
+        asyncio.run(rodar())
+        limites = [c['p_limite'] for r, c in pedidos if r == 'rpc/higienizacao_proximo']
+        self.assertEqual(limites, [1, 1, 1])
+        self.assertEqual(esperas, [3.0, 3.0])
+        self.assertEqual([c['p_id'] for r, c in pedidos if r == 'rpc/higienizacao_registrar'], ['a', 'b'])
+
     def test_validation(self):
         casos = [
             {'metodo': 'GET', 'url': 'http://api.exemplo.com/{{cpf}}'},
@@ -130,6 +163,9 @@ class ConfigTests(unittest.TestCase):
             {'metodo': 'GET', 'url': 'https://api.exemplo.com/{{cpf}}', 'cabecalhos': [{'nome': 'Host', 'valor': 'x'}]},
             {'metodo': 'GET', 'url': 'https://api.exemplo.com/{{cpf}}', 'cabecalhos': [{'nome': 'X-A', 'valor': 'a\r\nb'}]},
             {'metodo': 'GET', 'url': 'https://api.exemplo.com/{{cpf}}', 'auth': {'tipo': 'bearer'}},
+            {'metodo': 'GET', 'url': 'https://api.exemplo.com/{{cpf}}', 'intervalo': 301},
+            {'metodo': 'GET', 'url': 'https://api.exemplo.com/{{cpf}}', 'intervalo': -1},
+            {'metodo': 'GET', 'url': 'https://api.exemplo.com/{{cpf}}', 'intervalo': 'x'},
         ]
         for caso in casos:
             with self.subTest(caso=caso), self.assertRaises(hig.HigErro):
