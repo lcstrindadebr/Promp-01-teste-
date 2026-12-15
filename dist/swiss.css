@@ -1000,3 +1000,4 @@ button.hig-var{cursor:pointer}
 .hig-switch{display:inline-flex;align-items:center;gap:8px;font-weight:600}
 @media (max-width:760px){.hig-previa-grid,.hig-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.hig-kv{grid-template-columns:1fr 1fr}.hig-best{flex-direction:column;align-items:flex-start}.hig-best-lado{align-items:flex-start;text-align:left}}
 .hig .table-wrap,.hig-drawer .table-wrap,#settings-higienizacao .table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;max-width:100%}.hig-tabela{min-width:640px}
+.hig-acoes{display:flex;gap:8px;flex-wrap:nowrap}.hig-acoes button{white-space:nowrap}

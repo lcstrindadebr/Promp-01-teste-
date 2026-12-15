@@ -107,6 +107,11 @@ begin
  r:=public.higienizacao_lote(f.lote);
  if r->'itens'->0->>'melhor_telefone'<>'11987654321' or jsonb_array_length(r->'itens'->0->'outros')<>1 then raise exception 'lote: %',r;end if;
  if jsonb_array_length(public.higienizacao_listar())<>2 then raise exception 'listar';end if;
+ -- Baixar o lote: todos os telefones e dados do titular, paginado.
+ r:=public.higienizacao_lote_exportar(f.lote);
+ if (r->>'total')::int<>1 or r->'itens'->0->>'cpf'<>b or jsonb_array_length(r->'itens'->0->'telefones')<>2
+  or r->'itens'->0->'telefones'->0->>'selo'<>'bom' then raise exception 'exportar: %',r;end if;
+ if jsonb_array_length(public.higienizacao_lote_exportar(f.lote,1)->'itens')<>0 then raise exception 'exportar paginou errado';end if;
 
  -- Selo Duvidoso não vai para o CRM.
  perform set_config('request.jwt.claim.sub',f.adm::text,true);
@@ -132,6 +137,7 @@ begin
  perform set_config('request.jwt.claim.sub',f.colega::text,true);
  if jsonb_array_length(public.higienizacao_listar())<>0 or jsonb_array_length(public.higienizacao_lotes())<>0 then raise exception 'colega viu';end if;
  begin perform public.higienizacao_detalhe(f.c1);raise exception 'colega abriu';exception when no_data_found then null;end;
+ begin perform public.higienizacao_lote_exportar(f.lote);raise exception 'colega baixou';exception when no_data_found then null;end;
 
  -- Resultado vencido é apagado.
  update public.higienizacoes set expira_em=now()-interval '1 day' where cpf=b;
