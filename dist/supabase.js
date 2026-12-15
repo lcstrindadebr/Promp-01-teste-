@@ -75,7 +75,7 @@ async function createCampaign(name,items){
  if(!authenticated)throw Error('Entre na sua conta.');
  if(!name.trim()||name.trim().length>160||!items.length)throw Error('Informe o nome e selecione clientes válidos.');
  const service=selectedService();
- const payload={p_nome:name.trim(),p_items:items.map(r=>({nome:r.nome,cpf:r.cpf,telefone:r.telefone}))};
+ const payload={p_nome:name.trim(),p_items:items.map(r=>({nome:r.nome,cpf:r.cpf,telefone:r.telefone,...(r.matricula?{matricula:r.matricula}:{})}))};
  // Campanhas grandes vão em partes (cada parte bem abaixo do limite de tempo do banco) e podem ser retomadas.
  // ConsigX: até 250 CPFs por parte, no convênio escolhido; Digi+: até 100 leads.
  const consigx=service==='tjba_margem',convenio=consigx&&typeof selectedConvenio==='function'?selectedConvenio():null;
@@ -90,7 +90,7 @@ async function createCampaign(name,items){
  }
  let id;
  if(['digimais_saldo_parcela','tjba_margem'].includes(service)&&items.length>batchSize){
-  if(consigx&&new Set(payload.p_items.map(r=>r.cpf)).size!==payload.p_items.length)throw Error('Há CPFs duplicados.');
+  if(consigx&&new Set(payload.p_items.map(r=>r.cpf||'M:'+r.matricula)).size!==payload.p_items.length)throw Error('Há CPFs ou matrículas duplicados.');
   if(!retry)digimaisCampaignUpload={id:crypto.randomUUID(),epoch:authEpoch,service,convenio,name:payload.p_nome,items,offset:0};
   const upload=digimaisCampaignUpload;
   const submitBatch=(rows)=>consigx

@@ -437,3 +437,88 @@ class PrefeiturasTests(unittest.TestCase):
  def test_margem_aceita_tabela_das_prefeituras(self):
   self.assertIn('#body_rptMargens_headerservico_0',tjba.ROWS['emprestimo_disponivel'])
   self.assertIn('#body_rptMargens_headerservico_1',tjba.ROWS['cartao_disponivel'])
+
+class MatriculaSearchTests(unittest.IsolatedAsyncioTestCase):
+ def fake_page(self,body='resultado'):
+  page=MagicMock();boxes={}
+  class Pending:
+   async def __aenter__(self):
+    response=MagicMock();response.finished=AsyncMock(return_value=None);response.status=200
+    fut=asyncio.get_running_loop().create_future();fut.set_result(response);self.value=fut;return self
+   async def __aexit__(self,*a):return False
+  page.expect_response=lambda *a,**k:Pending()
+  page.wait_for_load_state=AsyncMock();page.wait_for_function=AsyncMock()
+  def locate(selector):
+   if selector not in boxes:
+    loc=MagicMock();loc.is_visible=AsyncMock(return_value=selector==tjba.FIELDS['matricula']);loc.fill=AsyncMock();loc.click=AsyncMock()
+    loc.inner_text=AsyncMock(return_value=body);boxes[selector]=loc
+   return boxes[selector]
+  page.locator.side_effect=locate;page.boxes=boxes
+  return page
+ async def consult(self,fields,page=None,matricula='0012.345-6'):
+  page=page or self.fake_page()
+  values={**{s:fields.get(k) for k,s in tjba.FIELDS.items()},tjba.RESULT_CPF:fields.get('cpf','000.000.001-91'),'#body_clienteTextBox':'Fulana'}
+  with patch.object(tjba,'prepare',new=AsyncMock()),patch.object(tjba,'challenge',new=AsyncMock()),patch.object(tjba,'assert_convenio',new=AsyncMock()),\
+   patch.object(tjba,'choose_matricula',new=AsyncMock(return_value=[])) as choose,patch.object(tjba,'value',new=AsyncMock(side_effect=lambda p,s:values.get(s))),\
+   patch.object(tjba,'read_margin',new=AsyncMock(return_value=('150.00','300.00'))):
+   raw=await tjba.consult(page,None,matricula=matricula)
+  return raw,page,choose
+ def test_normalize_matricula(self):
+  self.assertEqual(tjba.normalize_matricula(' 12.345-x '),'12345X')
+  self.assertTrue(tjba.same_matricula('0012345','12.345'))
+  self.assertFalse(tjba.same_matricula('12345',''))
+  with self.assertRaises(ValueError):tjba.normalize_matricula('--')
+ async def test_searches_by_matricula_and_returns_portal_cpf(self):
+  raw,page,choose=await self.consult({'matricula':'123456','situacao_atual':'Ativo'})
+  page.boxes[tjba.FIELDS['matricula']].fill.assert_awaited_once_with('00123456')
+  page.boxes[tjba.CPF].fill.assert_awaited_once_with('')
+  self.assertEqual(choose.await_args.args[1],'00123456')
+  self.assertEqual(raw['status'],'consultado');self.assertEqual(raw['cpf_encontrado'],'00000000191')
+  result=tjba.job_result(raw)
+  self.assertEqual(result['cpf'],'00000000191');self.assertEqual(result['nome'],'Fulana')
+ async def test_other_matricula_returned_is_refused(self):
+  with self.assertRaisesRegex(tjba.Review,'matrícula retornada'):await self.consult({'matricula':'999','situacao_atual':'Ativo'})
+ async def test_missing_cpf_on_portal_is_refused(self):
+  with self.assertRaisesRegex(tjba.Review,'não mostrou o CPF'):await self.consult({'matricula':'123456','situacao_atual':'Ativo','cpf':None})
+ async def test_not_found_message_names_matricula(self):
+  page=self.fake_page('Matrícula não encontrada')
+  with patch.object(tjba,'prepare',new=AsyncMock()),patch.object(tjba,'challenge',new=AsyncMock()):
+   raw=await tjba.consult(page,None,matricula='1')
+  self.assertEqual(raw['status'],'nao_encontrado');self.assertIn('matrícula',raw['observacoes'])
+ async def test_cpf_search_has_no_cpf_result_field(self):
+  raw=tjba.job_result({'status':'consultado','matricula':'1'})
+  self.assertNotIn('cpf',raw)
+ async def test_grid_prefers_the_searched_matricula(self):
+  page=MagicMock();table=MagicMock();table.is_visible=AsyncMock(return_value=True);page.locator.return_value=table
+  rowset=MagicMock();header=MagicMock();header.all_inner_texts=AsyncMock(return_value=['Nome','Matrícula','Situação','Selecionar']);rowset.first.locator.return_value=header
+  rows=[];buttons=[]
+  for mat,status in [('111','Ativo'),('222','Suspenso')]:
+   row=MagicMock();cells=MagicMock();cells.all_inner_texts=AsyncMock(return_value=['TEST',mat,status,'']);button=MagicMock();button.count=AsyncMock(return_value=1);button.click=AsyncMock();buttons.append(button)
+   row.locator.side_effect=lambda selector,c=cells,b=button:c if selector=='td' else b
+   rows.append(row)
+  rowset.all=AsyncMock(return_value=[MagicMock(),*rows]);table.locator.return_value=rowset
+  await tjba.choose_matricula(page,'0222')
+  buttons[0].click.assert_not_awaited();buttons[1].click.assert_awaited_once()
+ async def test_session_uses_matricula_when_job_has_no_cpf(self):
+  s=tjba.Session();s.identity=('u','rev');s.browser=MagicMock();s.page=MagicMock();s.page.is_closed.return_value=False
+  ok={'status':'consultado','nome':'Maria','matricula':'777','situacao_atual':'Ativo','emprestimo_disponivel':'1.00','cartao_disponivel':'2.00','cpf_encontrado':'00000000191'}
+  with patch.object(tjba,'consult',new=AsyncMock(return_value=ok)) as consult:
+   result=await s.run({'cpf':'','matricula_busca':'777','user_id':'u','convenio':'tjba'},{'enabled':True,'revision':'rev','username':'U'},AsyncMock())
+  self.assertIsNone(consult.await_args.args[1]);self.assertEqual(consult.await_args.kwargs['matricula'],'777')
+  self.assertEqual(result['status'],'concluida');self.assertEqual(result['cpf'],'00000000191')
+ async def test_session_prefers_cpf_when_both_exist(self):
+  s=tjba.Session();s.identity=('u','rev');s.browser=MagicMock();s.page=MagicMock();s.page.is_closed.return_value=False
+  with patch.object(tjba,'consult',new=AsyncMock(return_value={'status':'nao_encontrado'})) as consult:
+   await s.run({'cpf':'191','matricula_busca':'777','user_id':'u','convenio':'tjba'},{'enabled':True,'revision':'rev','username':'U'},AsyncMock())
+  self.assertEqual(consult.await_args.args[1],'00000000191');self.assertNotIn('matricula',consult.await_args.kwargs)
+ async def test_migrated_matricula_follows_portal_cpf(self):
+  s=tjba.Session();s.identity=('u','rev','saeb');s.browser=MagicMock();s.browser.close=AsyncMock();s.page=MagicMock();s.page.is_closed.return_value=False
+  migrated={'status':'matricula_migrada','matricula':'555','situacao_atual':'Suspenso - MATRÍCULA MIGRADA','cpf_encontrado':'00000000191'}
+  suprev={'status':'consultado','nome':'Maria','matricula':'900','situacao_atual':'Ativo','emprestimo_disponivel':'321.00','cartao_disponivel':None}
+  helper=LoanOnlyAndMigrationTests()
+  with patch.dict(sys.modules,{'playwright.async_api':helper.fake_playwright()}),patch.object(tjba,'consult',new=AsyncMock(side_effect=[migrated,suprev])) as consult,\
+   patch.object(tjba,'login_with_retries',new=AsyncMock()),patch.object(tjba,'install_handlers',new=AsyncMock()),patch.object(tjba,'launch_options',return_value={}):
+   result=await s.run({'cpf':'','matricula_busca':'555','user_id':'u','convenio':'saeb'},{'enabled':True,'revision':'rev','username':'U'},AsyncMock())
+  calls=consult.await_args_list
+  self.assertEqual(calls[0].kwargs['matricula'],'555');self.assertEqual(calls[1].args[1],'00000000191');self.assertNotIn('matricula',calls[1].kwargs)
+  self.assertEqual(result['status'],'concluida');self.assertEqual(result['cpf'],'00000000191')

@@ -28,7 +28,7 @@ const {setup,response}=require('./test_frontend.cjs');
  t.get('#campaignClientStatus').value='attention';t.get('#campaignClientStatus').onchange();
  assert.equal((t.get('#campaignRows').innerHTML.match(/<tr>/g)||[]).length,1);
  assert(t.get('#campaignPrevPage').disabled);
- assert.equal(fs.readFileSync('dist/modelo-tjba.csv','utf8').replace(/^\uFEFF/,'').trim().split(/\r?\n/)[0],'cpf');
+ assert.equal(fs.readFileSync('dist/modelo-tjba.csv','utf8').replace(/^\uFEFF/,'').trim().split(/\r?\n/)[0],'cpf;matricula');
  assert.equal(fs.readFileSync('dist/modelo-importacao.csv','utf8').replace(/^\uFEFF/,'').trim().split(/\r?\n/)[0],'nome;cpf;telefone');
  const eta=vm.runInContext(`(()=>{
   const now=Date.parse('2026-11-07T20:00:00Z');

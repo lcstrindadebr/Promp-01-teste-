@@ -37,6 +37,14 @@ def normalize_cpf(value):
  value=re.sub(r'\D','',str(value))
  if not value or len(value)>11:raise ValueError('CPF inválido')
  return value.zfill(11)
+def normalize_matricula(value):
+ # Matrícula como digitada no portal: só letras e números (pontos, traços e espaços saem).
+ value=re.sub(r'[^0-9A-Za-z]','',str(value or '')).upper()
+ if not value or len(value)>30:raise ValueError('Matrícula inválida')
+ return value
+def same_matricula(a,b):
+ try:return normalize_matricula(a).lstrip('0')==normalize_matricula(b).lstrip('0')
+ except ValueError:return False
 def parse_brl(value):
  text=str(value or '').strip().replace('\xa0','').replace(' ','').replace('R$','')
  if text in ('','-','—'):return None
@@ -295,7 +303,7 @@ async def prepare(page,convenio='tjba'):
    raise Review('sessao_expirada','O portal voltou ao login antes da pesquisa.',{'diagnostic_code':'SESSAO_EXPIRADA_ANTES_CONSULTA'})
   raise Review('sessao_expirada','O formulário de consulta não está disponível.',{'diagnostic_code':'FORMULARIO_INDISPONIVEL'})
  await assert_convenio(page,convenio)
-async def choose_matricula(page):
+async def choose_matricula(page,matricula=None):
  table=page.locator(GRID)
  if not await table.is_visible():return []
  headers=await table.locator('tr').first.locator('th,td').all_inner_texts()
@@ -306,6 +314,11 @@ async def choose_matricula(page):
    if len(cells)==len(headers)-1 and any(norm(h)=='beneficiario' for h in headers):cells.insert(next(i for i,h in enumerate(headers) if norm(h)=='beneficiario'),'')
    rows.append(cells);locs.append(row)
  idx=active_index(headers,rows)
+ # Pesquisa por matrícula: vale a linha daquela matrícula, ativa ou não.
+ col=next((i for i,h in enumerate(headers) if norm(h)=='matricula'),None)
+ if matricula and col is not None:
+  found=[i for i,r in enumerate(rows) if len(r)>col and same_matricula(r[col],matricula)]
+  if len(found)==1:idx=found[0]
  if idx is None:raise Review('revisao_matricula','Matrículas encontradas sem uma única situação ativa verificável.',{'vinculos':[{'colunas':headers,'valores':r} for r in rows]})
  actions=locs[idx].locator('[id^="body_servidorGridView_selectImageButton_"]')
  if await actions.count()!=1:raise Review('revisao_matricula','Ação de seleção da matrícula ainda precisa ser validada.',{'vinculos':[{'colunas':headers,'valores':r} for r in rows]})
@@ -333,16 +346,26 @@ async def read_margin(page,selector,*,include_total=False):
  return available,total
 def migrated_vinculos(vinculos):
  return any(is_migrated(*(v.get('valores') or [v.get('situacao')])) for v in vinculos or [])
-async def consult(page,cpf,on_step=None,convenio='tjba'):
+async def consult(page,cpf,on_step=None,convenio='tjba',matricula=None):
+ # Pesquisa pelo CPF ou, sem CPF, pela matrícula; o CPF devolvido pelo portal completa a consulta.
+ by_matricula=bool(matricula) and not cpf
+ if by_matricula:matricula=normalize_matricula(matricula)
+ kind='matrícula' if by_matricula else 'CPF'
  await report_step(on_step,35,'Preparar formulário TJBA')
  await prepare(page,**({'convenio':convenio} if convenio!='tjba' else {}))
  # Live validated: default Cartão returns both loan and card detail rows.
  # Preserve the portal's selection; no dropdown interaction or reload needed.
- await report_step(on_step,40,'Preparar pesquisa por CPF')
- matricula=page.locator('#body_matriculaTextBox')
- if await matricula.is_visible():await matricula.fill('')
- await report_step(on_step,45,'Preencher CPF no formulário TJBA')
- await page.locator(CPF).fill(normalize_cpf(cpf))
+ await report_step(on_step,40,'Preparar pesquisa por '+kind)
+ matricula_box=page.locator(FIELDS['matricula'])
+ if by_matricula:
+  if not await matricula_box.is_visible():raise Review('revisao_matricula','O formulário do convênio não oferece pesquisa por matrícula. Consulte pelo CPF.')
+  await report_step(on_step,45,'Preencher matrícula no formulário TJBA')
+  await page.locator(CPF).fill('')
+  await matricula_box.fill(matricula)
+ else:
+  if await matricula_box.is_visible():await matricula_box.fill('')
+  await report_step(on_step,45,'Preencher CPF no formulário TJBA')
+  await page.locator(CPF).fill(normalize_cpf(cpf))
  await report_step(on_step,50,'Enviar pesquisa e aguardar retorno ConsigX')
  # Wait for an actual postback response, never accept old details from a previous CPF.
  async with page.expect_response(lambda r: r.request.method=='POST' and urlsplit(r.url).hostname==portal_host(convenio),timeout=20000) as pending:
@@ -357,15 +380,15 @@ async def consult(page,cpf,on_step=None,convenio='tjba'):
  await page.wait_for_function("""()=>{
  const visible=s=>{const e=document.querySelector(s);return !!e&&e.getClientRects().length>0};
  const body=document.body.innerText.toLowerCase();
- return visible('#body_servidorGridView')||visible('#body_rptMargens1_headerservico1_0')||visible('#body_rptMargens_headerservico_0')||visible('#txtSenha')||/servidor n[aã]o encontrado|nenhum servidor encontrado|cpf n[aã]o encontrado/.test(body);
+ return visible('#body_servidorGridView')||visible('#body_rptMargens1_headerservico1_0')||visible('#body_rptMargens_headerservico_0')||visible('#txtSenha')||/servidor n[aã]o encontrado|nenhum servidor encontrado|cpf n[aã]o encontrado|matr[ií]cula n[aã]o encontrada/.test(body);
  }""",timeout=15000)
  await challenge(page)
  if await page.locator('#txtSenha').is_visible():raise Review('sessao_expirada','A sessão do portal expirou durante a consulta.')
  text=norm(await page.locator('body').inner_text())
- if re.search(r'servidor nao encontrado|nenhum servidor encontrado|cpf nao encontrado',text):return {'status':'nao_encontrado','observacoes':'O portal informou que não encontrou esse CPF no convênio.'}
+ if re.search(r'servidor nao encontrado|nenhum servidor encontrado|cpf nao encontrado|matricula nao encontrada',text):return {'status':'nao_encontrado','observacoes':f'O portal informou que não encontrou essa {kind} no convênio.' if by_matricula else 'O portal informou que não encontrou esse CPF no convênio.'}
  await assert_convenio(page,convenio)
  await report_step(on_step,65,'Verificar vínculo e matrícula retornados')
- try:vinculos=await choose_matricula(page)
+ try:vinculos=await choose_matricula(page,matricula if by_matricula else None)
  except Review as error:
   # Nenhuma matrícula ativa, mas alguma migrada: a consulta continua no convênio de destino.
   if convenio in MIGRATED_FROM and error.status=='revisao_matricula' and migrated_vinculos(error.details.get('vinculos')):
@@ -381,10 +404,16 @@ async def consult(page,cpf,on_step=None,convenio='tjba'):
  fields.update({k:v for k,s in EXTRA_FIELDS.items() if (v:=await value(page,s))})
  # Where available, verify the returned CPF as well as the completed postback.
  returned=await value(page,RESULT_CPF)
- if not returned or normalize_cpf(returned)!=normalize_cpf(cpf):raise Review('erro','O CPF retornado pelo portal não corresponde à consulta.')
+ found={}
+ if by_matricula:
+  # Sem CPF para conferir: confere a matrícula devolvida e guarda o CPF que o portal mostrou.
+  if not same_matricula(fields.get('matricula'),matricula):raise Review('erro','A matrícula retornada pelo portal não corresponde à consulta.')
+  try:found['cpf_encontrado']=normalize_cpf(returned)
+  except ValueError:raise Review('erro','O portal não mostrou o CPF da matrícula consultada.') from None
+ elif not returned or normalize_cpf(returned)!=normalize_cpf(cpf):raise Review('erro','O CPF retornado pelo portal não corresponde à consulta.')
  nome=await value(page,'#body_clienteTextBox')
  if convenio in MIGRATED_FROM and is_migrated(fields['situacao_atual'],fields['motivo_situacao']):
-  return dict(nome=nome,status='matricula_migrada',observacoes='Matrícula migrada.',vinculos=vinculos,**fields)
+  return dict(nome=nome,status='matricula_migrada',observacoes='Matrícula migrada.',vinculos=vinculos,**fields,**found)
  await report_step(on_step,78,'Ler margens totais e disponíveis e confirmar CPF')
  rows={k:v for k,v in ROWS.items() if convenio not in LOAN_ONLY or k=='emprestimo_disponivel'}
  margins={'emprestimo_disponivel':None,'emprestimo_bruta':None,'cartao_disponivel':None,'cartao_bruta':None}
@@ -395,10 +424,12 @@ async def consult(page,cpf,on_step=None,convenio='tjba'):
  if not fields['matricula'] or not fields['situacao_atual']:raise Review('revisao_matricula','Resultado sem matrícula ou situação verificável.')
  complete=all(margins[field] is not None for field in rows)
  missing='A margem de empréstimo não foi retornada pelo portal.' if convenio in LOAN_ONLY else 'Uma das margens disponíveis não foi retornada pelo portal.'
- return dict(nome=nome,status='consultado' if complete else 'revisao_margens',observacoes=None if complete else missing,vinculos=vinculos,**fields,**margins)
+ return dict(nome=nome,status='consultado' if complete else 'revisao_margens',observacoes=None if complete else missing,vinculos=vinculos,**fields,**margins,**found)
 def job_result(raw):
  status=raw['status'];result=dict(status='concluida' if status=='consultado' else 'nao_encontrado' if status=='nao_encontrado' else 'erro' if status=='erro' else 'revisao',tjba_status=status,resultado_tjba=raw,matricula=raw.get('matricula'),tipo_servidor=raw.get('tipo_servidor'),situacao_atual=raw.get('situacao_atual'),emprestimo_disponivel=raw.get('emprestimo_disponivel'),cartao_disponivel=raw.get('cartao_disponivel'),message=raw.get('observacoes'),progress=100,stage='Consulta TJBA finalizada')
  if raw.get('nome'):result['nome']=str(raw['nome'])[:160]
+ # Consulta pela matrícula: o CPF que o portal mostrou passa a ser o CPF da consulta.
+ if raw.get('cpf_encontrado'):result['cpf']=raw['cpf_encontrado']
  # Matrícula migrada: a consulta passa a ser do convênio onde a margem foi encontrada.
  if raw.get('migrado_de') and raw.get('convenio') in CONVENIOS:result['convenio']=raw['convenio']
  return result
@@ -454,7 +485,11 @@ class Session:
  async def close_idle(self):
   if self.browser and time.monotonic()-self.last_used>120:await self.close()
  async def run(self,job,credentials,on_progress):
-  base=dict(cpf=normalize_cpf(job['cpf']),tipo_higienizacao='margem',provedor='tjba',data_consulta=datetime.now(timezone.utc).isoformat())
+  cpf=normalize_cpf(job['cpf']) if job.get('cpf') else None
+  busca=job.get('matricula_busca') if not cpf else None
+  base=dict(cpf=cpf,tipo_higienizacao='margem',provedor='tjba',data_consulta=datetime.now(timezone.utc).isoformat())
+  if busca:base['matricula_busca']=busca
+  if not cpf and not busca:return failed(dict(base,status='erro',observacoes='Informe o CPF ou a matrícula.'))
   percent=0;stage='Preparar execução TJBA'
   async def report(p,label):
    nonlocal percent,stage
@@ -488,7 +523,9 @@ class Session:
     await install_handlers(self.page)
     await login_with_retries(self.page,credentials,on_step=report,**({'convenio':convenio} if convenio!='tjba' else {}))
     self.identity=identity
-   return await consult(self.page,job['cpf'],on_step=report,**({'convenio':convenio} if convenio!='tjba' else {}))
+   extra={'convenio':convenio} if convenio!='tjba' else {}
+   if not cpf:extra['matricula']=busca
+   return await consult(self.page,cpf,on_step=report,**extra)
   try:
    raw=await consult_in(convenio)
    if raw.get('status')=='matricula_migrada' and convenio in MIGRATED_FROM:
@@ -496,6 +533,11 @@ class Session:
     original={k:raw.get(k) for k in ('matricula','situacao_atual','motivo_situacao','tipo_servidor','vinculos') if raw.get(k) is not None}
     await report(34,f'Matrícula migrada no {origin.upper()}: consultar no {target.upper()}')
     convenio=target;base['convenio']=target;migrated_from=origin
+    # No convênio de destino a matrícula é outra: segue pelo CPF que o portal mostrou.
+    if not cpf:
+     cpf=raw.get('cpf_encontrado')
+     if not cpf:raise Review('revisao_matricula',f'Matrícula migrada no {origin.upper()}, mas o portal não mostrou o CPF. Consulte pelo CPF no {target.upper()}.')
+     base['cpf']=cpf;base['cpf_encontrado']=cpf
     raw=await consult_in(target)
     note=f'Matrícula migrada no {origin.upper()}; margem consultada no {target.upper()}.'
     if raw.get('status')=='nao_encontrado':note=f'Matrícula migrada no {origin.upper()}, mas o CPF não foi encontrado no {target.upper()}.'
