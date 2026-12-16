@@ -681,9 +681,32 @@
    const rows=visiveis(fila.filter(c.test)),n=rows.filter(p=>selecionados.has(p.id)).length;
    box.checked=n>0&&n===rows.length;box.indeterminate=n>0&&n<rows.length;
   }
+  if(movendo)return;
   const n=paraBaixar().length,sel=selecionados.size>0;
-  $('#atSelecao').innerHTML=`<span>${sel?`<strong>${n}</strong> selecionado(s)`:`Marque os pedidos ou baixe os <strong>${n}</strong> do filtro atual`}</span>
-   <button type="button" class="primary" data-at-excel${n?'':' disabled'}>↓ Baixar Excel${sel?' da seleção':''}</button>${sel?'<button type="button" data-at-sel-limpar>Limpar seleção</button>':''}`;
+  const assumir=sel?movaveis('andamento').length:0,devolver=sel?movaveis('fila').length:0;
+  $('#atSelecao').innerHTML=`<span>${sel?`<strong>${n}</strong> selecionado(s)`:`Marque os pedidos para mover ou baixar, ou baixe os <strong>${n}</strong> do filtro atual`}</span>
+   ${assumir?`<button type="button" class="primary" data-at-mover="andamento">Assumir ${assumir} da fila →</button>`:''}
+   ${devolver?`<button type="button" data-at-mover="fila">← Devolver ${devolver} à fila</button>`:''}
+   <button type="button"${sel?'':' class="primary"'} data-at-excel${n?'':' disabled'}>↓ Baixar Excel${sel?' da seleção':''}</button>${sel?'<button type="button" data-at-sel-limpar>Limpar seleção</button>':''}`;
+ }
+ // Mover em massa: os selecionados que podem ir para a coluna de destino (Na fila → Em atendimento assume;
+ // Em atendimento ou Respondidos → Na fila devolve). Cinco de cada vez; os que falham ficam selecionados.
+ let movendo=false;
+ const movaveis=para=>paraBaixar().filter(p=>selecionados.has(p.id)&&destinoOk(colunaDe(p)?.id,para)&&para!=='respondidos');
+ async function moverEmMassa(para){
+  const lista=movaveis(para);if(!lista.length||movendo)return;
+  movendo=true;const box=$('#atSelecao'),acao=para==='fila'?'Devolvendo':'Assumindo',falhas=[];let feitos=0;
+  box.querySelectorAll('button').forEach(b=>b.disabled=true);
+  const info=box.querySelector('span');
+  for(let i=0;i<lista.length;i+=5){
+   info.textContent=`${acao} ${Math.min(i+5,lista.length)} de ${lista.length}…`;
+   const res=await Promise.allSettled(lista.slice(i,i+5).map(p=>rpc(para==='fila'?'atendimento_devolver':'atendimento_assumir',{p_id:p.id})));
+   res.forEach((x,j)=>{if(x.status==='fulfilled'){feitos++;selecionados.delete(lista[i+j].id);}else falhas.push(x.reason?.message||'erro');});
+  }
+  movendo=false;await loadFila();renderFila();
+  const verbo=para==='fila'?'devolvido(s) à fila':'assumido(s)';
+  const msg=falhas.length?`${feitos} pedido(s) ${verbo}. ${falhas.length} não deu(eram) certo: ${falhas[0]}`:`${feitos} pedido(s) ${verbo}.`;
+  toast(msg);if(falhas.length)$('#atendimentoStatus').textContent=msg;
  }
  function baixarExcel(){
   const rows=paraBaixar();if(!rows.length)return;
@@ -782,6 +805,7 @@
   if('atTipo' in t.dataset){tipo=t.dataset.atTipo;for(const b of page.querySelectorAll('[data-at-tipo]'))b.setAttribute('aria-pressed',String(b===t));renderFila();}
   else if('atBanco' in t.dataset){banco=t.dataset.atBanco;renderFila();}
   else if(t.matches('[data-at-excel]'))baixarExcel();
+  else if(t.dataset.atMover)moverEmMassa(t.dataset.atMover);
   else if(t.matches('[data-at-sel-limpar]')){selecionados.clear();renderFila();}
   else if(t.matches('[data-at-refresh]'))loadFila();
   else if(t.matches('[data-at-mais]')){maisRespondidos=true;renderFila();}
@@ -827,6 +851,8 @@
   const col=e.target.closest?.('[data-at-drop]');if(!col||!arrastando)return;
   e.preventDefault();const {id,col:de}=arrastando,para=col.dataset.atDrop;limparDrop();
   if(!destinoOk(de,para))return;
+  // Arrastou um card selecionado: move todos os selecionados que podem ir para lá.
+  if(selecionados.has(id)&&movaveis(para).length>1)return moverEmMassa(para);
   await moverCard(id,de,para);
  });
  async function moverCard(id,de,para){
