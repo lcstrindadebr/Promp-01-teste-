@@ -1007,6 +1007,28 @@ button.hig-var{cursor:pointer}
 @media (max-width:760px){.hig-previa-grid,.hig-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.hig-kv{grid-template-columns:1fr 1fr}.hig-best{flex-direction:column;align-items:flex-start}.hig-best-lado{align-items:flex-start;text-align:left}}
 .hig .table-wrap,.hig-drawer .table-wrap,#settings-higienizacao .table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;max-width:100%}.hig-tabela{min-width:640px}
 .hig-acoes{display:flex;gap:8px;flex-wrap:nowrap}.hig-acoes button{white-space:nowrap}
+
+/* Saldo da empresa e recarga por Pix (recarga.js) */
+.saldo-chip{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;margin-right:8px;border:1px solid var(--c-line);border-radius:999px;background:var(--c-surface);color:var(--c-text);font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;cursor:pointer}
+.saldo-chip:hover{border-color:var(--c-brand-600)}
+.saldo-chip::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--c-brand-600)}
+.saldo-chip.negativo{color:var(--c-danger-600);border-color:var(--c-danger-600)}
+.saldo-chip.negativo::before{background:var(--c-danger-600)}
+.recarga-dialog{width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;border:1px solid var(--c-line-strong);border-radius:var(--radius-md);padding:24px;color:inherit;background:var(--c-surface);box-shadow:0 24px 48px rgba(15,30,22,.18)}
+.recarga-dialog::backdrop{background:rgba(15,30,22,.45)}
+.recarga-dialog .heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.recarga-fechar{min-width:44px;min-height:44px;font-size:22px;line-height:1}
+.recarga-form input{width:100%}
+.recarga-form #recargaValor{font-size:24px;font-weight:600;font-variant-numeric:tabular-nums}
+.recarga-saldo{margin:0 0 12px}
+.recarga-sugestoes{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 16px}
+.recarga-sugestoes button{flex:1 1 90px;min-height:40px}
+.recarga-nota{font-size:13px}
+.cred-saldo{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;padding:16px 18px;margin:4px 0 16px;border:1px solid var(--c-line);border-left:4px solid var(--c-brand-600);border-radius:var(--radius-md)}
+.cred-saldo>div{display:flex;flex-direction:column}
+.cred-saldo strong{font-size:32px;line-height:1.1;font-variant-numeric:tabular-nums}
+.cred-saldo strong.cred-negativo{color:var(--c-danger-600)}
+@media (max-width:640px){.saldo-chip{padding:0 10px;font-size:13px}.saldo-chip::before{display:none}}
 .bank-table-overview{margin:4px 0 12px}
 .bank-table-overview[hidden]{display:none}
 .bank-table-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;max-height:180px;overflow:auto}

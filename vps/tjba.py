@@ -349,6 +349,16 @@ async def read_margin(page,selector,*,include_total=False):
  return available,total
 def migrated_vinculos(vinculos):
  return any(is_migrated(*(v.get('valores') or [v.get('situacao')])) for v in vinculos or [])
+VALIDATION_TEXT='[id*="Validator"]:visible, [id*="ValidationSummary"]:visible, .validation-summary-errors:visible, .field-validation-error:visible'
+async def matricula_recusada(page,alerts):
+ # Motivo legível de o portal não ter enviado a pesquisa pela matrícula (sem números do cliente).
+ texts=list(alerts)
+ try:texts+=await page.locator(VALIDATION_TEXT).all_inner_texts()
+ except Exception:pass
+ reason=safe_login_text(' '.join(t for t in texts if t and t.strip()))
+ tip='Confira a matrícula completa como aparece no ConsigX ou consulte pelo CPF.'
+ if reason:return f'O portal não aceitou a pesquisa pela matrícula: {reason}. {tip}'
+ return f'O portal não enviou a pesquisa pela matrícula (sem resposta em 20 s). {tip}'
 async def consult(page,cpf,on_step=None,convenio='tjba',matricula=None):
  # Pesquisa pelo CPF ou, sem CPF, pela matrícula; o CPF devolvido pelo portal completa a consulta.
  by_matricula=bool(matricula) and not cpf
@@ -371,9 +381,23 @@ async def consult(page,cpf,on_step=None,convenio='tjba',matricula=None):
   await page.locator(CPF).fill(normalize_cpf(cpf))
  await report_step(on_step,50,'Enviar pesquisa e aguardar retorno ConsigX')
  # Wait for an actual postback response, never accept old details from a previous CPF.
- async with page.expect_response(lambda r: r.request.method=='POST' and urlsplit(r.url).hostname==portal_host(convenio),timeout=20000) as pending:
-  await page.locator(SEARCH).click()
- response=await pending.value
+ # Pela matrícula, o portal pode recusar a pesquisa no próprio navegador (alerta ou validação) e não
+ # enviar nada: o robô guarda o aviso e explica, em vez de esperar o tempo esgotar.
+ alerts=[]
+ async def on_dialog(dialog):
+  alerts.append(dialog.message)
+  try:await dialog.dismiss()
+  except Exception:pass
+ if by_matricula:page.on('dialog',on_dialog)
+ try:
+  async with page.expect_response(lambda r: r.request.method=='POST' and urlsplit(r.url).hostname==portal_host(convenio),timeout=20000) as pending:
+   await page.locator(SEARCH).click()
+  response=await pending.value
+ except Exception as exc:
+  if not by_matricula or type(exc).__name__!='TimeoutError':raise
+  raise Review('revisao_matricula',await matricula_recusada(page,alerts),{'diagnostic_code':'MATRICULA_NAO_ENVIADA'}) from None
+ finally:
+  if by_matricula:page.remove_listener('dialog',on_dialog)
  if await response.finished():
   raise Review('erro','O portal não terminou de enviar a resposta.',{'diagnostic_code':'RESPOSTA_INTERROMPIDA'})
  if response.status>=400:

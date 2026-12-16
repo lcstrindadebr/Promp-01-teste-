@@ -85,9 +85,37 @@ class AsaasTests(Base):
   self.assertEqual(pix,{'asaas_id':'pay_1','ambiente':'producao','copia_cola':'000201','imagem':'aW1n','expira':'2026-12-12 23:59:59','fatura':'https://f'})
 
  def test_situacao(self):
-  with self.falso([{'status':'RECEIVED'}]):self.assertEqual(asaas.situacao(PROD,'pay_1'),'RECEIVED')
-  with self.falso([{'status':'PENDING','deleted':True}]):self.assertEqual(asaas.situacao(PROD,'pay_1'),'DELETED')
+  with self.falso([{'status':'RECEIVED','value':425.5,'externalReference':'ref-1'}]):
+   self.assertEqual(asaas.situacao(PROD,'pay_1'),{'status':'RECEIVED','valor':425.5,'referencia':'ref-1'})
+  with self.falso([{'status':'PENDING','deleted':True}]):self.assertEqual(asaas.situacao(PROD,'pay_1')['status'],'DELETED')
+  with self.falso([{'status':'RECEIVED','value':True,'externalReference':5}]):
+   self.assertEqual(asaas.situacao(PROD,'pay_1'),{'status':'RECEIVED','valor':None,'referencia':None})
   with self.assertRaises(AsaasErro):asaas.situacao(PROD,'../x')
+
+class RecargaTests(Base):
+ def test_recarga_usa_empresa_do_banco_e_so_o_valor(self):
+  asaas.gravar({'chave':PROD})
+  rpc=[]
+  def call(path,payload=None,**k):
+   rpc.append((path,payload))
+   if path.endswith('cobranca_recarga_iniciar'):
+    return {'pagamento_id':'00000000-0000-0000-0000-000000000001','tenant_id':'t1','empresa':'E','email':None,'documento':'12345678000195',
+     'asaas_cliente':'cus_1','asaas_ambiente':'producao','provedor':'saldo','quantidade':42550,'valor':425.5}
+   if path.endswith('cobranca_compra_registrar'):return {'id':payload['p_pagamento'],'provedor':'saldo','quantidade':42550,'valor':425.5,'status':'pendente'}
+  with patch.object(api,'session_actor',lambda auth:'u1'),patch.object(api,'supabase_call',call),\
+   self.falso([{'id':'pay_9'},{'payload':'000201','encodedImage':'aW1n','expirationDate':'2026-12-17 23:59:59'}]):
+   st,body=api.creditos('Bearer x','POST','/api/admin/creditos/recarregar',{'valor':425.5,'tenant_id':'outra-empresa','documento':'12.345.678/0001-95'})
+  self.assertEqual(st,200)
+  self.assertEqual(rpc[0],('/rest/v1/rpc/cobranca_recarga_iniciar',{'p_actor':'u1','p_valor':425.5,'p_documento':'12.345.678/0001-95'}))
+  pix=self.chamadas[0][3]
+  self.assertEqual((pix['value'],pix['externalReference'],pix['description']),(425.5,'00000000-0000-0000-0000-000000000001','ApoiarCred · Recarga de saldo'))
+ def test_valor_que_nao_e_numero_vira_nulo(self):
+  asaas.gravar({'chave':PROD});rpc=[]
+  def call(path,payload=None,**k):
+   rpc.append(payload);raise urllib.error.HTTPError(path,422,'x',{},io.BytesIO(b'{"message":"Informe um valor de R$ 5,00 a R$ 50.000,00."}'))
+  with patch.object(api,'session_actor',lambda auth:'u1'),patch.object(api,'supabase_call',call):
+   with self.assertRaises(api.AdminError):api.creditos('Bearer x','POST','/api/admin/creditos/recarregar',{'valor':'1e9'})
+  self.assertIsNone(rpc[0]['p_valor'])
 
 class WebhookTests(Base):
  def test_token_invalido_e_evento_alheio(self):
@@ -99,10 +127,11 @@ class WebhookTests(Base):
  def test_confirma_no_asaas_antes_de_creditar(self):
   asaas.gravar({'chave':PROD,'webhook_token':'t'*40})
   rpc=[]
-  with self.falso([{'status':'CONFIRMED'}]),patch.object(api,'supabase_call',lambda path,payload=None,**k:rpc.append((path,payload))):
-   st=api.asaas_webhook('t'*40,json.dumps({'id':'evt_1','event':'PAYMENT_RECEIVED','payment':{'id':'pay_1','status':'RECEIVED'}}).encode())
+  # Valor e referência vêm do Asaas, nunca do corpo do webhook (que poderia ser forjado).
+  with self.falso([{'status':'CONFIRMED','value':100.0,'externalReference':'ref-1'}]),patch.object(api,'supabase_call',lambda path,payload=None,**k:rpc.append((path,payload))):
+   st=api.asaas_webhook('t'*40,json.dumps({'id':'evt_1','event':'PAYMENT_RECEIVED','payment':{'id':'pay_1','status':'RECEIVED','value':99999,'externalReference':'outra'}}).encode())
   self.assertEqual(st,200)
-  self.assertEqual(rpc,[('/rest/v1/rpc/cobranca_pagamento_atualizar',{'p_asaas_id':'pay_1','p_status':'CONFIRMED'})])
+  self.assertEqual(rpc,[('/rest/v1/rpc/cobranca_pagamento_atualizar',{'p_asaas_id':'pay_1','p_status':'CONFIRMED','p_valor':100.0,'p_referencia':'ref-1'})])
   # Asaas fora do ar: 503 para o Asaas reenviar.
   with self.falso([urllib.error.URLError('x')]):
    self.assertEqual(api.asaas_webhook('t'*40,b'{"event":"PAYMENT_RECEIVED","payment":{"id":"pay_1"}}'),503)

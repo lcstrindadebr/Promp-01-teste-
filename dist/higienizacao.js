@@ -61,6 +61,7 @@
   <section class="card" id="higLoteDetalhe" hidden></section>
  </div>`;
  settingsPage.before(page);
+ page.addEventListener('click',e=>{if(e.target.closest('[data-hig-recarga]'))window.recarga?.abrir();});
  const drawer=document.createElement('dialog');drawer.className='hig-drawer';drawer.setAttribute('aria-labelledby','higDrawerTitulo');document.body.append(drawer);
 
  let info=null,infoEpoch=-1,aba='individual',origem='planilha',cpfsPlanilha=[],previa=null,lotes=[],consultas=[],loteAberto=null,loteDados=null,ocupado=false;
@@ -68,7 +69,7 @@
  function desenharCreditos(){
   const el=$('#higCreditos');if(!info){el.textContent='';return;}
   if(!info.cobrar){el.textContent='Sem cobrança';el.className='pill ok';return;}
-  el.textContent=`${num(info.saldo)} crédito(s) · ${money(info.preco)} por CPF`;el.className='pill '+(info.saldo>0?'':'warn');
+  el.textContent=`Saldo ${money(info.saldo_reais??0)} · ${money(info.preco)} por CPF`;el.className='pill '+(info.saldo>0?'':'warn');
  }
  async function carregarInfo(force){
   if(!authenticated)return;
@@ -185,9 +186,9 @@
   const p=previa,falta=p.cobrar&&p.novos>p.saldo;
   box.innerHTML=`<div class="hig-previa-grid"><div><b>${num(p.total)}</b><span>CPFs na lista</span></div><div><b>${num(p.invalidos+p.repetidos)}</b><span>inválidos ou repetidos</span></div>
    <div><b>${num(p.reaproveitados)}</b><span>já higienizados · sem custo</span></div><div><b>${num(p.novos)}</b><span>novas consultas</span></div>
-   <div class="hig-custo"><b>${p.cobrar?money(p.custo):'Sem custo'}</b><span>${p.cobrar?`${money(p.preco)} por CPF · saldo ${num(p.saldo)}`:'Empresa sem cobrança'}</span></div></div>
+   <div class="hig-custo"><b>${p.cobrar?money(p.custo):'Sem custo'}</b><span>${p.cobrar?`${money(p.preco)} por CPF · saldo ${money(p.saldo_reais??0)}`:'Empresa sem cobrança'}</span></div></div>
    ${p.invalidos?`<p class="muted">CPFs inválidos não são enviados${p.invalidos_exemplos?.length?' (ex.: '+p.invalidos_exemplos.map(cpfTxt).map(esc).join(', ')+')':''}.</p>`:''}
-   ${falta?`<p class="notice">Faltam ${num(p.novos-p.saldo)} crédito(s). O administrador da empresa compra em Configurações › Créditos.</p>`:''}`;
+   ${falta?`<p class="notice">Saldo suficiente para ${num(Math.max(0,p.saldo))} consulta(s). <button type="button" class="link" data-hig-recarga>Fazer recarga</button></p>`:''}`;
   $('#higEnviarLote').disabled=falta||(p.novos+p.reaproveitados)===0;
  }
  $('#higEnviarLote').onclick=async()=>{

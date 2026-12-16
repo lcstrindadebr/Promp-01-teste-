@@ -339,7 +339,7 @@ def creditos(auth,method,path,payload):
  """Configurações › Créditos: compra de boletos por Pix e verificação do pagamento."""
  import asaas
  actor=session_actor(auth)
- if method!='POST' or path not in ('/api/admin/creditos/comprar','/api/admin/creditos/verificar'):raise AdminError(404,'not_found','Rota não encontrada.')
+ if method!='POST' or path not in ('/api/admin/creditos/comprar','/api/admin/creditos/recarregar','/api/admin/creditos/verificar'):raise AdminError(404,'not_found','Rota não encontrada.')
  def pix(g):return {k:g.get(k) for k in ('id','provedor','quantidade','valor','status','pix_copia_cola','pix_imagem','expira_em','pago_em')}
  try:
   if path.endswith('/verificar'):
@@ -348,14 +348,22 @@ def creditos(auth,method,path,payload):
    g=supabase_call('/rest/v1/rpc/cobranca_pagamento_do_usuario',dict(p_actor=actor,p_pagamento=pid))
    if not isinstance(g,dict):raise AdminError(404,'payment_not_found','Compra não encontrada.')
    if g.get('status') in ('pendente','expirado','cancelado') and g.get('asaas_id'):
-    status=asaas.situacao(asaas.chave_configurada(),g['asaas_id'])
-    if status:
-     novo=supabase_call('/rest/v1/rpc/cobranca_pagamento_atualizar',dict(p_asaas_id=g['asaas_id'],p_status=status))
+    info=asaas.situacao(asaas.chave_configurada(),g['asaas_id'])
+    if info:
+     novo=supabase_call('/rest/v1/rpc/cobranca_pagamento_atualizar',asaas.atualizacao(g['asaas_id'],info))
      if isinstance(novo,dict):g.update(status=novo.get('status'),pago_em=novo.get('pago_em'))
    return 200,{'data':pix(g)}
   chave=asaas.chave_configurada()
-  try:info=supabase_call('/rest/v1/rpc/cobranca_compra_iniciar',dict(p_actor=actor,p_provedor=payload.get('provedor'),
-   p_quantidade=payload.get('quantidade') if isinstance(payload.get('quantidade'),int) else None,p_documento=payload.get('documento') if isinstance(payload.get('documento'),str) else None))
+  documento=payload.get('documento') if isinstance(payload.get('documento'),str) else None
+  try:
+   if path.endswith('/recarregar'):
+    # Recarga: só o valor vem do navegador; a empresa é a do usuário logado (definida no banco).
+    valor=payload.get('valor')
+    valor=valor if isinstance(valor,(int,float)) and not isinstance(valor,bool) else None
+    info=supabase_call('/rest/v1/rpc/cobranca_recarga_iniciar',dict(p_actor=actor,p_valor=valor,p_documento=documento))
+   else:
+    info=supabase_call('/rest/v1/rpc/cobranca_compra_iniciar',dict(p_actor=actor,p_provedor=payload.get('provedor'),
+     p_quantidade=payload.get('quantidade') if isinstance(payload.get('quantidade'),int) else None,p_documento=documento))
   except urllib.error.HTTPError as error:
    if error.code in (400,401,403,404,409,422):raise AdminError(403 if error.code in (401,403) else 422,'purchase_rejected',database_message(error,'Não foi possível iniciar a compra.')) from None
    raise
@@ -384,8 +392,8 @@ def asaas_webhook(token,body):
  asaas_id=pagamento.get('id')
  if not str(evento.get('event','')).startswith('PAYMENT_') or not isinstance(asaas_id,str):return 200
  try:
-  status=asaas.situacao(asaas.chave_configurada(),asaas_id)
-  if status:supabase_call('/rest/v1/rpc/cobranca_pagamento_atualizar',dict(p_asaas_id=asaas_id,p_status=status))
+  info=asaas.situacao(asaas.chave_configurada(),asaas_id)
+  if info:supabase_call('/rest/v1/rpc/cobranca_pagamento_atualizar',asaas.atualizacao(asaas_id,info))
  except asaas.AsaasErro as error:
   if error.status==404:return 200
   print(f'Asaas | webhook não processado ({error.status}).',flush=True);return 503

@@ -70,9 +70,9 @@ do $$ declare f cb; r jsonb; g jsonb; begin
  if public.cobranca_pagamento_do_usuario(f.dono,(g->>'pagamento_id')::uuid)->>'asaas_id'<>'pay_1' then raise exception 'dono não viu a compra';end if;
  if public.cobranca_pagamento_atualizar('pay_x','RECEIVED') is not null then raise exception 'pagamento desconhecido';end if;
  perform public.cobranca_pagamento_atualizar('pay_1','PENDING');
- perform public.cobranca_pagamento_atualizar('pay_1','RECEIVED');
- perform public.cobranca_pagamento_atualizar('pay_1','CONFIRMED');
- r:=public.cobranca_pagamento_atualizar('pay_1','RECEIVED');
+ perform public.cobranca_pagamento_atualizar('pay_1','RECEIVED',700,g->>'pagamento_id');
+ perform public.cobranca_pagamento_atualizar('pay_1','CONFIRMED',700,g->>'pagamento_id');
+ r:=public.cobranca_pagamento_atualizar('pay_1','RECEIVED',700,g->>'pagamento_id');
  if r->>'status'<>'pago' or (select saldo from apoiarcred_private.carteiras where tenant_id=f.company and provedor='master')<>2 then raise exception 'crédito errado: %',r;end if;
  perform public.cobranca_pagamento_atualizar('pay_1','OVERDUE');
  if (select status from apoiarcred_private.cobranca_pagamentos where asaas_id='pay_1')<>'pago' then raise exception 'pago virou vencido';end if;
@@ -92,7 +92,7 @@ do $$ declare f cb; r jsonb; g jsonb; begin
 end $$;
 -- Privilégios: funções da VPS fora do alcance do navegador.
 do $$ begin
- if has_function_privilege('authenticated','public.cobranca_pagamento_atualizar(text,text)','execute') then raise exception 'navegador credita pagamento';end if;
+ if has_function_privilege('authenticated','public.cobranca_pagamento_atualizar(text,text,numeric,text)','execute') then raise exception 'navegador credita pagamento';end if;
  if has_function_privilege('authenticated','public.cobranca_compra_iniciar(uuid,text,integer,text)','execute') then raise exception 'navegador inicia compra';end if;
  if has_function_privilege('anon','public.creditos_resumo()','execute') then raise exception 'anônimo lê créditos';end if;
 end $$;
