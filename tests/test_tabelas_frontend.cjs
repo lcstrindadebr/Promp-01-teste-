@@ -46,7 +46,12 @@ const login=(run,access)=>run(`authenticated=true;session={access_token:'t',expi
  login(run,{role:'admin',active:true,services:[]});await tick(30);
  const panel=doc.querySelector('#settings-tables');
  assert.ok(!/comiss|IOF|CET|multiplicador/i.test(panel.textContent),'Sem campos antigos');
- assert.deepEqual([...doc.querySelectorAll('#bankTableBank option')].map(o=>[o.value,o.textContent]),[['amigoz','Amigoz'],['aki_siape','AKI Capital · SIAPE']]);
+ assert.deepEqual([...doc.querySelectorAll('#bankTableBank option')].map(o=>[o.value,o.textContent]),[['amigoz','Amigoz — 1 tabela'],['aki_siape','AKI Capital · SIAPE']]);
+ // Resumo do banco: convênios com tabelas, com atalho; estado com tabelas em destaque.
+ assert.match(doc.querySelector('#bankTableOverview').textContent,/Amigoz: 1 tabela em 1 convênio/);
+ assert.deepEqual([...doc.querySelectorAll('#bankTableOverview [data-open-agreement]')].map(b=>[b.dataset.openAgreement,b.getAttribute('aria-pressed')]),[['amigoz_13','true']]);
+ assert.deepEqual([...doc.querySelectorAll('#bankTableUf optgroup')].map(g=>g.label),['Com tabelas','Sem tabelas']);
+ assert.equal(doc.querySelector('#bankTableUf option[value="BR"]').textContent,'BR · Federal (1)');
  assert.equal(doc.querySelector('#bankTableUf').value,'BR');assert.equal(doc.querySelector('#bankTableAgreement').value,'amigoz_13');
  assert.deepEqual([...doc.querySelectorAll('#bankTableHead th')].map(th=>th.textContent).slice(0,4),['Produto','Nome da tabela','Taxa mensal (%)','Coeficiente']);
  let rows=[...doc.querySelectorAll('#bankTableRows tr[data-index]')];
@@ -74,6 +79,18 @@ const login=(run,access)=>run(`authenticated=true;session={access_token:'t',expi
  assert.equal(doc.querySelector('#bankTableStatus').textContent,'Tabelas salvas.');
  assert.equal(doc.querySelector('#bankTableAgreement').value,'tjba');
  assert.match(doc.querySelector('#bankTableAgreement option[value="tjba"]').textContent,/TJBA \(1\)/);
+ assert.match(doc.querySelector('#bankTableBank option[value="aki_siape"]').textContent,/— 1 tabela$/,'Contagem do banco atualiza ao salvar');
+ // Trocar de banco abre um convênio com tabelas dele (não fica num convênio vazio).
+ change('#bankTableUf','SP');await tick(10);
+ change('#bankTableBank','amigoz');await tick(10);
+ assert.equal(doc.querySelector('#bankTableAgreement').value,'amigoz_13');assert.equal(doc.querySelectorAll('#bankTableRows tr[data-index]').length,1);
+ change('#bankTableBank','aki_siape');await tick(10);
+ assert.equal(doc.querySelector('#bankTableAgreement').value,'tjba');
+ // Atalho do resumo abre o convênio.
+ change('#bankTableBank','amigoz');await tick(10);change('#bankTableUf','SP');await tick(10);
+ doc.querySelector('#bankTableOverview [data-open-agreement="amigoz_13"]').click();await tick(10);
+ assert.equal(doc.querySelector('#bankTableUf').value,'BR');assert.equal(doc.querySelector('#bankTableAgreement').value,'amigoz_13');
+ change('#bankTableBank','aki_siape');await tick(10);change('#bankTableUf','BA');await tick(10);change('#bankTableAgreement','tjba');await tick(10);
 
  // Copiar para outro convênio e salvar.
  change('#bankTableDestination','amigoz_33');doc.querySelector('#bankTableCopyAll').click();await tick(20);
@@ -119,5 +136,12 @@ const login=(run,access)=>run(`authenticated=true;session={access_token:'t',expi
  run(`currentAccess={role:'partner',active:true,services:[]};bankTableState=null;loadAmigozTables(undefined,true)`);await tick(30);
  assert.ok([...panel.querySelectorAll('[data-admin-only]')].every(el=>el.hidden),'Sem botões de edição');
  assert.ok([...panel.querySelectorAll('#bankTableRows [data-f]')].every(el=>el.disabled),'Campos só para leitura');
+ // Primeiro banco da lista sem tabelas (como AKI CAPITAL): abre direto no banco que tem.
+ state.tables=state.tables.filter(t=>t.banco!=='aki_siape');state.sims=[...state.sims].reverse();
+ run(`bankTableState=null;loadAmigozTables(undefined,true)`);await tick(30);
+ assert.equal(doc.querySelector('#bankTableBank').value,'amigoz');assert.equal(doc.querySelector('#bankTableAgreement').value,'amigoz_13');
+ assert.equal(doc.querySelectorAll('#bankTableRows tr[data-index]').length,1,'Tabelas aparecem sem procurar');
+ change('#bankTableBank','aki_siape');await tick(10);
+ assert.match(doc.querySelector('#bankTableOverview').textContent,/ainda não tem tabelas/);
  console.log('tabelas ok');
 })().catch(e=>{console.error(e);process.exit(1);});

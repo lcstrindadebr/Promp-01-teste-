@@ -136,13 +136,21 @@
   if(e.target.closest('[data-campaign],[data-amigoz-campaign]')&&active){closeLote();renderCampaignList();}
  });
  $('#masterLoteClose').onclick=()=>{closeLote();renderCampaignList();};
- $('#masterLoteExport').onclick=()=>{
+ $('#masterLoteExport').onclick=async()=>{
   const l=lotes.find(x=>x.id===active);if(!l)return;
+  // Antes de baixar: estados, convênios e tabelas que entram como colunas (export-tabelas.js).
+  const tables=typeof escolherTabelasExport==='function'?await escolherTabelasExport():[];
+  if(tables===null||active!==l.id)return;
   const cell=v=>{const t=String(v??'').replace(/^[=+@\-]/,"'$&");return /[;"\n]/.test(t)?'"'+t.replace(/"/g,'""')+'"':t;};
   const num=v=>v==null||v===''?'':String(v).replace('.',',');
   const lines=[['Nome','CPF','Convênio','Parcela informada','Resultado','Saldo devedor','Parcela','Total de parcelas','Resposta do atendente','Respondido em'],
    ...detailRows.map(p=>{const r=p.resultado||{};return [p.nome,formatCpf(p.cpf),p.convenio,num(p.valor_parcela),(results[p.status]||[p.status])[0],
     p.status==='concluida'?num(r.saldo_liquidacao):'',num(r.valor_parcela),r.total_parcelas||'',p.resposta||'',p.respondido_em?new Date(p.respondido_em).toLocaleString('pt-BR'):''];})];
+  if(tables.length){
+   const extra=tabelasExportColunas(tables,detailRows.map(p=>{const r=p.resultado||{};
+    return {parcela:r.valor_parcela??p.valor_parcela,saldo:p.status==='concluida'?r.saldo_liquidacao:null};}));
+   lines[0]=lines[0].concat(extra.head);extra.rows.forEach((row,i)=>{lines[i+1]=lines[i+1].concat(row);});
+  }
   const url=URL.createObjectURL(new Blob(['﻿'+lines.map(r=>r.map(cell).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
   const a=document.createElement('a');a.href=url;a.download='lote-master.csv';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
  };

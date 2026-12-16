@@ -1029,3 +1029,23 @@ button.hig-var{cursor:pointer}
 .cred-saldo strong{font-size:32px;line-height:1.1;font-variant-numeric:tabular-nums}
 .cred-saldo strong.cred-negativo{color:var(--c-danger-600)}
 @media (max-width:640px){.saldo-chip{padding:0 10px;font-size:13px}.saldo-chip::before{display:none}}
+.bank-table-overview{margin:4px 0 12px}
+.bank-table-overview[hidden]{display:none}
+.bank-table-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;max-height:180px;overflow:auto}
+.bank-table-chips button{min-height:34px;padding:4px 12px;font-size:.85rem;font-weight:500}
+.bank-table-chips button span{display:inline-block;margin-left:6px;padding:0 7px;border-radius:999px;background:var(--c-line);font-size:.75rem;font-variant-numeric:tabular-nums}
+.bank-table-chips button[aria-pressed=true]{border-color:var(--c-brand-600);color:var(--c-brand-800);font-weight:600}
+.export-tables-dialog{width:min(860px,calc(100% - 32px))}
+.export-tables-step{margin:16px 0}
+.export-tables-step h3{font-size:.95rem;margin:0 0 8px}
+.export-tables-step-head{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:8px}
+.export-tables-step-head h3{margin:0}
+.export-tables-step-head label{display:flex;gap:8px;align-items:center;font-size:.875rem}
+.export-tables-options{display:flex;flex-wrap:wrap;gap:6px 16px;max-height:200px;overflow:auto;padding:8px;border:1px solid var(--c-line);border-radius:8px}
+.export-tables-options label,.export-tables-list label{display:flex;gap:6px;align-items:center;font-size:.875rem}
+.export-tables-options small,.export-tables-list small{color:var(--c-text-3)}
+.export-tables-list{max-height:320px;overflow:auto;padding:8px;border:1px solid var(--c-line);border-radius:8px}
+.export-tables-list fieldset{border:0;margin:0 0 12px;padding:0;display:grid;gap:4px}
+.export-tables-list legend{font-weight:600;font-size:.875rem;margin-bottom:4px}
+.export-tables-count{font-weight:600;margin:8px 0}
+.export-tables-dialog footer{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}

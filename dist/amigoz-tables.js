@@ -26,6 +26,7 @@ bankTablesPanel.innerHTML = `
     <label>Estado<select id="bankTableUf"></select></label>
     <label>Convênio<select id="bankTableAgreement"></select></label>
    </div>
+   <div id="bankTableOverview" class="bank-table-overview" data-has-bank></div>
    <p id="bankTableScope" class="bank-table-note"></p>
    <div class="bank-table-toolbar" data-admin-only hidden>
     <button id="bankTableAdd" type="button">Adicionar tabela</button>
@@ -87,11 +88,36 @@ function bankTableSaved(bank,agreement) {
  return structuredClone((bankTableState.tables[bank]||[]).filter(t=>t.convenio===agreement))
   .map(({produto,nome,taxa,coeficiente})=>({produto,nome,taxa:Number(taxa),coeficiente:Number(coeficiente)}));
 }
+// Quantas tabelas o banco tem em cada convênio (para achar as tabelas sem procurar estado por estado).
+function bankTableCounts(bank) {
+ const counts=new Map();
+ for(const t of bankTableState?.tables[bank]||[])counts.set(t.convenio,(counts.get(t.convenio)||0)+1);
+ return counts;
+}
+const bankTablePlural = n => n+(n===1?' tabela':' tabelas');
+// Convênio por onde abrir o banco: o pedido, se tiver tabelas nele; senão o primeiro com tabelas.
+function bankTableStartAgreement(bank,preferred) {
+ const counts=bankTableCounts(bank);
+ if(!counts.size||counts.has(preferred))return preferred||'';
+ return bankTableState.tables[bank][0]?.convenio||preferred||'';
+}
+function bankTableFillBanks() {
+ const s=bankTableState;
+ for(const option of $('#bankTableBank').options){
+  const bank=s.banks.find(b=>b.codigo===option.value),n=(s.tables[option.value]||[]).length;
+  if(bank)option.textContent=bank.label+(n?' — '+bankTablePlural(n):'');
+ }
+}
 function bankTableFillUfs(preferred) {
  const ufs=[...new Set(bankTableState.catalog.map(r=>r.uf))].sort((a,b)=>a==='BR'?-1:b==='BR'?1:a.localeCompare(b));
+ const byUf=new Map();
+ for(const [code,n] of bankTableCounts($('#bankTableBank').value)){const uf=bankTableCatalogRow(code)?.uf;if(uf)byUf.set(uf,(byUf.get(uf)||0)+n);}
+ const option=uf=>new Option((uf==='BR'?'BR · Federal':uf)+(byUf.has(uf)?' ('+byUf.get(uf)+')':''),uf);
+ const group=(label,items)=>{const g=document.createElement('optgroup');g.label=label;g.append(...items.map(option));return g;};
+ const own=ufs.filter(uf=>byUf.has(uf)),others=ufs.filter(uf=>!byUf.has(uf));
  const select=$('#bankTableUf');
- select.replaceChildren(...ufs.map(uf=>new Option(uf==='BR'?'BR · Federal':uf,uf)));
- select.value=ufs.includes(preferred)?preferred:ufs[0]||'';
+ select.replaceChildren(...(own.length?[group('Com tabelas',own),others.length&&group('Sem tabelas',others)].filter(Boolean):ufs.map(option)));
+ select.value=ufs.includes(preferred)?preferred:(own[0]||ufs[0]||'');
 }
 function bankTableFillAgreements(preferred) {
  const s=bankTableState,bank=$('#bankTableBank').value,uf=$('#bankTableUf').value,select=$('#bankTableAgreement');
@@ -107,6 +133,7 @@ function bankTableFillAgreements(preferred) {
 function bankTableOpen(bank,agreement) {
  const s=bankTableState;
  $('#bankTableBank').value=bank;
+ bankTableFillBanks();
  bankTableFillUfs(bankTableCatalogRow(agreement)?.uf||$('#bankTableUf').value);
  bankTableFillAgreements(agreement);
  s.bank=bank;s.agreement=$('#bankTableAgreement').value;s.rows=s.agreement?bankTableSaved(bank,s.agreement):[];s.dirty=false;
@@ -119,6 +146,7 @@ function bankTableRender() {
  for(const el of bankTablesPanel.querySelectorAll('[data-own-only]'))el.hidden=!(admin&&bankTableOwn());
  for(const el of bankTablesPanel.querySelectorAll('[data-has-bank]'))el.hidden=!hasBank;
  $('#bankTableBank').disabled=!hasBank;
+ bankTableRenderOverview();
  $('#bankTableHead').innerHTML='<tr>'+bankTableColumns.map(c=>`<th>${escapeHTML(c[1])}</th>`).join('')+(admin?'<th><span class="sr-only">Excluir</span></th>':'')+'</tr>';
  const body=$('#bankTableRows');body.replaceChildren();
  s.rows.forEach((row,index)=>{
@@ -141,6 +169,18 @@ function bankTableRender() {
  if(!s.rows.length)body.innerHTML=`<tr><td class="bank-table-empty" colspan="${bankTableColumns.length+1}">${!hasBank?(bankTableManage()?'Nenhum banco ainda. Clique em Novo banco para cadastrar o primeiro banco da sua empresa.':'Nenhum banco liberado para você.'):s.agreement?'Nenhuma tabela neste convênio.'+(admin?' Adicione uma tabela ou importe uma planilha.':''):'Escolha o estado e o convênio.'}</td></tr>`;
  $('#bankTableScope').textContent=s.agreement?`${bankTableBankName(s.bank)} · ${bankTableAgreementName(s.agreement)}. Valor bruto = parcela ÷ coeficiente.`
   +(admin?'':bankTableOwn()?' Só o administrador da empresa altera.':' Banco da ApoiarCred: só a equipe ApoiarCred altera.'):'';
+}
+// Resumo do banco aberto: todos os convênios em que ele tem tabelas, com atalho para cada um.
+function bankTableRenderOverview() {
+ const s=bankTableState,box=$('#bankTableOverview');
+ if(!s?.bank){box.replaceChildren();return;}
+ const list=[...bankTableCounts(s.bank)].map(([code,n])=>({code,n,row:bankTableCatalogRow(code)}))
+  .sort((a,b)=>(a.row?.uf||'').localeCompare(b.row?.uf||'')||(a.row?.nome||a.code).localeCompare(b.row?.nome||b.code,'pt-BR'));
+ const name=escapeHTML(bankTableBankName(s.bank).replace(/ \(da empresa\)$/,''));
+ if(!list.length){box.innerHTML=`<p class="bank-table-note">${name} ainda não tem tabelas. Escolha o estado e o convênio para cadastrar.</p>`;return;}
+ const total=list.reduce((sum,x)=>sum+x.n,0);
+ box.innerHTML=`<p class="bank-table-note"><strong>${name}</strong>: ${bankTablePlural(total)} em ${list.length} ${list.length===1?'convênio':'convênios'}. Clique em um convênio para ver e corrigir as tabelas.</p>
+ <div class="bank-table-chips">${list.map(x=>`<button type="button" data-open-agreement="${escapeHTML(x.code)}" aria-pressed="${x.code===s.agreement}">${escapeHTML(x.row?(new RegExp('\\b'+x.row.uf+'$').test(x.row.nome)?x.row.nome:x.row.nome+' · '+x.row.uf):x.code)} <span>${x.n}</span></button>`).join('')}</div>`;
 }
 // Lê os campos da tela para a lista em memória.
 function bankTableCollect() {
@@ -184,7 +224,8 @@ async function loadAmigozTables(preferred,force=false) {
   if(!banks.length){
    bankTableState.bank='';bankTableState.agreement='';bankTableFillUfs('');$('#bankTableAgreement').replaceChildren();bankTableRender();
   }else{
-   const startBank=banks.some(b=>b.codigo===bank)?bank:banks[0].codigo;
+   // Sem banco pedido, abre o primeiro banco que já tem tabelas.
+   const startBank=banks.some(b=>b.codigo===bank)?bank:(banks.find(b=>bankTableState.tables[b.codigo].length)||banks[0]).codigo;
    bankTableOpen(startBank,agreement||bankTableState.tables[startBank][0]?.convenio||'');
   }
   bankTableStatus('');
@@ -199,7 +240,14 @@ async function bankTableLeave() {
 $('#bankTableBank').onchange=async()=>{
  const s=bankTableState;
  if(!(await bankTableLeave())){$('#bankTableBank').value=s.bank;return;}
- bankTableOpen($('#bankTableBank').value,s.agreement);
+ const next=$('#bankTableBank').value;
+ bankTableOpen(next,bankTableStartAgreement(next,s.agreement));
+};
+$('#bankTableOverview').onclick=async event=>{
+ const button=event.target.closest('[data-open-agreement]'),s=bankTableState;
+ if(!button||!s||button.dataset.openAgreement===s.agreement)return;
+ if(!(await bankTableLeave()))return;
+ bankTableOpen(s.bank,button.dataset.openAgreement);
 };
 $('#bankTableUf').onchange=async()=>{
  const s=bankTableState;
