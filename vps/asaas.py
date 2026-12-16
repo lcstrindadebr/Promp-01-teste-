@@ -133,17 +133,26 @@ def garantir_cliente(chave,info,salvar_cliente):
 
 def criar_pix(chave,cliente,info):
  nome={'digimais':'boleto(s) Digi+','master':'boleto(s) Master'}.get(info['provedor'],'consulta(s) de higienização')
+ descricao='ApoiarCred · Recarga de saldo' if info['provedor']=='saldo' else f"ApoiarCred · {info['quantidade']} {nome}"
  vencimento=(datetime.now(SP)+timedelta(days=1)).date().isoformat()
  pagamento=chamar(chave,'POST','/payments',{'customer':cliente,'billingType':'PIX','value':float(info['valor']),'dueDate':vencimento,
-  'description':f"ApoiarCred · {info['quantidade']} {nome}",'externalReference':str(info['pagamento_id'])})
+  'description':descricao,'externalReference':str(info['pagamento_id'])})
  if not pagamento.get('id'):raise AsaasErro('O Asaas não criou a cobrança.',503)
  qr=chamar(chave,'GET',f"/payments/{pagamento['id']}/pixQrCode")
  return {'asaas_id':pagamento['id'],'ambiente':ambiente(chave),'copia_cola':qr.get('payload'),'imagem':qr.get('encodedImage'),
   'expira':qr.get('expirationDate'),'fatura':pagamento.get('invoiceUrl')}
 
 def situacao(chave,asaas_id):
+ """Cobrança como o Asaas a vê (nunca o que veio no webhook): status, valor e a referência que gravamos ao criar."""
  if not isinstance(asaas_id,str) or not re.fullmatch(r'[A-Za-z0-9_-]{3,100}',asaas_id):raise AsaasErro('Cobrança inválida.',404)
  pagamento=chamar(chave,'GET','/payments/'+asaas_id)
  status=pagamento.get('status')
  if pagamento.get('deleted') is True:status='DELETED'
- return status if isinstance(status,str) else None
+ if not isinstance(status,str):return None
+ valor=pagamento.get('value')
+ return {'status':status,'valor':valor if isinstance(valor,(int,float)) and not isinstance(valor,bool) else None,
+  'referencia':pagamento.get('externalReference') if isinstance(pagamento.get('externalReference'),str) else None}
+
+def atualizacao(asaas_id,info):
+ """Parâmetros do RPC cobranca_pagamento_atualizar: o banco só credita se valor e referência baterem."""
+ return dict(p_asaas_id=asaas_id,p_status=info['status'],p_valor=info['valor'],p_referencia=info['referencia'])

@@ -60,14 +60,14 @@ const parceiro={role:'partner',active:true,services:[],tenant:{permissions:['hig
  {const s={info:{disponivel:false,ativo:false,pode:true},lista:[]};const {doc,run}=load(s);login(run,parceiro);await tick();
   assert.equal(doc.querySelector('aside nav [data-page="higienizacao"]').hidden,true,'Sem módulo ligado, sem menu');}
 
- const s={info:{disponivel:true,ativo:true,pode:true,cobrar:true,preco:0.9,saldo:100,clientes_crm:42,ttl_dias:90},lista:[
+ const s={info:{disponivel:true,ativo:true,pode:true,cobrar:true,preco:0.9,saldo:100,saldo_reais:90,clientes_crm:42,ttl_dias:90},lista:[
   {id:'h1',cpf:'52998224725',status:'concluido',nome:'Ana Teste',melhor_telefone:'71991112222',melhor_selo:'otimo',no_crm:true,tem_resultado:true,criado_em:now}]};
  const {w,doc,run}=load(s);login(run,parceiro);await tick();
  const nav=doc.querySelector('aside nav [data-page="higienizacao"]');
  assert.equal(nav.hidden,false,'Módulo ligado: aparece no menu');
  nav.click();await tick();
  assert.equal(doc.querySelector('#higienizacao').classList.contains('hide'),false,'Página aberta');
- assert.match(doc.querySelector('#higCreditos').textContent,/100 crédito\(s\) · R\$\s?0,90 por CPF/);
+ assert.match(doc.querySelector('#higCreditos').textContent,/Saldo R\$\s?90,00 · R\$\s?0,90 por CPF/);
  assert.match(doc.querySelector('#higRows').textContent,/\(71\) 99111-2222/);
  assert.match(doc.querySelector('#higRows').textContent,/Ótimo/);
  assert.match(doc.querySelector('#higRows').textContent,/Na ficha do CRM/);
