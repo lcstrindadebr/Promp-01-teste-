@@ -362,6 +362,38 @@ class DefaultVerbaTests(unittest.IsolatedAsyncioTestCase):
   cpf.fill.assert_awaited_once_with('00000000123')
   self.assertNotIn('#body_servicoDropDownList',selectors)
 
+class MatriculaRecusadaTests(unittest.IsolatedAsyncioTestCase):
+ async def search(self,alert=None,validators=()):
+  class TimeoutError(Exception):pass
+  handlers={}
+  page=MagicMock();page.on=lambda ev,fn:handlers.__setitem__(ev,fn);page.remove_listener=MagicMock()
+  box=MagicMock();box.is_visible=AsyncMock(return_value=True);box.fill=AsyncMock()
+  val=MagicMock();val.all_inner_texts=AsyncMock(return_value=list(validators))
+  async def click():
+   if alert:
+    d=MagicMock();d.message=alert;d.dismiss=AsyncMock();await handlers['dialog'](d)
+  button=MagicMock();button.click=AsyncMock(side_effect=click)
+  page.locator.side_effect=lambda sel:button if sel==tjba.SEARCH else val if sel==tjba.VALIDATION_TEXT else box
+  class Pending:
+   async def __aenter__(self):return self
+   async def __aexit__(self,*a):raise TimeoutError('Timeout 20000ms exceeded')
+  page.expect_response=lambda *a,**k:Pending()
+  with patch.object(tjba,'prepare',new=AsyncMock()):
+   with self.assertRaises(tjba.Review) as ctx:await tjba.consult(page,None,convenio='saeb',matricula='1234-5678')
+  page.remove_listener.assert_called_once()
+  return ctx.exception
+ async def test_alert_becomes_review(self):
+  e=await self.search(alert='Informe a matrícula com o vínculo: 12345678')
+  self.assertEqual(e.status,'revisao_matricula');self.assertEqual(e.details['diagnostic_code'],'MATRICULA_NAO_ENVIADA')
+  self.assertIn('não aceitou a pesquisa pela matrícula: Informe a matrícula com o vínculo',e.message)
+  self.assertNotIn('12345678',e.message,'Números do cliente não vão para a mensagem')
+ async def test_validator_text(self):
+  e=await self.search(validators=['CPF obrigatório'])
+  self.assertIn('CPF obrigatório',e.message)
+ async def test_silent_timeout(self):
+  e=await self.search()
+  self.assertIn('não enviou a pesquisa pela matrícula',e.message);self.assertIn('consulte pelo CPF',e.message)
+
 class MultiConvenioTests(unittest.IsolatedAsyncioTestCase):
  async def test_wrong_agreement_never_accepted(self):
   page=MagicMock();label=MagicMock();label.count=AsyncMock(return_value=1);label.inner_text=AsyncMock(return_value='TRIBUNAL JUSTICA DA BAHIA');page.locator.return_value=label
