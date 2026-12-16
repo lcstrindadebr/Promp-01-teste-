@@ -7,7 +7,7 @@ const modulos=[{id:'saldo',nome:'Consulta de saldo',descricao:'',icone:'wallet',
  {id:'digimais',nome:'Digi+',tipo:'api_robo',servico:'digimais_saldo_parcela',individual:true,lote:true},
  {id:'master',nome:'Master',tipo:'manual',servico:'master_saldo',individual:true,lote:false}]}];
 const services=[{id:'digimais_saldo_parcela',enabled:true,allow_individual:true,allow_campaign:true}];
-const now=new Date().toISOString();
+const now=new Date().toISOString();const calls=[];
 const fila=[
  {id:'a1',modulo:'saldo',provedor:'master',nome:'Ana Souza',cpf:'52998224725',convenio:'FEDERAL',valor_parcela:100,status:'aguardando',resultado:{},created_at:now,empresa:'Prom A'},
  {id:'a2',modulo:'saldo',provedor:'master',nome:'Bruno Lima',cpf:'11144477735',convenio:'Governo SP',valor_parcela:210.27,status:'processando',resultado:{},created_at:now,empresa:'Prom B'},
@@ -24,6 +24,8 @@ const respondidos=[{id:'a4',modulo:'boleto',provedor:'master',nome:'Davi Melo',c
  const proto=w.HTMLDialogElement?.prototype;if(proto&&!proto.showModal){proto.showModal=function(){this.open=true;};proto.close=function(){this.open=false;};}
  w.fetch=async(u,o={})=>{u=String(u);const body=typeof o.body==='string'?JSON.parse(o.body):null;const rpc=u.match(/\/rpc\/([a-z_]+)/)?.[1];
   if(rpc==='atendimento_listar')return json(body.p_abertos===false?respondidos:fila);
+  if(rpc==='atendimento_assumir'){calls.push(['assumir',body.p_id]);if(body.p_id==='a5')return json({message:'Este pedido já foi respondido.'},400);const p=fila.find(x=>x.id===body.p_id);p.status=p.modulo==='boleto'?'solicitado':'processando';return json(p);}
+  if(rpc==='atendimento_devolver'){calls.push(['devolver',body.p_id]);const p=fila.find(x=>x.id===body.p_id);p.status='aguardando';return json(p);}
   if(rpc==='painel_resumo')return json({contagens:[],atencao:[],concluidas_hoje:{},campanhas_ativas:[]});return json([]);};
  const ctx=dom.getInternalVMContext();
  for(const s of scripts)vm.runInContext(fs.readFileSync('dist/'+s,'utf8'),ctx,{filename:s});
@@ -61,5 +63,32 @@ const respondidos=[{id:'a4',modulo:'boleto',provedor:'master',nome:'Davi Melo',c
  // Boleto: os de todos os bancos.
  click(doc.querySelector('[data-at-tipo="boleto"]'));click(doc.querySelector('[data-at-banco=""]'));await tick();
  s=baixar();assert.deepEqual(s.rows.slice(1).map(r=>r[0]+'/'+r[1]).sort(),['Boleto/Digi+','Boleto/Master']);
+  // Mover em massa: selecionar a fila inteira e assumir; um falha e fica selecionado.
+ fila.push({id:'a5',modulo:'saldo',provedor:'master',nome:'Eva Reis',cpf:'98765432100',convenio:'FEDERAL',valor_parcela:50,status:'aguardando',resultado:{},created_at:now,empresa:'Prom A'});
+ w.toast=m=>{w.__toast=m;};vm.runInContext('toast=m=>{globalThis.__toast=m;}',ctx);
+ click(doc.querySelector('[data-at-tipo=""]'));await tick();
+ vm.runInContext('atendimentoRefresh()',ctx);await tick(30);
+ marcar(doc.querySelector('[data-at-sel-col="fila"]'));await tick();
+ const btn=doc.querySelector('[data-at-mover="andamento"]');assert.match(btn.textContent,/Assumir 3 da fila/);
+ assert.equal(doc.querySelector('[data-at-mover="fila"]'),null,'Só fila selecionada: nada para devolver');
+ click(btn);await tick(40);
+ assert.deepEqual(calls.filter(c=>c[0]==='assumir').map(c=>c[1]).sort(),['a1','a3','a5']);
+ const col=id=>doc.querySelector(`.at-card[data-at-item="${id}"]`)?.closest('[data-at-drop]')?.dataset.atDrop;
+ assert.equal(col('a1'),'andamento');assert.equal(col('a3'),'andamento');assert.equal(col('a5'),'fila');
+ assert.match(w.__toast,/2 pedido\(s\) assumido\(s\)\. 1 não/);
+ assert.ok(doc.querySelector('[data-at-sel="a5"]').checked,'O que falhou continua selecionado');
+ click(doc.querySelector('[data-at-sel-limpar]'));await tick();
+ // Devolver em massa os selecionados em atendimento.
+ marcar(doc.querySelector('[data-at-sel="a1"]'));marcar(doc.querySelector('[data-at-sel="a2"]'));
+ click(doc.querySelector('[data-at-mover="fila"]'));await tick(40);
+ assert.deepEqual(calls.filter(c=>c[0]==='devolver').map(c=>c[1]).sort(),['a1','a2']);
+ assert.equal(col('a1'),'fila');assert.equal(col('a2'),'fila');
+ // Arrastar um card selecionado leva todos os selecionados.
+ marcar(doc.querySelector('[data-at-sel="a1"]'));marcar(doc.querySelector('[data-at-sel="a2"]'));
+ const dt={data:{},setData(k,v){this.data[k]=v;},getData(k){return this.data[k];}};
+ const ev=(type,el)=>{const e=new w.Event(type,{bubbles:true,cancelable:true});e.dataTransfer=dt;el.dispatchEvent(e);};
+ const card=doc.querySelector('.at-card[data-at-item="a1"]'),alvo=doc.querySelector('[data-at-drop="andamento"] .at-col-body');
+ ev('dragstart',card);await new Promise(r=>setTimeout(r,20));ev('dragover',alvo);ev('drop',alvo);ev('dragend',card);await tick(40);
+ assert.equal(col('a1'),'andamento');assert.equal(col('a2'),'andamento');
  console.log('atendimento excel ok');process.exit(0);
 })().catch(e=>{console.error(e);process.exit(1);});
