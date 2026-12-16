@@ -489,6 +489,8 @@ Ordem combinada: primeiro a **ficha do cliente e a liberação por promotora**, 
 - 10/12:
   - **Boleto Digi+ pela IA** (seção 16.5): Administração › IA do boleto, robô que pede o atendente e a IA que conversa (`supabase/upgrade_ia_boleto.sql`, `vps/ia_boleto.py`).
   - **Bancos e tabelas por empresa:** o parceiro cadastra os próprios bancos e tabelas em Configurações › Tabelas; outra empresa não vê, e a ApoiarCred não altera (`supabase/upgrade_bancos_tenant.sql`).
+  - **Exportar lote de saldo com tabelas (16/12):** no lote Digi+ (Saldo e parcela) e no lote do Master, o botão Exportar abre a escolha de estados, convênios e tabelas (vários de cada, filtro por produto). Cada tabela vira uma coluna com o valor liberado do cliente (parcela ÷ coeficiente − saldo devedor), mais a melhor tabela e o maior valor. Empresa sem tabelas baixa direto; "Exportar sem tabelas" mantém a planilha de antes (`dist/export-tabelas.js`).
+  - **Ver as tabelas já cadastradas (16/12):** Configurações › Tabelas abre no primeiro banco com tabelas, mostra a contagem em cada banco e estado e lista os convênios com tabelas do banco, com atalho para abrir cada um. Trocar de banco abre um convênio em que ele tem tabelas.
   - **Um só botão Simular:** o banco se escolhe na janela, entre os que têm tabela no convênio do cliente; simular não depende do Saque nem da API Amigoz liberada (`supabase/upgrade_simular_unico.sql`).
 - 09/12:
   - Menu **Solicitação de boleto** e revisão pelo usuário no Atendimento (seção 3.2).
