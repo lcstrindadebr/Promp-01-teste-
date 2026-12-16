@@ -344,6 +344,7 @@ async function exportResults(items,filename='consultas.csv') {
   ...items.map(row=>[row.nome,formatCpf(row.cpf),row.telefone,serviceLabel(row.servico),statusLabel(row.status,row),row.saldo,row.parcelas,row.valorParcela,row.date,resultMessage(row)])];
  if(typeof amigozAppendExport==='function') rows=await amigozAppendExport(rows,items.map(row=>({cpf:row.cpf,job_id:row.id,convenio:row.convenio||''})));
  if(typeof amigozCsvCells==='function') rows=[rows[0],...rows.slice(1).map(amigozCsvCells)];
+ if(typeof tabelasExportAppend==='function') rows=tabelasExportAppend(rows,items);
  download(filename,rows.map(row=>row.map(safe).join(';')).join('\r\n'));
 }
 $('#export').onclick=()=>exportResults(individualRecords());
