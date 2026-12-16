@@ -1,4 +1,4 @@
--- Consulta em lote por módulo: lote do Master (100 por lote e por dia, somando os individuais) e
+-- Consulta em lote por módulo: lote do Master (250 por lote e por dia, somando os individuais) e
 -- AKI Capital como consulta por API ainda indisponível (não simulador).
 begin;
 create temporary table lm as select gen_random_uuid() dono,gen_random_uuid() colega,gen_random_uuid() outro;
@@ -42,10 +42,10 @@ begin
  exception when insufficient_privilege then null;end;
 
  perform set_config('request.jwt.claim.sub',f.colega::text,true);
- -- Mais de 100 clientes no lote.
- select jsonb_agg(jsonb_build_object('nome','C'||g,'cpf',lpad(g::text,11,'0'),'convenio','Gov','valor_parcela',100)) into itens from generate_series(1,101) g;
- begin perform public.pedido_lote_master('Grande',itens);raise exception 'Aceitou 101';
- exception when invalid_parameter_value then if sqlerrm not like '%até 100 clientes%' then raise;end if;end;
+ -- Mais de 250 clientes no lote.
+ select jsonb_agg(jsonb_build_object('nome','C'||g,'cpf',lpad(g::text,11,'0'),'convenio','Gov','valor_parcela',100)) into itens from generate_series(1,251) g;
+ begin perform public.pedido_lote_master('Grande',itens);raise exception 'Aceitou 251';
+ exception when invalid_parameter_value then if sqlerrm not like '%até 250 clientes%' then raise;end if;end;
  -- CPF repetido e linha inválida: nada é gravado.
  begin perform public.pedido_lote_master('Rep','[{"nome":"A","cpf":"00000000191","convenio":"Gov","valor_parcela":10},{"nome":"B","cpf":"000.000.001-91","convenio":"Gov","valor_parcela":10}]');
   raise exception 'Aceitou CPF repetido';
@@ -54,12 +54,12 @@ begin
  exception when invalid_parameter_value then null;end;
  if exists(select 1 from public.pedido_lotes) then raise exception 'Lote recusado ficou gravado';end if;
 
- -- Um individual e um lote de 98: 99 usados.
+ -- Um individual e um lote de 248: 249 usados.
  perform public.pedido_saldo_master('Ana','00000000272','Gov',150);
- select jsonb_agg(jsonb_build_object('nome','C'||g,'cpf',lpad((1000+g)::text,11,'0'),'convenio','Governo','valor_parcela','123,45')) into itens from generate_series(1,98) g;
+ select jsonb_agg(jsonb_build_object('nome','C'||g,'cpf',lpad((1000+g)::text,11,'0'),'convenio','Governo','valor_parcela','123,45')) into itens from generate_series(1,248) g;
  r:=public.pedido_lote_master('Lote 1',itens);
- if (r->>'total')::int<>98 or (r->>'restantes_hoje')::int<>1 then raise exception 'Retorno do lote: %',r;end if;
- if (select count(*) from public.pedidos where lote_id=(r->>'lote')::uuid and valor_parcela=123.45 and provedor='master')<>98 then raise exception 'Pedidos do lote errados';end if;
+ if (r->>'total')::int<>248 or (r->>'restantes_hoje')::int<>1 then raise exception 'Retorno do lote: %',r;end if;
+ if (select count(*) from public.pedidos where lote_id=(r->>'lote')::uuid and valor_parcela=123.45 and provedor='master')<>248 then raise exception 'Pedidos do lote errados';end if;
  -- Mais dois passa do limite do dia; o individual também respeita.
  begin perform public.pedido_lote_master('Lote 2','[{"nome":"A","cpf":"00000009991","convenio":"Gov","valor_parcela":10},{"nome":"B","cpf":"00000009992","convenio":"Gov","valor_parcela":10}]');
   raise exception 'Passou do limite do dia';
@@ -68,11 +68,11 @@ begin
  begin perform public.pedido_saldo_master('Caio','00000009994','Gov',150);raise exception 'Individual passou do limite';
  exception when sqlstate 'PT429' then null;end;
 
- -- Lista: o colega vê o próprio lote com 98 na fila e o limite do dia.
+ -- Lista: o colega vê o próprio lote com 248 na fila e o limite do dia.
  r:=public.pedido_lotes_listar();
  if (r->>'restantes_hoje')::int<>0 or jsonb_array_length(r->'lotes')<>1 then raise exception 'Lista: %',r;end if;
  l:=r->'lotes'->0;
- if l->>'nome'<>'Lote 1' or (l->>'abertos')::int<>98 or (l->>'total')::int<>98 then raise exception 'Lote listado: %',l;end if;
+ if l->>'nome'<>'Lote 1' or (l->>'abertos')::int<>248 or (l->>'total')::int<>248 then raise exception 'Lote listado: %',l;end if;
  -- Outra promotora não vê.
  perform set_config('request.jwt.claim.sub',f.outro::text,true);
  if jsonb_array_length(public.pedido_lotes_listar()->'lotes')<>0 or exists(select 1 from public.pedido_lotes) then raise exception 'Outra promotora vê o lote';end if;

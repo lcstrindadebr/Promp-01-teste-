@@ -1,4 +1,4 @@
-// Consulta em lote por módulo: cada módulo lista e cria só os lotes dele; lote do Master (até 100 por
+// Consulta em lote por módulo: cada módulo lista e cria só os lotes dele; lote do Master (até 250 por
 // lote e por dia); AKI Capital no Saque complementar como consulta por API ainda indisponível.
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const {JSDOM}=require('jsdom');
@@ -17,7 +17,7 @@ const json=body=>({ok:true,status:200,json:async()=>body,text:async()=>JSON.stri
  w.matchMedia=w.matchMedia||(()=>({matches:false,addEventListener(){},removeEventListener(){}}));
  const calls=[];let lote=null;
  w.fetch=async(u,o)=>{u=String(u);const b=o?.body?JSON.parse(o.body):null;
-  if(u.endsWith('/rpc/pedido_lotes_listar'))return json({limite_dia:100,usados_hoje:lote?3:1,restantes_hoje:lote?97:99,
+  if(u.endsWith('/rpc/pedido_lotes_listar'))return json({limite_dia:250,usados_hoje:lote?3:1,restantes_hoje:lote?247:249,
    lotes:lote?[{id:'L1',nome:lote.nome,provedor:'master',total:2,created_at:'2026-12-08T12:00:00Z',abertos:1,com_saldo:1,sem_saldo:0,com_falha:0}]:[]});
   if(u.endsWith('/rpc/pedido_lote_master')){calls.push(b);lote={nome:b.p_nome};return json({lote:'L1',total:b.p_itens.length,restantes_hoje:97});}
   if(u.includes('/rest/v1/pedidos?')&&u.includes('lote_id=eq.L1'))return json([
@@ -61,14 +61,14 @@ const json=body=>({ok:true,status:200,json:async()=>body,text:async()=>JSON.stri
  // Master: formulário, limite do dia, envio e detalhe do lote.
  doc.querySelector('[data-lote-choice="master_saldo"]').click();await tick(20);
  const dialog=doc.querySelector('.master-lote-dialog');assert.ok(dialog?.open,'Formulário do lote Master');
- assert.match(dialog.querySelector('[data-cota]').textContent,/1 de 100 .*restam 99/);
+ assert.match(dialog.querySelector('[data-cota]').textContent,/1 de 250 .*restam 249/);
  const submit=dialog.querySelector('[type=submit]');assert.equal(submit.disabled,true);
  // 101 linhas: recusa no painel.
- const big=[['nome','cpf','convenio','valor_parcela'],...Array.from({length:101},(_,i)=>['C'+i,String(1000+i),'Gov',100])];
+ const big=[['nome','cpf','convenio','valor_parcela'],...Array.from({length:251},(_,i)=>['C'+i,String(1000+i),'Gov',100])];
  run(`XLSX={read:()=>({SheetNames:['a'],Sheets:{a:1}}),utils:{sheet_to_json:()=>window.__matrix}};`);
  const file=dialog.querySelector('#masterLoteFile'),pick=async m=>{w.__matrix=m;Object.defineProperty(file,'files',{configurable:true,value:[{size:10,arrayBuffer:async()=>new ArrayBuffer(1)}]});file.dispatchEvent(new w.Event('change'));await tick(10);};
  await pick(big);
- assert.match(dialog.querySelector('[data-preview]').textContent,/até 100 clientes/);assert.equal(submit.disabled,true);
+ assert.match(dialog.querySelector('[data-preview]').textContent,/até 250 clientes/);assert.equal(submit.disabled,true);
  await pick([['nome','cpf','convenio','valor_parcela','telefone'],['Ana','00000000191','Governo da Bahia','350,00','71999999999'],['Bia','00000000272','Governo da Bahia',200,'']]);
  assert.equal(submit.disabled,false);
  dialog.querySelector('#masterLoteNome').value='Bahia dezembro';

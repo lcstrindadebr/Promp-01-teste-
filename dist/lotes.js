@@ -1,7 +1,7 @@
 // Consulta em lote por módulo (docs/plano-diretor.md, seção 16.7).
 // - Cada módulo mostra e cria só os lotes dele: Saldo (Digi+ e Master), Margem (ConsigX e Amigoz margem)
 //   e Saque complementar (Amigoz saque);
-// - Lote do Master: planilha com nome, CPF, convênio e parcela; até 100 clientes por lote e 100 pedidos
+// - Lote do Master: planilha com nome, CPF, convênio e parcela; até 250 clientes por lote e 250 pedidos
 //   ao Master por dia (banco: upgrade_lotes_modulo.sql). Cada cliente vira um pedido ao atendimento.
 // Carrega depois de modules.js, pedidos.js e campaigns-swiss.js.
 (function(){
@@ -34,7 +34,7 @@
  function syncTitle(){
   const m=inModule();
   if(h1)h1.textContent=m?'Consulta em lote · '+moduleTitle[m]:'Consulta em lote';
-  if(intro)intro.textContent=m==='saldo'?'Lotes do Digi+ (resposta automática) e do Master (atendente, até 100 clientes por lote e por dia).'
+  if(intro)intro.textContent=m==='saldo'?'Lotes do Digi+ (resposta automática) e do Master (atendente, até 250 clientes por lote e por dia).'
    :m==='margem'?'Lotes de margem: ConsigX (convênios da Bahia) e Amigoz.'
    :m==='saque'?'Lotes de saque complementar no Amigoz.':introText;
   // O filtro de tipo só oferece os bancos do módulo.
@@ -112,7 +112,7 @@
   const id=active;if(!id)return;const req=++detailRequest,epoch=authEpoch,body=$('#masterLoteRows');
   if(!detailRows.length)body.innerHTML='<tr><td colspan="5" class="empty">Carregando clientes…</td></tr>';
   try{
-   const rows=await sbRequest('/rest/v1/pedidos?select=id,nome,cpf,convenio,valor_parcela,status,resultado,resposta,respondido_em&lote_id=eq.'+encodeURIComponent(id)+'&order=created_at.asc,id.asc&limit=100');
+   const rows=await sbRequest('/rest/v1/pedidos?select=id,nome,cpf,convenio,valor_parcela,status,resultado,resposta,respondido_em&lote_id=eq.'+encodeURIComponent(id)+'&order=created_at.asc,id.asc&limit=250');
    if(req!==detailRequest||epoch!==authEpoch||id!==active)return;
    detailRows=rows;
    body.innerHTML=rows.map(p=>{const [label,tone]=results[p.status]||[p.status,'neu'],r=p.resultado||{};
@@ -178,7 +178,7 @@
   const dialog=document.createElement('dialog');dialog.className='crm-dialog master-lote-dialog';dialog.setAttribute('aria-labelledby','masterLoteNewTitle');
   dialog.innerHTML=`<header class="heading"><h2 id="masterLoteNewTitle">Nova consulta em lote · Master</h2><button type="button" data-close>Fechar</button></header>
   <form novalidate>
-   <p class="muted">Cada cliente vira um pedido ao atendente do Master, que consulta o saldo e devolve aqui. Limite do Master: <strong>até 100 clientes por lote e 100 pedidos por dia</strong> na sua promotora (os individuais também contam).</p>
+   <p class="muted">Cada cliente vira um pedido ao atendente do Master, que consulta o saldo e devolve aqui. Limite do Master: <strong>até 250 clientes por lote e 250 pedidos por dia</strong> na sua promotora (os individuais também contam).</p>
    <p data-cota class="master-lote-cota" role="status">Conferindo o limite de hoje…</p>
    <label class="field" for="masterLoteNome">Nome do lote</label><input id="masterLoteNome" required maxlength="160" placeholder="Ex.: Governo da Bahia · dezembro">
    <label class="field" for="masterLoteFile">Planilha</label><input id="masterLoteFile" type="file" accept=".csv,.tsv,.xlsx,.xls">
@@ -191,10 +191,10 @@
   document.body.append(dialog);dialog.addEventListener('close',()=>dialog.remove());dialog.showModal();
   const form=dialog.querySelector('form'),submit=form.querySelector('[type=submit]'),status=form.querySelector('[data-status]'),preview=form.querySelector('[data-preview]');
   for(const b of dialog.querySelectorAll('[data-close]'))b.onclick=()=>dialog.close();
-  let itens=[],erros=[],restantes=100,reading=0,sending=false;
+  let itens=[],erros=[],restantes=250,reading=0,sending=false;
   const current=()=>dialog.open&&epoch===authEpoch;
   function refresh(){
-   const over=itens.length>100?'O lote do Master aceita até 100 clientes. A planilha tem '+fmt(itens.length)+'.'
+   const over=itens.length>250?'O lote do Master aceita até 250 clientes. A planilha tem '+fmt(itens.length)+'.'
     :itens.length>restantes?'Hoje restam '+fmt(restantes)+' pedidos ao Master. Reduza a planilha ou envie amanhã.':'';
    preview.innerHTML=(itens.length||erros.length?`<p><strong>${fmt(itens.length)}</strong> clientes válidos${erros.length?` · <strong>${fmt(erros.length)}</strong> linhas com problema`:''}</p>`:'')
     +(erros.length?`<ul class="master-lote-errors">${erros.slice(0,10).map(e=>`<li>Linha ${e.linha}: ${esc(e.mensagem)}</li>`).join('')}</ul>`:'')
