@@ -543,14 +543,17 @@
  <div class="page-actions"><button type="button" data-at-refresh>Atualizar</button></div></header>
  <div id="atResumo" class="at-resumo" aria-label="Resumo do atendimento"></div>
  <div class="at-toolbar"><div class="segmented" role="group" aria-label="Tipo de pedido"><button type="button" data-at-tipo="" aria-pressed="true">Todos</button><button type="button" data-at-tipo="saldo" aria-pressed="false">Saldo</button><button type="button" data-at-tipo="boleto" aria-pressed="false">Boleto</button></div>
+  <div id="atBancos" class="segmented" role="group" aria-label="Banco"></div>
   <input id="atBusca" type="search" placeholder="Buscar cliente, CPF ou promotora" aria-label="Buscar pedido" autocomplete="off"></div>
+ <div id="atSelecao" class="at-selecao" aria-live="polite"></div>
  <p id="atendimentoStatus" class="muted" role="status"></p>
  <div id="atendimentoBoard" class="at-board"></div>`;
  $('#settings')?.before(page);
  // Detalhe do pedido: abre por cima do quadro, com os dados para o banco e a resposta.
  const drawer=document.createElement('dialog');drawer.className='at-drawer';drawer.setAttribute('aria-labelledby','atDrawerTitle');
  document.body.append(drawer);
- let abertos=[],respondidos=[],fila=[],busyAt=false,filaLoaded=false,tipo='',busca='',maisRespondidos=false,drawerId=null;
+ let abertos=[],respondidos=[],fila=[],busyAt=false,filaLoaded=false,tipo='',banco='',busca='',maisRespondidos=false,drawerId=null;
+ const selecionados=new Set();
  const finals={saldo:['concluida','saldo_indisponivel','nao_cliente','ja_vendeu','inadimplencia_administrativa','inadimplencia_juridica','erro'],
   boleto:['emitido','recusado','erro']};
  function waited(v){const m=Math.max(0,Math.round((Date.now()-new Date(v))/60000));return m<60?m+' min':m<1440?Math.floor(m/60)+' h '+(m%60)+' min':Math.floor(m/1440)+' dia(s)';}
@@ -596,8 +599,8 @@
   const acao=col==='fila'?`<button type="button"${i===0?' class="primary"':''} data-at-take="${esc(p.id)}">Assumir</button>`
    :col==='andamento'?`<button type="button" class="primary" data-at-open="${esc(p.id)}">Responder</button>`
    :`<button type="button" data-at-open="${esc(p.id)}">Ver</button>`;
-  return `<article class="at-card atendimento-item at-${esc(p.modulo)}${col==='fila'&&i===0?' is-next':''}" data-at-item="${esc(p.id)}" data-at-col="${col}" draggable="true" title="${col==='respondidos'?'Arraste para Na fila para tentar de novo':'Arraste para mudar de coluna'}">
-   <div class="at-card-top"><span class="at-tag">${esc(kind(p))}</span>${wait}</div>
+  return `<article class="at-card atendimento-item at-${esc(p.modulo)}${col==='fila'&&i===0?' is-next':''}${selecionados.has(p.id)?' is-selected':''}" data-at-item="${esc(p.id)}" data-at-col="${col}" draggable="true" title="${col==='respondidos'?'Arraste para Na fila para tentar de novo':'Arraste para mudar de coluna'}">
+   <div class="at-card-top"><label class="at-sel"><input type="checkbox" data-at-sel="${esc(p.id)}"${selecionados.has(p.id)?' checked':''} aria-label="Selecionar ${esc(p.nome)}"><span class="at-tag">${esc(kind(p))}</span></label>${wait}</div>
    ${atRevTag(p)}
    ${col==='fila'&&i===0?'<span class="at-next">Próximo da fila</span>':''}
    <h3><button type="button" class="at-card-link" data-at-open="${esc(p.id)}">${esc(p.nome)}</button></h3>
@@ -629,7 +632,7 @@
  }
  function visiveis(rows){
   const q=busca.trim().toLowerCase(),d=q.replace(/\D/g,'');
-  return rows.filter(p=>(!tipo||p.modulo===tipo)&&(!q||[p.nome,p.empresa,p.solicitante].some(v=>String(v||'').toLowerCase().includes(q))||(d.length>=3&&String(p.cpf||'').includes(d))));
+  return rows.filter(p=>(!tipo||p.modulo===tipo)&&(!banco||p.provedor===banco)&&(!q||[p.nome,p.empresa,p.solicitante].some(v=>String(v||'').toLowerCase().includes(q))||(d.length>=3&&String(p.cpf||'').includes(d))));
  }
  function renderResumo(){
   const naFila=abertos.filter(p=>p.status==='aguardando'),andamento=abertos.filter(p=>p.status!=='aguardando');
@@ -644,7 +647,8 @@
  }
  function renderFila(){
   fila=[...abertos,...respondidos];
-  renderResumo();
+  renderResumo();renderBancos();
+  const ids=new Set(fila.map(p=>p.id));for(const id of [...selecionados])if(!ids.has(id))selecionados.delete(id);
   $('#atendimentoBoard').innerHTML=columns.map(c=>{
    let rows=visiveis(fila.filter(c.test));
    if(c.id==='respondidos')rows.sort((a,b)=>String(b.respondido_em).localeCompare(String(a.respondido_em)));
@@ -652,11 +656,51 @@
    const total=rows.length,limite=c.id==='respondidos'&&!maisRespondidos?20:Infinity;rows=rows.slice(0,limite);
    const vazio={fila:'Nenhum pedido esperando. Os novos aparecem aqui.',andamento:'Nenhum pedido em atendimento.',respondidos:'Nenhum pedido respondido nos últimos 30 dias.'}[c.id];
    return `<section class="at-col at-col-${c.id}" data-at-drop="${c.id}" aria-labelledby="atCol-${c.id}">
-    <header class="at-col-head"><h2 id="atCol-${c.id}">${c.titulo} <b>${total}</b></h2><small>${c.dica}</small></header>
+    <header class="at-col-head"><h2 id="atCol-${c.id}">${c.titulo} <b>${total}</b></h2><small>${c.dica}</small>
+    ${total?`<label class="at-sel at-sel-col"><input type="checkbox" data-at-sel-col="${c.id}"> Selecionar todos (${total})</label>`:''}</header>
     <div class="at-col-body">${rows.map((p,i)=>card(p,c.id,i)).join('')||`<p class="at-vazio">${busca||tipo?'Nada com esse filtro.':vazio}</p>`}
     ${total>rows.length?`<button type="button" class="at-mais" data-at-mais>Mostrar mais ${total-rows.length}</button>`:''}</div></section>`;
   }).join('');
+  syncSelecao();
   if(drawer.open&&drawerId)renderDrawer(drawerId,true);
+ }
+ // Filtro por banco: os bancos que aparecem nos pedidos.
+ function renderBancos(){
+  const box=$('#atBancos'),lista=[...new Set(fila.map(p=>p.provedor).filter(Boolean))].sort((a,b)=>bankName(a).localeCompare(bankName(b)));
+  if(banco&&!lista.includes(banco))banco='';
+  box.hidden=lista.length<2;
+  box.innerHTML=[['','Todos os bancos'],...lista.map(b=>[b,bankName(b)])].map(([v,l])=>`<button type="button" data-at-banco="${esc(v)}" aria-pressed="${banco===v}">${esc(l)}</button>`).join('');
+ }
+ // Seleção para baixar em Excel: cards marcados ou, sem marcação, todos os filtrados.
+ const colunaDe=p=>columns.find(c=>c.test(p));
+ const filtrados=()=>visiveis(fila);
+ function paraBaixar(){const f=filtrados();return selecionados.size?f.filter(p=>selecionados.has(p.id)):f;}
+ function syncSelecao(){
+  for(const c of columns){
+   const box=page.querySelector(`[data-at-sel-col="${c.id}"]`);if(!box)continue;
+   const rows=visiveis(fila.filter(c.test)),n=rows.filter(p=>selecionados.has(p.id)).length;
+   box.checked=n>0&&n===rows.length;box.indeterminate=n>0&&n<rows.length;
+  }
+  const n=paraBaixar().length,sel=selecionados.size>0;
+  $('#atSelecao').innerHTML=`<span>${sel?`<strong>${n}</strong> selecionado(s)`:`Marque os pedidos ou baixe os <strong>${n}</strong> do filtro atual`}</span>
+   <button type="button" class="primary" data-at-excel${n?'':' disabled'}>↓ Baixar Excel${sel?' da seleção':''}</button>${sel?'<button type="button" data-at-sel-limpar>Limpar seleção</button>':''}`;
+ }
+ function baixarExcel(){
+  const rows=paraBaixar();if(!rows.length)return;
+  const cpf=v=>{const d=String(v||'').replace(/\D/g,'').padStart(11,'0');return d.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/,'$1.$2.$3-$4');};
+  const aoa=[['Tipo de demanda','Banco','Situação','Nome completo','CPF','Convênio','Valor da parcela','Promotora','Recebido em','Resultado'],
+   ...rows.map(p=>[p.modulo==='boleto'?'Boleto':'Saldo',bankName(p.provedor),colunaDe(p)?.titulo||'',p.nome||'',cpf(p.cpf),p.convenio||'',
+    p.valor_parcela!=null?Number(p.valor_parcela):'',p.empresa||'',p.created_at?day(p.created_at):'',open(p)?'':state(p)[0]])];
+  const hoje=new Date().toISOString().slice(0,10),nome='atendimento-'+hoje;
+  if(typeof XLSX!=='undefined'){
+   const ws=XLSX.utils.aoa_to_sheet(aoa);ws['!cols']=[12,10,15,34,16,30,14,24,18,22].map(w=>({wch:w}));
+   const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Pedidos');XLSX.writeFile(wb,nome+'.xlsx');
+  }else{
+   const csv=aoa.map(l=>l.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(';')).join('\r\n');
+   const url=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));
+   const a=document.createElement('a');a.href=url;a.download=nome+'.csv';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+  toast(`Excel baixado com ${rows.length} pedido(s).`);
  }
  function detalhes(p){
   return `<dl class="atendimento-dados">
@@ -736,12 +780,22 @@
  page.addEventListener('click',async e=>{
   const t=e.target.closest('button');if(!t)return;
   if('atTipo' in t.dataset){tipo=t.dataset.atTipo;for(const b of page.querySelectorAll('[data-at-tipo]'))b.setAttribute('aria-pressed',String(b===t));renderFila();}
+  else if('atBanco' in t.dataset){banco=t.dataset.atBanco;renderFila();}
+  else if(t.matches('[data-at-excel]'))baixarExcel();
+  else if(t.matches('[data-at-sel-limpar]')){selecionados.clear();renderFila();}
   else if(t.matches('[data-at-refresh]'))loadFila();
   else if(t.matches('[data-at-mais]')){maisRespondidos=true;renderFila();}
   else if(t.dataset.atTake)assumir(t);
   else if(t.dataset.atOpen)renderDrawer(t.dataset.atOpen);
  });
  page.addEventListener('input',e=>{if(e.target.id==='atBusca'){busca=e.target.value;renderFila();}});
+ page.addEventListener('change',e=>{
+  const t=e.target;
+  if(t.dataset?.atSel){if(t.checked)selecionados.add(t.dataset.atSel);else selecionados.delete(t.dataset.atSel);
+   t.closest('.at-card')?.classList.toggle('is-selected',t.checked);syncSelecao();}
+  else if(t.dataset?.atSelCol){const c=columns.find(x=>x.id===t.dataset.atSelCol);
+   for(const p of visiveis(fila.filter(c.test)))t.checked?selecionados.add(p.id):selecionados.delete(p.id);renderFila();}
+ });
  // Devolver à fila: o pedido em atendimento volta para "Na fila", sem atendente.
  async function devolver(id){
   const reaberto=!open(fila.find(x=>x.id===id)||{status:'aguardando'});
