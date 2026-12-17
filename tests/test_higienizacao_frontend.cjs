@@ -26,7 +26,7 @@ function load(state){
   u=String(u);const body=typeof o.body==='string'?JSON.parse(o.body):null;
   if(u.includes('/api/admin/higienizacao')){state.vps.push({u,body});
    if(u.endsWith('/teste'))return json({data:{requisicao:{metodo:'GET',url:'https://api.exemplo.com/v1/'+body.cpf,cabecalhos:{Accept:'application/json','x-api-key':'••••7890'}},situacao:'concluido',erro:null,tempo_ms:1200,resultado}});
-   if(u.endsWith('/config'))return json({data:{configurada:true,...body,auth:body.auth?{tipo:body.auth.tipo,nome:body.auth.nome,final:'7890'}:null}});
+   if(u.endsWith('/config'))return json({data:{configurada:true,...body,uso:{dia:'2026-12-17',usadas:1000,limite:body.limite_dia,restantes:body.limite_dia?Math.max(0,body.limite_dia-1000):null,atingido:!!body.limite_dia&&body.limite_dia<=1000},auth:body.auth?{tipo:body.auth.tipo,nome:body.auth.nome,final:'7890'}:null}});
    return json({data:state.cfg});}
   const rpc=u.match(/\/rpc\/([a-z_]+)/)?.[1];
   if(rpc)(state.calls[rpc]=state.calls[rpc]||[]).push(body);
@@ -155,15 +155,22 @@ const parceiro={role:'partner',active:true,services:[],tenant:{permissions:['hig
  A.doc.querySelector('[data-bloco="cab"] [data-f="valor"]').value='painel';
  A.doc.querySelector('#higReq').dispatchEvent(new A.w.Event('submit',{cancelable:true}));await tick();
  const salvo=adm.vps.find(v=>v.u.endsWith('/config')).body;
- assert.deepEqual(salvo,{metodo:'GET',url:'https://api.exemplo.com/v1/{{cpf}}',timeout:30,intervalo:0,auth:{tipo:'header',nome:'x-api-key',valor:'segredo-1234567890'},
+ assert.deepEqual(salvo,{metodo:'GET',url:'https://api.exemplo.com/v1/{{cpf}}',timeout:30,intervalo:0,limite_dia:0,auth:{tipo:'header',nome:'x-api-key',valor:'segredo-1234567890'},
   cabecalhos:[{nome:'X-Origem',valor:'painel'}],corpo:null});
  assert.match(A.doc.querySelector('[data-bloco="auth"] [data-f="valor"]').placeholder,/termina em 7890/,'Chave salva aparece mascarada');
  assert.equal(A.doc.querySelector('#higIntervalo').value,'0','Intervalo volta da VPS');
  // Salvar de novo sem digitar a chave: envia null (a VPS mantém a salva). Com intervalo de 2 s.
+ assert.equal(A.doc.querySelector('#higLimiteDia').value,'','Sem limite por dia por padrão');
+ assert.match(A.doc.querySelector('#higUso').textContent,/1\.000 requisições · sem limite por dia/);
  A.doc.querySelector('#higIntervalo').value='2';
+ A.doc.querySelector('#higLimiteDia').value='1000';
  A.doc.querySelector('#higReq').dispatchEvent(new A.w.Event('submit',{cancelable:true}));await tick();
  assert.equal(adm.vps.filter(v=>v.u.endsWith('/config')).at(-1).body.auth.valor,null);
  assert.equal(adm.vps.filter(v=>v.u.endsWith('/config')).at(-1).body.intervalo,2);
+ assert.equal(adm.vps.filter(v=>v.u.endsWith('/config')).at(-1).body.limite_dia,1000,'Envia o máximo por dia');
+ assert.equal(A.doc.querySelector('#higLimiteDia').value,'1000','Máximo por dia volta da VPS');
+ assert.match(A.doc.querySelector('#higUso').textContent,/Hoje: 1\.000 de 1\.000 requisições · limite atingido/);
+ assert.ok(A.doc.querySelector('#higUso').classList.contains('atingido'));
  A.doc.querySelector('#higTesteCpf').value='529.982.247-25';
  A.doc.querySelector('#higTeste').dispatchEvent(new A.w.Event('submit',{cancelable:true}));await tick();
  const saida=A.doc.querySelector('#higTesteSaida').textContent;

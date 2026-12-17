@@ -337,8 +337,10 @@
   <div id="higBlocos"></div>
   <div class="hig-adds"><button type="button" data-hig-add="auth">+ Autorização</button><button type="button" data-hig-add="cabecalho">+ Cabeçalho</button><button type="button" data-hig-add="corpo">+ Corpo (JSON)</button></div>
   <div class="hig-req-linha"><div><label class="field" for="higTimeout">Tempo limite</label><select id="higTimeout"><option value="10">10 s</option><option value="20">20 s</option><option value="30">30 s</option><option value="60">60 s</option><option value="120">120 s</option></select></div>
-   <div><label class="field" for="higIntervalo">Intervalo entre consultas</label><select id="higIntervalo"><option value="0">Sem intervalo</option><option value="0.5">0,5 s</option><option value="1">1 s</option><option value="2">2 s</option><option value="3">3 s</option><option value="5">5 s</option><option value="10">10 s</option><option value="30">30 s</option><option value="60">60 s</option></select></div></div>
-  <p class="muted hig-dica">Com intervalo, as consultas saem uma por vez, esperando o tempo escolhido entre uma e outra (útil se a API limita requisições). Sem intervalo, até 4 ao mesmo tempo.</p>
+   <div><label class="field" for="higIntervalo">Intervalo entre consultas</label><select id="higIntervalo"><option value="0">Sem intervalo</option><option value="0.5">0,5 s</option><option value="1">1 s</option><option value="2">2 s</option><option value="3">3 s</option><option value="5">5 s</option><option value="10">10 s</option><option value="30">30 s</option><option value="60">60 s</option></select></div>
+   <div><label class="field" for="higLimiteDia">Máximo de requisições por dia</label><input id="higLimiteDia" type="number" min="1" max="1000000" step="1" inputmode="numeric" placeholder="Sem limite"></div></div>
+  <p class="muted hig-dica">Com intervalo, as consultas saem uma por vez, esperando o tempo escolhido entre uma e outra (útil se a API limita requisições). Sem intervalo, até 4 ao mesmo tempo. Com máximo por dia, ao atingir o número o robô pausa e as consultas esperam na fila até a meia-noite (horário de Brasília), quando recomeçam sozinhas. Os testes abaixo também contam.</p>
+  <p id="higUso" class="hig-uso" role="status" hidden></p>
   <div class="actions"><button class="primary" type="submit">Salvar requisição</button><button type="button" id="higRemover" class="danger" hidden>Remover configuração</button><span id="higReqStatus" class="muted" role="status"></span></div>
  </form></section>
  <section class="card hig-admin"><div class="heading"><div><span class="section-kicker">TESTE</span><h2>Testar requisição</h2><p>Envia a requisição do formulário (mesmo sem salvar) com um CPF e mostra o que seria guardado. Dados de outras pessoas aparecem como descartados.</p></div></div>
@@ -382,17 +384,26 @@
   blocos.cabecalhos.forEach((c,i)=>{const s=`[data-bloco="cab"][data-i="${i}"]`;c.nome=v(s,'nome')||'';const val=v(s,'valor');if(c.secreto)c.novo=val||'';else c.valor=val||'';});
   if(blocos.corpo!=null){const t=painel.querySelector('[data-bloco="corpo"] textarea');if(t)blocos.corpo=t.value;}
  }
+ function limiteDia(){const v=$('#higLimiteDia').value.trim();return v===''?0:Number(v);}
+ function desenharUso(c){
+  const u=c?.uso,el=$('#higUso');if(!el)return;
+  if(!u){el.hidden=true;return;}
+  el.hidden=false;el.className='hig-uso'+(u.atingido?' atingido':'');
+  el.innerHTML=u.limite?`Hoje: <b>${num(u.usadas)}</b> de <b>${num(u.limite)}</b> requisições${u.atingido?' · <b>limite atingido</b>, o robô volta à meia-noite (Brasília)':` · restam ${num(u.restantes)}`}`
+   :`Hoje: <b>${num(u.usadas)}</b> requisições · sem limite por dia`;
+ }
  function montarPayload(){
   lerBlocos();
   const a=blocos.auth;let auth=null;
   if(a){auth={tipo:a.tipo};if(a.tipo==='bearer')auth.token=a.token||null;else if(a.tipo==='header'){auth.nome=a.nome;auth.valor=a.valor||null;}else{auth.usuario=a.usuario;auth.senha=a.senha||null;}}
-  return {metodo:$('#higMetodo').value,url:$('#higUrl').value.trim(),timeout:Number($('#higTimeout').value),intervalo:Number($('#higIntervalo').value),auth,
+  return {metodo:$('#higMetodo').value,url:$('#higUrl').value.trim(),timeout:Number($('#higTimeout').value),intervalo:Number($('#higIntervalo').value),limite_dia:limiteDia(),auth,
    cabecalhos:blocos.cabecalhos.map(c=>({nome:c.nome.trim(),valor:c.secreto?(c.novo||null):c.valor})),
    corpo:$('#higMetodo').value==='POST'&&blocos.corpo!=null&&blocos.corpo.trim()?blocos.corpo:null};
  }
  function preencher(c){
   cfg=c;$('#higMetodo').value=c.metodo||'GET';$('#higUrl').value=c.url||'';$('#higTimeout').value=String([10,20,30,60,120].includes(c.timeout)?c.timeout:30);
   {const v=String(c.intervalo||0),sel=$('#higIntervalo');if(![...sel.options].some(o=>o.value===v))sel.add(new Option(v.replace('.',',')+' s',v));sel.value=v;}
+  $('#higLimiteDia').value=c.limite_dia?String(c.limite_dia):'';desenharUso(c);
   blocos={auth:c.auth?{...c.auth}:null,cabecalhos:(c.cabecalhos||[]).map(x=>({...x})),corpo:c.corpo??null};
   $('#higRemover').hidden=!c.configurada;desenharBlocos();
  }
@@ -421,13 +432,14 @@
   out.innerHTML='<p class="muted">Consultando a API…</p>';
   try{const r=await vps('/api/admin/higienizacao/teste',{cpf,config:montarPayload()});
    const q=r.requisicao,res=r.resultado,d=res?.descartados||{};
-   const SIT={concluido:['Dados encontrados','ok'],sem_dados:['Sem dados para este CPF',''],erro:['Erro','err'],fila:['API indisponível agora','warn']};
+   const SIT={concluido:['Dados encontrados','ok'],sem_dados:['Sem dados para este CPF',''],erro:['Erro','err'],fila:['Não consultado agora (volta para a fila)','warn']};
    out.innerHTML=`<h3>Requisição enviada</h3><pre class="hig-preview"><b>${esc(q.metodo)}</b> ${esc(q.url)}\n${Object.entries(q.cabecalhos).map(([k,v])=>`${esc(k)}: ${esc(v)}`).join('\n')}${q.corpo?'\n\n'+esc(q.corpo):''}</pre>
     <h3>Resposta · ${(r.tempo_ms/1000).toLocaleString('pt-BR',{maximumFractionDigits:1})} s</h3><p><span class="pill ${SIT[r.situacao]?.[1]||''}">${esc(SIT[r.situacao]?.[0]||r.situacao)}</span>${r.erro?` <span class="muted">${esc(r.erro)}</span>`:''}</p>
     ${res?`<dl class="hig-kv"><div><dt>Nome</dt><dd>${esc(res.nome||'—')}</dd></div><div><dt>Telefones</dt><dd>${num(res.telefones.length)}${res.telefones[0]?' · melhor '+fone(res.telefones[0].numero)+' ('+esc(SELO[res.telefones[0].selo]?.[0])+')':''}</dd></div>
      <div><dt>Endereços · e-mails</dt><dd>${num(res.enderecos.length)} · ${num(res.emails.length)}</dd></div>
      <div><dt>Descartados (LGPD)</dt><dd>${num(d.pessoas_nos_telefones)} pessoa(s) nos telefones · ${num(d.vizinhos)} vizinho(s) · ${num(d.familiares)} familiar(es)</dd></div></dl>`:''}`;}
-  catch(error){out.innerHTML=`<p class="muted">${esc(error.message)}</p>`;}};
+  catch(error){out.innerHTML=`<p class="muted">${esc(error.message)}</p>`;}
+  finally{vps('/api/admin/higienizacao').then(desenharUso).catch(()=>{});}};
  async function salvarDb(dados){try{desenharAdmin(await rpc('admin_higienizacao_config',{p_input:dados}));toast('Configuração salva.');}catch(error){toast(error.message);carregarAdmin();}}
  $('#higAdmAtivo').onchange=e=>salvarDb({ativo:e.target.checked});
  $('#higAdmTtl').onchange=e=>salvarDb({ttl_dias:Number(e.target.value)});
@@ -449,7 +461,8 @@
   if(!isAdmin()||painel.hidden)return;
   const e=authEpoch;
   rpc('admin_higienizacao_config').then(c=>{if(e===authEpoch)desenharAdmin(c);}).catch(err=>{if(e===authEpoch)toast('Higienização: '+err.message);});
-  if(admEpoch!==e)vps('/api/admin/higienizacao').then(c=>{if(e!==authEpoch)return;admEpoch=e;preencher(c);}).catch(err=>{if(e===authEpoch)$('#higReqStatus').textContent=err.message;});
+  // A requisição só é preenchida uma vez (não apaga o que está sendo editado); o uso do dia atualiza sempre.
+  vps('/api/admin/higienizacao').then(c=>{if(e!==authEpoch)return;if(admEpoch!==e){admEpoch=e;preencher(c);}else desenharUso(c);}).catch(err=>{if(e===authEpoch)$('#higReqStatus').textContent=err.message;});
  }
  const baseSwitch=switchSettings;
  switchSettings=function(id,...rest){const r=baseSwitch(id,...rest);if(id==='higienizacao')carregarAdmin();return r;};

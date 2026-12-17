@@ -990,6 +990,8 @@ button.hig-var{cursor:pointer}
 .hig-req-linha{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-top:12px}
 .hig-req-linha .field{display:flex;flex-direction:column;gap:4px}
 .hig-req-linha input,.hig-req-linha select{width:100%}
+.hig-uso{margin:4px 0 0;font-size:var(--text-sm);color:var(--c-text-2)}
+.hig-uso.atingido{color:var(--c-danger-600)}
 .hig-req-url{flex:1;min-width:260px}
 .hig-bloco{border:1px solid var(--color-border);border-radius:12px;padding:14px 16px;margin-top:12px}
 .hig-bloco .segmented{margin:0}
