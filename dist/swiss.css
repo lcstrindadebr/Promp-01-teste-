@@ -1051,3 +1051,5 @@ button.hig-var{cursor:pointer}
 .export-tables-list legend{font-weight:600;font-size:.875rem;margin-bottom:4px}
 .export-tables-count{font-weight:600;margin:8px 0}
 .export-tables-dialog footer{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.saldo-chip-retido{font-weight:500;color:var(--c-text-2);font-size:12px}
+@media (max-width:640px){.saldo-chip-retido{display:none}}

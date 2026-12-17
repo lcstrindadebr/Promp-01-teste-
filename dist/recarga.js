@@ -62,9 +62,12 @@
   const ativo=Boolean(info?.cobrar);chip.hidden=!ativo;item.hidden=!ativo;
   if(!ativo)return;
   const v=Number(info.saldo||0);
-  chip.innerHTML=`<span class="saldo-chip-rotulo">Saldo</span><strong>${money(v)}</strong>`;
-  chip.classList.toggle('negativo',v<0);chip.setAttribute('aria-label','Saldo da empresa: '+money(v)+'. Fazer recarga');
-  $d('#recargaSaldoAtual').textContent=money(v);
+  const retido=Number(info.retido||0);
+  chip.innerHTML=`<span class="saldo-chip-rotulo">Saldo</span><strong>${money(v)}</strong>${retido>0?`<small class="saldo-chip-retido">${money(retido)} retido</small>`:''}`;
+  chip.classList.toggle('negativo',v<0);
+  chip.setAttribute('aria-label','Saldo disponível da empresa: '+money(v)+(retido>0?', '+money(retido)+' retido em boletos em andamento':'')+'. Fazer recarga');
+  chip.title=retido>0?`Disponível ${money(v)} · ${money(retido)} retido em boletos que ainda não foram emitidos`:'Saldo da empresa · clique para fazer uma recarga';
+  $d('#recargaSaldoAtual').textContent=money(v)+(retido>0?` (mais ${money(retido)} retido em boletos em andamento)`:'');
  }
  async function carregarSaldo(){
   if(!authenticated||!session?.access_token){info=null;desenharSaldo();return;}
@@ -134,7 +137,9 @@
 
  window.recarga={abrir,mostrarPix,atualizar:carregarSaldo,valorDigitado};
  const baseAccess=applyAccessUi;
- applyAccessUi=function(...args){const r=baseAccess.apply(this,args);if(epoch!==authEpoch)carregarSaldo();else desenharSaldo();return r;};
+ const sincronizar=()=>{if(epoch!==authEpoch)carregarSaldo();else desenharSaldo();};
+ applyAccessUi=function(...args){try{return baseAccess.apply(this,args);}finally{sincronizar();}};
+ document.addEventListener('apoiarcred:acesso',sincronizar);
  const baseLogin=showLogin;
  showLogin=function(...args){info=null;epoch=-1;pararPoll();aberto=null;if(dialog.open)dialog.close();desenharSaldo();return baseLogin(...args);};
  setInterval(()=>{if(document.visibilityState!=='hidden'&&authenticated)carregarSaldo();},60000);

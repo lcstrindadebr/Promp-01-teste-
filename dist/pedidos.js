@@ -972,9 +972,10 @@
   if(authenticated&&!loaded)loadPedidos(true);
   if(authenticated&&revEpoch!==authEpoch)checkRevisoes();
   if(podeAtender()&&!filaLoaded)loadFila();
-  if(failure)throw failure;
+  if(failure)console.error('applyAccessUi',failure);
   return result;
  };
+ document.addEventListener('apoiarcred:acesso',()=>{syncNav();if(authenticated&&!loaded)loadPedidos(true);});
  setInterval(()=>{
   if(document.visibilityState==='hidden'||!authenticated)return;
   if(visible())loadPedidos(true);

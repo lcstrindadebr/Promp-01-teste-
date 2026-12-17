@@ -21,7 +21,10 @@ function load(state){
   if(u.includes('/api/admin/creditos/')){state.vps.push({u,body});
    if(u.endsWith('/recarregar'))return json({data:{id:'g1',provedor:'saldo',valor:body.valor,status:'pendente',pix_copia_cola:'000201PIX',pix_imagem:'iVBORw0KGgo=',expira_em:new Date().toISOString()}});
    if(u.endsWith('/verificar'))return json({data:{id:'g1',provedor:'saldo',valor:350,status:state.pago?'pago':'pendente'}});}
+  if(u.includes('/auth/v1/token'))return json({access_token:'t',refresh_token:'r',expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,user:{id:'u1',email:'lucas@exemplo.com'}});
   const rpc=u.match(/\/rpc\/([a-z_]+)/)?.[1];
+  if(rpc==='my_access')return json({role:'partner',active:true,services:[],modulos:[],tenant:{tenant_id:'t1',active:true,permissions:['boleto.solicitar','higienizacao.consultar']}});
+  if(rpc==='higienizacao_info')return json({disponivel:true,ativo:true,pode:true,cobrar:true,preco:1,saldo:5,saldo_reais:50});
   if(rpc==='saldo_empresa')return json(state.saldo);
   if(rpc==='creditos_resumo')return json({pode_recarregar:true,saldo_reais:state.saldo.saldo,carteiras:[],pagamentos:[],movimentos:[
    {criado_em:new Date().toISOString(),provedor:'saldo',tipo:'recarga',quantidade:35000,saldo_apos:47050,descricao:'Pix'}]});
@@ -78,5 +81,15 @@ const admin={role:'admin',active:true,services:[],tenant:{id:'t1',permissions:[]
  assert.match(doc.querySelector('#credExtrato').textContent,/\+R\$\s?350,00/);
  dlg.close();doc.querySelector('#credRecarga').click();await tick();
  assert.ok(dlg.open&&doc.querySelector('#recargaDocBox').hidden,'segunda recarga não pede documento');
+ // Login de verdade com um módulo quebrando no meio: boleto, higienização e saldo aparecem sem clicar no menu.
+ {const s2={saldo:{cobrar:true,saldo:80,retido:350,documento:true}};const {w:w2,doc:d2,run:run2}=load(s2);
+  run2(`syncCompanyUsersUi=()=>{throw Error('módulo quebrado')}`);w2.console.error=()=>{};
+  d2.querySelector('#email').value='lucas@exemplo.com';d2.querySelector('#password').value='senha-teste-123';
+  d2.querySelector('#login').dispatchEvent(new w2.Event('submit',{cancelable:true}));await tick(120);
+  assert.ok(!d2.querySelector('#appShell').hidden,'painel aberto');
+  assert.ok(!d2.querySelector('aside nav button[data-page="boletos"]').hidden,'boleto no menu após login');
+  assert.ok(!d2.querySelector('aside nav button[data-page="higienizacao"]').hidden,'higienização no menu após login');
+  const c2=d2.querySelector('#saldoChip');assert.ok(!c2.hidden,'saldo no topo após login');
+  assert.match(c2.textContent,/R\$\s?80,00/);assert.match(c2.textContent,/R\$\s?350,00 retido/);}
  console.log('recarga frontend OK');
 })().catch(e=>{console.error(e);process.exit(1);});

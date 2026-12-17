@@ -76,7 +76,7 @@
   if(!force&&infoEpoch===authEpoch&&info)return;
   const e=authEpoch;
   try{const r=await rpc('higienizacao_info');if(e!==authEpoch)return;info=r;infoEpoch=e;}
-  catch{if(e===authEpoch){info=null;infoEpoch=e;}}
+  catch{if(e===authEpoch){info=null;infoEpoch=-1;}}
   navBtn.hidden=!info?.disponivel;
   if(navBtn.hidden&&currentPage==='higienizacao')navigate('dashboard');
   desenharCreditos();
@@ -311,9 +311,10 @@
   if(authenticated&&infoEpoch!==authEpoch)carregarInfo();
   const tab=$('#settings-tab-higienizacao');if(tab)tab.hidden=!isAdmin();
   if(!isAdmin()&&!$('#settings-higienizacao')?.hidden)switchSettings('account');
-  if(failure)throw failure;
+  if(failure)console.error('applyAccessUi',failure);
   return result;
  };
+ document.addEventListener('apoiarcred:acesso',()=>{if(authenticated&&infoEpoch!==authEpoch)carregarInfo();});
  const baseLogin=showLogin;
  showLogin=function(...args){info=null;infoEpoch=-1;consultas=[];lotes=[];loteAberto=null;loteDados=null;navBtn.hidden=true;if(drawer.open)drawer.close();
   $('#higRows').innerHTML='';$('#higLotesRows').innerHTML='';return baseLogin(...args);};
