@@ -154,6 +154,65 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(esperas, [3.0, 3.0])
         self.assertEqual([c['p_id'] for r, c in pedidos if r == 'rpc/higienizacao_registrar'], ['a', 'b'])
 
+    def test_daily_limit_saved_and_counted(self):
+        self.assertEqual((hig.publico(None)['limite_dia'], hig.publico(None)['uso']['usadas']), (0, 0))
+        self.assertEqual(hig.salvar({'metodo': 'GET', 'url': 'https://api.exemplo.com/{{cpf}}', 'limite_dia': ''})['limite_dia'], 0)
+        pub = hig.salvar({'metodo': 'GET', 'url': 'https://api.exemplo.com/{{cpf}}', 'limite_dia': '3'})
+        self.assertEqual((pub['limite_dia'], pub['uso']['limite'], pub['uso']['restantes']), (3, 3, 3))
+        config = hig.ler()
+        self.assertEqual([hig.reservar(config) for _ in range(3)], [1, 2, 3])
+        with self.assertRaises(hig.LimiteDiario):
+            hig.reservar(config)
+        uso = hig.publico(config)['uso']
+        self.assertEqual((uso['usadas'], uso['restantes'], uso['atingido']), (3, 0, True))
+        # A consulta não chama a API e volta para a fila.
+        with patch.object(hig, '_destino', return_value=('api.exemplo.com', 443, '1.2.3.4', '/x')), patch.object(hig, '_Conexao') as conexao:
+            situacao, resultado, erro = hig.consultar(config, CPF)
+        conexao.assert_not_called()
+        self.assertEqual(situacao, 'fila'); self.assertIn('3 requisições por dia', erro)
+        # Virou o dia em Brasília: zera. 02:30 UTC ainda é o dia anterior em Brasília.
+        from datetime import datetime, timezone
+        self.assertEqual(hig.hoje_brasilia(datetime(2026, 12, 18, 2, 30, tzinfo=timezone.utc)), '2026-12-17')
+        with patch.object(hig, 'hoje_brasilia', return_value='2099-01-01'):
+            self.assertEqual(hig.uso_hoje(config)['usadas'], 0)
+            self.assertEqual(hig.reservar(config), 1)
+        # Sem limite: só conta.
+        self.assertEqual(hig.reservar({'limite_dia': 0}), 1)  # o arquivo era de outro dia: recomeça
+
+    def test_loop_pauses_at_daily_limit(self):
+        hig.salvar({'metodo': 'GET', 'url': 'https://api.exemplo.com/{{cpf}}', 'limite_dia': 5})
+        config = hig.ler()
+        for _ in range(3):
+            hig.reservar(config)
+        pedidos, esperas = [], []
+
+        def request(rota, corpo):
+            pedidos.append((rota, corpo))
+            if rota == 'rpc/higienizacao_proximo':
+                return [{'id': str(i), 'cpf': CPF} for i in range(corpo['p_limite'])]
+            return True
+
+        def consultar(cfg, cpf):
+            hig.reservar(cfg)
+            return 'sem_dados', None, None
+
+        async def dormir(s):
+            esperas.append(s)
+            if len(esperas) >= 2:
+                raise KeyboardInterrupt
+
+        async def rodar():
+            with patch.object(hig, 'consultar', consultar), patch.object(hig.asyncio, 'sleep', dormir):
+                with self.assertRaises(KeyboardInterrupt):
+                    await hig.loop(request)
+
+        import asyncio
+        asyncio.run(rodar())
+        limites = [c['p_limite'] for r, c in pedidos if r == 'rpc/higienizacao_proximo']
+        self.assertEqual(limites, [2], 'Pega só o que resta do dia e depois para de pegar')
+        self.assertEqual(hig.uso_hoje(config)['usadas'], 5)
+        self.assertTrue(all(1 <= s <= 300 for s in esperas))
+
     def test_validation(self):
         casos = [
             {'metodo': 'GET', 'url': 'http://api.exemplo.com/{{cpf}}'},
@@ -166,6 +225,10 @@ class ConfigTests(unittest.TestCase):
             {'metodo': 'GET', 'url': 'https://api.exemplo.com/{{cpf}}', 'intervalo': 301},
             {'metodo': 'GET', 'url': 'https://api.exemplo.com/{{cpf}}', 'intervalo': -1},
             {'metodo': 'GET', 'url': 'https://api.exemplo.com/{{cpf}}', 'intervalo': 'x'},
+            {'metodo': 'GET', 'url': 'https://api.exemplo.com/{{cpf}}', 'limite_dia': -5},
+            {'metodo': 'GET', 'url': 'https://api.exemplo.com/{{cpf}}', 'limite_dia': 1.5},
+            {'metodo': 'GET', 'url': 'https://api.exemplo.com/{{cpf}}', 'limite_dia': 'mil'},
+            {'metodo': 'GET', 'url': 'https://api.exemplo.com/{{cpf}}', 'limite_dia': 1_000_001},
         ]
         for caso in casos:
             with self.subTest(caso=caso), self.assertRaises(hig.HigErro):

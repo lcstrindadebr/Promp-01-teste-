@@ -9,8 +9,8 @@ O robô chama a API, e `normalizar` guarda só os dados do titular (LGPD): nome,
 e-mails e os telefones com nota de 0 a 100 e selo. Quem mais usou o telefone, vizinhos e familiares
 servem só para calcular a nota e são descartados aqui; nunca vão para o banco.
 """
-import asyncio, base64, http.client, ipaddress, json, os, re, socket, ssl, tempfile, threading, unicodedata
-from datetime import date, datetime
+import asyncio, base64, fcntl, http.client, ipaddress, json, os, re, socket, ssl, tempfile, threading, unicodedata
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
@@ -20,12 +20,21 @@ METODOS = ('GET', 'POST')
 PROIBIDOS = {'host', 'content-length', 'transfer-encoding', 'connection', 'upgrade', 'te', 'trailer', 'proxy-authorization'}
 SENSIVEL = re.compile(r'key|token|auth|secret|senha|pass|cookie|session|assinatura|signature', re.I)
 MAX_RESPOSTA = 5 * 1024 * 1024
+# O dia do limite de requisições vira à meia-noite de Brasília (sem horário de verão desde 2019).
+BRASILIA = timezone(timedelta(hours=-3))
+MAX_LIMITE_DIA = 1_000_000
 CPF_EXEMPLO = '52998224725'
 
 
 class HigErro(Exception):
     def __init__(self, mensagem, status=422):
         super().__init__(mensagem); self.status = status
+
+
+class LimiteDiario(HigErro):
+    """O máximo de requisições do dia acabou: a consulta volta para a fila e segue amanhã."""
+    def __init__(self, limite):
+        super().__init__(f'Limite de {limite} requisições por dia atingido. As consultas seguem amanhã (meia-noite de Brasília).', 429)
 
 
 # ---------------------------------------------------------------- configuração
@@ -52,6 +61,61 @@ def gravar(config):
         Path(temporario).unlink(missing_ok=True)
 
 
+# ---------------------------------------------------------------- uso do dia
+# Contador de requisições feitas hoje, ao lado da configuração. A API e o robô são processos
+# diferentes; o flock garante que os dois contam no mesmo arquivo sem perder chamadas.
+
+def _uso_arquivo():
+    return ARQUIVO.with_name(ARQUIVO.stem + '-uso.json')
+
+
+def hoje_brasilia(agora=None):
+    return (agora or datetime.now(BRASILIA)).astimezone(BRASILIA).date().isoformat()
+
+
+def _uso_ler(dia):
+    try:
+        dados = json.loads(_uso_arquivo().read_text(encoding='utf-8'))
+    except Exception:
+        dados = None
+    if not isinstance(dados, dict) or dados.get('dia') != dia or not isinstance(dados.get('usadas'), int):
+        return 0
+    return max(0, dados['usadas'])
+
+
+def uso_hoje(config=None):
+    dia = hoje_brasilia()
+    limite = int((config or {}).get('limite_dia') or 0)
+    usadas = _uso_ler(dia)
+    return {'dia': dia, 'usadas': usadas, 'limite': limite, 'restantes': max(0, limite - usadas) if limite else None,
+            'atingido': bool(limite) and usadas >= limite}
+
+
+def reservar(config):
+    """Conta uma requisição à API no dia de hoje. LimiteDiario se o máximo do dia já foi usado."""
+    limite = int((config or {}).get('limite_dia') or 0)
+    arquivo = _uso_arquivo()
+    arquivo.parent.mkdir(parents=True, exist_ok=True)
+    with open(arquivo.with_suffix('.lock'), 'a') as trava:
+        fcntl.flock(trava, fcntl.LOCK_EX)
+        try:
+            dia = hoje_brasilia()
+            usadas = _uso_ler(dia)
+            if limite and usadas >= limite:
+                raise LimiteDiario(limite)
+            fd, temporario = tempfile.mkstemp(dir=arquivo.parent, prefix='.hig-uso-')
+            try:
+                with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                    json.dump({'dia': dia, 'usadas': usadas + 1}, f)
+                os.chmod(temporario, 0o600)
+                os.replace(temporario, arquivo)
+            finally:
+                Path(temporario).unlink(missing_ok=True)
+            return usadas + 1
+        finally:
+            fcntl.flock(trava, fcntl.LOCK_UN)
+
+
 def _final(valor):
     return valor[-4:] if isinstance(valor, str) and len(valor) >= 8 else None
 
@@ -59,7 +123,8 @@ def _final(valor):
 def publico(config):
     """O que o painel vê. Segredos: só se existem e os 4 últimos caracteres."""
     if not config:
-        return {'configurada': False, 'metodo': 'GET', 'url': '', 'auth': None, 'cabecalhos': [], 'corpo': None, 'timeout': 30, 'intervalo': 0}
+        return {'configurada': False, 'metodo': 'GET', 'url': '', 'auth': None, 'cabecalhos': [], 'corpo': None, 'timeout': 30, 'intervalo': 0,
+                'limite_dia': 0, 'uso': uso_hoje(None)}
     auth = config.get('auth')
     vista = None
     if auth:
@@ -74,7 +139,7 @@ def publico(config):
                   else {'nome': c['nome'], 'valor': c['valor']} for c in config.get('cabecalhos') or []]
     return {'configurada': True, 'metodo': config['metodo'], 'url': config['url'], 'auth': vista,
             'cabecalhos': cabecalhos, 'corpo': config.get('corpo'), 'timeout': config.get('timeout', 30),
-            'intervalo': config.get('intervalo', 0)}
+            'intervalo': config.get('intervalo', 0), 'limite_dia': config.get('limite_dia', 0), 'uso': uso_hoje(config)}
 
 
 def _texto(valor, nome, maximo, vazio=False):
@@ -116,6 +181,16 @@ def validar(payload, anterior=None):
         intervalo = -1
     if not 0 <= intervalo <= 300:
         raise HigErro('Intervalo entre consultas de 0 a 300 segundos.')
+    # Máximo de requisições à API por dia (0 ou vazio = sem limite). Ao atingir, o robô pausa até a meia-noite.
+    bruto = payload.get('limite_dia')
+    try:
+        limite_dia = int(bruto) if bruto not in (None, '') else 0
+        if isinstance(bruto, float) and not bruto.is_integer():
+            raise ValueError
+    except (TypeError, ValueError):
+        limite_dia = -1
+    if not 0 <= limite_dia <= MAX_LIMITE_DIA:
+        raise HigErro('Máximo de requisições por dia: de 1 a 1.000.000 (vazio = sem limite).')
 
     auth = None
     pedido = payload.get('auth')
@@ -171,7 +246,7 @@ def validar(payload, anterior=None):
     if '{{cpf}}' not in tudo and '{{cpf_formatado}}' not in tudo:
         raise HigErro('Coloque {{cpf}} ou {{cpf_formatado}} na URL, num cabeçalho ou no corpo.')
     return {'metodo': metodo, 'url': url, 'auth': auth, 'cabecalhos': cabecalhos, 'corpo': corpo, 'timeout': timeout,
-            'intervalo': intervalo}
+            'intervalo': intervalo, 'limite_dia': limite_dia}
 
 
 def salvar(payload):
@@ -264,6 +339,7 @@ def chamar(config, cpf):
     """(status HTTP, JSON ou None). HigErro com status 503 = vale tentar de novo."""
     metodo, url, cabecalhos, corpo = montar(config, cpf)
     host, porta, ip, caminho = _destino(url)
+    reservar(config)
     conexao = _Conexao(host, porta, ip, config.get('timeout', 30))
     try:
         conexao.request(metodo, caminho, body=corpo, headers=cabecalhos)
@@ -291,7 +367,7 @@ def consultar(config, cpf):
     try:
         status, dados = chamar(config, cpf)
     except HigErro as erro:
-        return ('fila' if erro.status == 503 else 'erro'), None, str(erro)
+        return ('fila' if erro.status in (503, 429) else 'erro'), None, str(erro)
     if status in (404, 204):
         return 'sem_dados', None, None
     if status in (401, 403):
@@ -544,15 +620,30 @@ def normalizar(dados, cpf, hoje=None):
 async def loop(request, intervalo=10, simultaneas=4):
     """Pega consultas da fila (avulsas antes dos lotes) e grava o resultado.
     Sem intervalo configurado: até `simultaneas` ao mesmo tempo. Com intervalo: uma por vez,
-    esperando o intervalo entre o fim de uma consulta e o início da próxima."""
+    esperando o intervalo entre o fim de uma consulta e o início da próxima.
+    Com máximo por dia: ao atingir, não pega mais nada da fila até virar o dia (meia-noite de Brasília);
+    as consultas esperam na fila e seguem sozinhas no dia seguinte."""
+    avisado = None
     while True:
         try:
             config = ler()
         except HigErro:
             config = None
         espera = float((config or {}).get('intervalo') or 0)
+        lote = 1 if espera else simultaneas
+        uso = uso_hoje(config)
+        if uso['atingido']:
+            if avisado != uso['dia']:
+                avisado = uso['dia']
+                print(f'HIGIENIZACAO | limite de {uso["limite"]} requisições do dia {uso["dia"]} atingido; pausado até a meia-noite', flush=True)
+            # Revê a cada 5 min no máximo: se o limite for aumentado no painel, volta antes.
+            amanha = datetime.combine(date.fromisoformat(uso['dia']) + timedelta(days=1), datetime.min.time(), BRASILIA)
+            await asyncio.sleep(max(1.0, min(300.0, (amanha - datetime.now(BRASILIA)).total_seconds() + 1)))
+            continue
+        if uso['restantes'] is not None:
+            lote = min(lote, uso['restantes'])
         try:
-            trabalhos = await asyncio.to_thread(request, 'rpc/higienizacao_proximo', {'p_limite': 1 if espera else simultaneas})
+            trabalhos = await asyncio.to_thread(request, 'rpc/higienizacao_proximo', {'p_limite': lote})
         except Exception:
             trabalhos = None
         if not trabalhos:
