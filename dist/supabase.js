@@ -253,12 +253,19 @@ async function add(items,service=selectedService(),convenio=null){
  toast('Consulta salva na fila.');await loadCloud();await refreshMyAccess(true);
 
 }
+// Aplica o acesso na tela sem deixar um erro de um módulo esconder os outros (antes, boleto, higienização e
+// saldo só apareciam depois de clicar no menu). Os módulos que dependem disso também ouvem o evento.
+function aplicarAcesso(){
+ try{if(typeof applyAccessUi==='function')applyAccessUi();}
+ catch(error){console.error('applyAccessUi',error);}
+ finally{try{document.dispatchEvent(new CustomEvent('apoiarcred:acesso'));}catch(error){console.error('apoiarcred:acesso',error);}}
+}
 async function refreshMyAccess(force=false){
  if(!authenticated||accessRefreshing||(!force&&Date.now()-accessCheckedAt<15000))return;
  const epoch=authEpoch;accessRefreshing=true;
  try{const data=await sbRequest('/rest/v1/rpc/my_access',{method:'POST',body:'{}'});if(epoch!==authEpoch)return;
  if(!data||!['admin','partner'].includes(data.role)||!Array.isArray(data.services))throw Error('Não foi possível validar as permissões da conta.');
- currentAccess=data;accessCheckedAt=Date.now();if(typeof applyAccessUi==='function')applyAccessUi();
+ currentAccess=data;accessCheckedAt=Date.now();aplicarAcesso();
  }finally{if(epoch===authEpoch)accessRefreshing=false;}
 }
 function isConnectionFailure(error){
@@ -314,8 +321,10 @@ async function openPanel(){
  $('#password').value='';
  setPasswordVisible(false);
  $('#loginError').textContent='';
- loadCloud();
- if(typeof applyAccessUi==='function')applyAccessUi();
+ Promise.resolve(loadCloud()).catch(()=>{}).finally(()=>{if(epoch===authEpoch&&authenticated)aplicarAcesso();});
+ aplicarAcesso();
+ // Mais uma passada logo depois de abrir, com a tela já montada.
+ setTimeout(()=>{if(epoch===authEpoch&&authenticated)aplicarAcesso();},1200);
  if(typeof loadAmigozSettings==='function')loadAmigozSettings();
  if(typeof loadTjbaSettings==='function')loadTjbaSettings();
 }

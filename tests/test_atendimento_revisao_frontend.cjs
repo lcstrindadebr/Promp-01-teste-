@@ -139,7 +139,8 @@ const now=new Date().toISOString();
   const state={pedidos:[],calls:{}};
   const {doc,run,w}=load(state);w.console.error=()=>{};
   run(`updateQuotaNotice=()=>{throw new Error('falha simulada')};`);
-  assert.throws(()=>login(run,{role:'partner',active:true,services,modulos,tenant}),/falha simulada/);await tick(20);
+  // A falha é registrada no console e não interrompe o resto da tela.
+  login(run,{role:'partner',active:true,services,modulos,tenant});await tick(20);
   assert.equal(doc.querySelector('aside nav button[data-page="boletos"]').hidden,false,'menu Solicitação de boleto visível já ao entrar');
   assert.equal(doc.querySelector('aside nav button[data-page="atendimento"]').hidden,true);
   assert.ok(state.calls.pedidos_revisao_pendentes,'o aviso de revisão é verificado mesmo assim');
