@@ -512,6 +512,48 @@ class MenuDigi(unittest.TestCase):
   chat.adicionar('Saldo Liquidação','Valor de Parcela')
   self.assertFalse(self.rodar(menu.escolher()));self.assertEqual(chat.cliques,[])
   self.assertIn('Saldo Liquidação | Valor de Parcela',log[-1])
+ def pedir(self,depois_cpf,botoes_depois=(),antes=''):
+  """Roda pedir_atendente num chat falso: depois do CPF a página mostra `depois_cpf` e os botões `botoes_depois`."""
+  chat=ChatFalso(['Central de cobrança']);chat.texto=antes+'Olá! Para te localizar, informe o seu CPF.'
+  def por_role(role,name=None,_orig=chat.get_by_role):
+   if name is None:return _orig(role)
+   class B:
+    async def is_visible(_):return True
+    async def click(_,timeout=None):chat.cliques.append(str(name))
+   return B()
+  chat.get_by_role=por_role
+  async def esperar(*a,**k):return None
+  chat.wait_for_function=esperar
+  class Corpo:
+   async def inner_text(_,timeout=None):return chat.texto
+  chat.locator=lambda sel:Corpo()
+  async def enviar(c,texto):
+   c.texto+='\n'+texto+'\n'+depois_cpf;c.adicionar(*botoes_depois)
+  async def iniciar(*a,**k):return None
+  robo=types.SimpleNamespace(start_chat=iniciar,wait_menu=None,format_cpf=lambda c:c,COBRANCA='Central de cobrança',CONSIGNADO='Empréstimo consignado')
+  log=[]
+  with patch.dict(sys.modules,{'robot':robo}),patch.object(ia_boleto,'enviar',enviar):
+   estado,obs,_=self.rodar(ia_boleto.pedir_atendente(chat,{'nome':'Ana','telefone':'71999999999','cpf':'52998224725'},self.OPCAO,50,log.append))
+  return estado,obs,log,chat
+ def test_sem_menu_depois_do_cpf_segue_aguardando(self):
+  # Caso real (22/12): o Digi+ não mostrou menu depois do CPF. Não é falha: a conversa aguarda o atendente.
+  estado,obs,log,chat=self.pedir('')
+  self.assertEqual((estado,obs),('atendente',None))
+  self.assertIn('segue aguardando o atendente',log[-1])
+ def test_direto_para_o_atendente(self):
+  estado,obs,log,chat=self.pedir('Aguarde um momento, estou te transferindo para um de nossos especialistas.')
+  self.assertEqual(estado,'atendente');self.assertIn('direto para o atendente',log[-1])
+ def test_aviso_antigo_nao_conta(self):
+  # "Aguarde um momento" que já estava na página antes do CPF não é transferência.
+  estado,obs,log,chat=self.pedir('',antes='Aguarde um momento. ')
+  self.assertEqual(estado,'atendente')
+  self.assertNotIn('direto para o atendente',' '.join(log))
+ def test_menu_sem_opcao_ainda_falha(self):
+  estado,obs,log,chat=self.pedir('Digite a opção desejada:',('Saldo Liquidação','Valor de Parcela'))
+  self.assertEqual(estado,'falhou');self.assertIn('não tem a opção do atendente',obs)
+ def test_cpf_nao_localizado(self):
+  estado,obs,log,chat=self.pedir('Não consegui localizar o seu documento.')
+  self.assertEqual(estado,'encerrado')
  def test_mensagens_automaticas(self):
   for t in('Digite a opção desejada:','Opção inválida, por favor selecione uma das opções abaixo.'):self.assertTrue(ia_boleto.MENU.search(t))
   self.assertTrue(ia_boleto.AUTOMATICA.search('Aguarde um momento que um especialista irá te atender.'))
