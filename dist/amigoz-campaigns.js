@@ -250,6 +250,7 @@ $('#amigozCampaignExport').onclick=async()=>{
   const cell=v=>{const t=String(v??'').replace(/^[=+@\-]/,"'$&");return /[;"\n]/.test(t)?'"'+t.replace(/"/g,'""')+'"':t;};
   let rows=[['Nome','CPF','Telefone','Resultado','Saque disponível','Oferta','Convênio','Matrícula','Detalhe','Consultado em'],...all.map(r=>{
    const offer=amigozOffer(r);return [r.nome,formatCpf(r.cpf),r.telefone||'',amigozRowStatus(r)[0],offer?String(offer.valor_saque_disponivel).replace('.',','):'',offer?.nome_oferta||'',(offer||amigozOffers(r)[0])?.convenio_nome||'',(offer||amigozOffers(r)[0])?.numero_matricula||(offer||amigozOffers(r)[0])?.numeroMatricula||'',amigozRowDetail(r),r.consultado_em?new Date(r.consultado_em).toLocaleString('pt-BR'):''];})];
+  if(typeof higTelefonesExport==='function'){rows=await higTelefonesExport(rows,all.map(r=>r.cpf));if(epoch!==authEpoch)return;}
   if(typeof amigozAppendExport==='function'){
    button.textContent='Simulando '+all.length.toLocaleString('pt-BR')+'…';
    rows=await amigozAppendExport(rows,all.map(r=>{const o=amigozOffer(r)||amigozOffers(r)[0];return {cpf:r.cpf,convenio:o?.convenio||r.convenio||'',matricula:o?.numero_matricula||o?.numeroMatricula||r.numero_matricula||undefined};}));

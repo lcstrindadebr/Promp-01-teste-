@@ -342,6 +342,7 @@ async function exportResults(items,filename='consultas.csv') {
  const safe=value=>'"'+String(value??'').replace(/^[=+@\-]/,"'$&").replaceAll('"','""')+'"';
  let rows=[['nome','cpf','telefone','tipo_higienizacao','status','saldo','parcelas','valor_parcela','data','observacao'],
   ...items.map(row=>[row.nome,formatCpf(row.cpf),row.telefone,serviceLabel(row.servico),statusLabel(row.status,row),row.saldo,row.parcelas,row.valorParcela,row.date,resultMessage(row)])];
+ if(typeof higTelefonesExport==='function') rows=await higTelefonesExport(rows,items.map(row=>row.cpf));
  if(typeof amigozAppendExport==='function') rows=await amigozAppendExport(rows,items.map(row=>({cpf:row.cpf,job_id:row.id,convenio:row.convenio||''})));
  if(typeof amigozCsvCells==='function') rows=[rows[0],...rows.slice(1).map(amigozCsvCells)];
  if(typeof tabelasExportAppend==='function') rows=tabelasExportAppend(rows,items);
