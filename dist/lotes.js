@@ -112,7 +112,7 @@
   const id=active;if(!id)return;const req=++detailRequest,epoch=authEpoch,body=$('#masterLoteRows');
   if(!detailRows.length)body.innerHTML='<tr><td colspan="5" class="empty">Carregando clientes…</td></tr>';
   try{
-   const rows=await sbRequest('/rest/v1/pedidos?select=id,nome,cpf,convenio,valor_parcela,status,resultado,resposta,respondido_em&lote_id=eq.'+encodeURIComponent(id)+'&order=created_at.asc,id.asc&limit=250');
+   const rows=await sbRequest('/rest/v1/pedidos?select=id,nome,cpf,telefone,convenio,valor_parcela,status,resultado,resposta,respondido_em&lote_id=eq.'+encodeURIComponent(id)+'&order=created_at.asc,id.asc&limit=250');
    if(req!==detailRequest||epoch!==authEpoch||id!==active)return;
    detailRows=rows;
    body.innerHTML=rows.map(p=>{const [label,tone]=results[p.status]||[p.status,'neu'],r=p.resultado||{};
@@ -143,14 +143,16 @@
   if(tables===null||active!==l.id)return;
   const cell=v=>{const t=String(v??'').replace(/^[=+@\-]/,"'$&");return /[;"\n]/.test(t)?'"'+t.replace(/"/g,'""')+'"':t;};
   const num=v=>v==null||v===''?'':String(v).replace('.',',');
-  const lines=[['Nome','CPF','Convênio','Parcela informada','Resultado','Saldo devedor','Parcela','Total de parcelas','Resposta do atendente','Respondido em'],
-   ...detailRows.map(p=>{const r=p.resultado||{};return [p.nome,formatCpf(p.cpf),p.convenio,num(p.valor_parcela),(results[p.status]||[p.status])[0],
+  let lines=[['Nome','CPF','Telefone','Convênio','Parcela informada','Resultado','Saldo devedor','Parcela','Total de parcelas','Resposta do atendente','Respondido em'],
+   ...detailRows.map(p=>{const r=p.resultado||{};return [p.nome,formatCpf(p.cpf),p.telefone||'',p.convenio,num(p.valor_parcela),(results[p.status]||[p.status])[0],
     p.status==='concluida'?num(r.saldo_liquidacao):'',num(r.valor_parcela),r.total_parcelas||'',p.resposta||'',p.respondido_em?new Date(p.respondido_em).toLocaleString('pt-BR'):''];})];
   if(tables.length){
    const extra=tabelasExportColunas(tables,detailRows.map(p=>{const r=p.resultado||{};
     return {parcela:r.valor_parcela??p.valor_parcela,saldo:p.status==='concluida'?r.saldo_liquidacao:null};}));
    lines[0]=lines[0].concat(extra.head);extra.rows.forEach((row,i)=>{lines[i+1]=lines[i+1].concat(row);});
   }
+  if(typeof higTelefonesExport==='function')lines=await higTelefonesExport(lines,detailRows.map(p=>p.cpf));
+  if(active!==l.id)return;
   const url=URL.createObjectURL(new Blob(['﻿'+lines.map(r=>r.map(cell).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
   const a=document.createElement('a');a.href=url;a.download='lote-master.csv';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
  };

@@ -165,6 +165,7 @@ exportResults=async function(items,filename='consultas.csv'){
  if((items[0]?.servico||selectedService())!=='tjba_margem')return originalExportResults(items,filename);
  const safe=v=>'"'+String(v??'').replace(/^[=+@\-]/,"'$&").replaceAll('"','""')+'"';
  let rows=[['nome','cpf','telefone','provedor','convenio','matricula','tipo_servidor','situacao_atual','emprestimo_disponivel','cartao_disponivel','status','data','observacoes','emprestimo_bruta','cartao_bruta'],...items.map(r=>[r.nome,r.cpf,r.telefone,'ConsigX',convenioLabel(r.convenio),r.matricula,r.tipo_servidor,r.situacao_atual,r.emprestimo_disponivel,r.cartao_disponivel,tjbaStatusLabels[r.tjba_status]||statusLabel(r.status),r.date,r.status==='Não encontrado'?'CPF não encontrado.':['Erro','Revisão'].includes(r.status)?'Solicita revisão.':tjbaNotes(r),r.emprestimo_bruta,r.cartao_bruta])];
+ if(typeof higTelefonesExport==='function') rows=await higTelefonesExport(rows,items.map(r=>r.cpf));
  if(typeof amigozAppendExport==='function') rows=await amigozAppendExport(rows,items.map(row=>({cpf:row.cpf,convenio:row.convenio||'',matricula:row.matricula||undefined,source:'margin'})));
  if(typeof amigozCsvCells==='function') rows=[rows[0],...rows.slice(1).map(amigozCsvCells)];
  download(filename,rows.map(r=>r.map(safe).join(';')).join('\r\n'));
