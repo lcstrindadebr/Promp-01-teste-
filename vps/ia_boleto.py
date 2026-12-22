@@ -116,6 +116,9 @@ def responder(prompt, pedido, historico, *, config=None):
 
 FIM_CHAT = re.compile(r'a sess[aã]o de chat acabou|esse atendimento foi encerrado|encerrado por falta de intera', re.I)
 ESPECIALISTA = re.compile(r'aguarde um momento que (?:um|uma|o|a) (?:especialista|atendente)', re.I)
+# Depois do CPF, o Digi+ às vezes passa direto para a fila do atendente, sem menu.
+DIRETO = re.compile(r'aguarde um momento|em instantes|transferi|transferindo|direcion|encaminh|fila de atendimento|'
+                    r'(?:atendentes|especialistas) (?:est[aã]o )?ocupad|nosso hor[aá]rio de atendimento|(?:vai|ir[aá]) te atender', re.I)
 NAO_LOCALIZADO = re.compile(r'documento n[aã]o foi localizado|n[aã]o consegui localizar o seu documento', re.I)
 
 
@@ -289,6 +292,7 @@ async def pedir_atendente(chat, pedido, opcao, timeout, sistema=lambda texto: No
     await chat.wait_for_function("() => /para te localizar.*cpf/i.test(document.body.innerText.replace(/\\s+/g,' '))", timeout=timeout)
     menu = Menu(chat, opcao, sistema)
     await menu.marcar()
+    base = len(await chat.locator('body').inner_text(timeout=5000))  # o que veio depois do CPF é novo
     await enviar(chat, format_cpf(pedido['cpf']))
     sistema('CPF informado. Aguardando o menu do Digi+.')
     limite = time.monotonic() + timeout / 1000
@@ -309,9 +313,14 @@ async def pedir_atendente(chat, pedido, opcao, timeout, sistema=lambda texto: No
                 return 'falhou', 'O Digi+ repetiu o menu várias vezes sem chegar ao atendente.', menu
         elif menu.cliques and (ESPECIALISTA.search(texto) or time.monotonic() >= calmo):
             return 'atendente', None, menu
+        elif not menu.cliques and DIRETO.search(texto[base:]):
+            sistema('O Digi+ passou direto para o atendente depois do CPF (sem menu).')
+            return 'atendente', None, menu
         await asyncio.sleep(.5)
-    return 'falhou', ('O chat não ofereceu a opção de falar com o atendente no prazo. Ajuste o texto da opção em '
-                      'Administração › IA do boleto.'), menu
+    # Nenhum menu depois do CPF: não é falha. O Digi+ pode estar demorando ou já ter mandado para a fila do
+    # atendente; a conversa segue aguardando (e, se um menu aparecer depois, escolhe a opção do atendente).
+    sistema('O Digi+ não mostrou menu depois do CPF. O robô segue aguardando o atendente.')
+    return 'atendente', None, menu
 
 
 # Erros passageiros do fornecedor da IA (limite por minuto, fora do ar, sem conexão): o robô espera e tenta de novo.
@@ -483,6 +492,8 @@ async def _conversar(job, pedido, historico, gravar, sistema, ultimo_sinal, *, c
                 if novas:
                     await gravar('em_andamento')  # acompanhamento em tempo real
                 pagina = await leitor.pagina()
+                if not entrou and NAO_LOCALIZADO.search(pagina):
+                    return await gravar('encerrado', 'O Digi+ não localizou o documento (CPF) deste cliente.')
                 if FIM_CHAT.search(pagina) or await chat.get_by_role('button', name='Novo Chat', exact=True).count():
                     return await gravar('encerrado', 'O chat foi encerrado pelo Digi+ antes de confirmar o boleto.')
                 quieto = time.monotonic() - leitor.ultima >= quieto_por
