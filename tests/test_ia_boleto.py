@@ -554,6 +554,19 @@ class MenuDigi(unittest.TestCase):
  def test_cpf_nao_localizado(self):
   estado,obs,log,chat=self.pedir('Não consegui localizar o seu documento.')
   self.assertEqual(estado,'encerrado')
+ def test_so_encerrar_nao_e_menu(self):
+  # Caso real (22/12): depois do CPF só apareceu "Encerrar" (cliente na fila do especialista). Não é menu.
+  estado,obs,log,chat=self.pedir('Aguarde um momento que um especialista vai te ajudar.',('Encerrar',))
+  self.assertEqual((estado,obs),('atendente',None));self.assertEqual(chat.cliques,['Central de cobrança'])
+  estado,obs,log,chat=self.pedir('',('Encerrar',))
+  self.assertEqual(estado,'atendente');self.assertIn('segue aguardando',log[-1])
+ def test_falha_do_proxy_explicada(self):
+  class Error(Exception):pass
+  txt=ia_boleto.falha_robo(Error('net::ERR_TUNNEL_CONNECTION_FAILED at https://usuario:senha@proxy.exemplo:8080'))
+  self.assertIn('proxy do Digi+',txt);self.assertIn('ERR_TUNNEL_CONNECTION_FAILED',txt)
+  self.assertNotIn('senha',txt);self.assertNotIn('proxy.exemplo',txt)
+  self.assertIn('TEMPO_EXCEDIDO',ia_boleto.falha_robo(type('TimeoutError',(Exception,),{})('x')))
+  self.assertEqual(ia_boleto.falha_robo(Error('outra coisa')),'Falha do robô (Error).')
  def test_mensagens_automaticas(self):
   for t in('Digite a opção desejada:','Opção inválida, por favor selecione uma das opções abaixo.'):self.assertTrue(ia_boleto.MENU.search(t))
   self.assertTrue(ia_boleto.AUTOMATICA.search('Aguarde um momento que um especialista irá te atender.'))

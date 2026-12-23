@@ -246,6 +246,11 @@ async def botoes(chat):
     return lista
 
 
+# Botões que o chat mostra sem ser menu: "Encerrar" aparece sozinho quando o Digi+ põe o cliente na fila
+# do especialista ("Aguarde um momento que um especialista vai te ajudar.").
+FORA_DO_MENU = re.compile(r'^(enviar|encerrar|encerrar (?:o )?(?:chat|atendimento|conversa)|finalizar(?: (?:o )?atendimento)?)$', re.I)
+
+
 class Menu:
     """Escolhe a opção do atendente só entre os botões que surgiram depois do CPF (nunca num menu antigo)."""
     def __init__(self, chat, opcao, sistema):
@@ -256,7 +261,7 @@ class Menu:
 
     async def novos(self):
         lista = await botoes(self.chat)
-        return lista, [(b, n) for b, n in lista[self.visto:] if n and n.lower() not in ('enviar',)]
+        return lista, [(b, n) for b, n in lista[self.visto:] if n and not FORA_DO_MENU.match(n)]
 
     async def escolher(self):
         """True: clicou no atendente. False: há menu novo sem a opção. None: nenhum menu novo ainda."""
@@ -602,8 +607,20 @@ async def _vaga(request, n, intervalo):
         except IAErro as erro:
             await _falha(registrar, str(erro), getattr(erro, 'historico', []))
         except Exception as erro:
-            await _falha(registrar, f'Falha do robô ({type(erro).__name__}).', getattr(erro, 'historico', []))
+            await _falha(registrar, falha_robo(erro), getattr(erro, 'historico', []))
         print(f'IA BOLETO | vaga {n + 1} | pedido {job["pedido"]["id"]} | {tipo} encerrada', flush=True)
+
+
+def falha_robo(erro):
+    """Texto da falha para o acompanhamento, sem a mensagem crua (pode ter URL ou credencial do proxy)."""
+    from robot_failures import diagnose, label
+    d = diagnose(erro)
+    if d['categoria'] in ('proxy', 'proxy_autenticacao', 'proxy_configuracao'):
+        return (f'Não foi possível abrir o chat do Digi+: o proxy do Digi+ não conectou {label(d)}. '
+                'Confira o proxy do Digi+ no instalador da VPS e peça o boleto de novo.')
+    if d['codigo'] != 'FALHA_NAO_CLASSIFICADA':
+        return f'Não foi possível abrir ou continuar o chat do Digi+ {label(d)}. Peça o boleto de novo.'
+    return f'Falha do robô ({type(erro).__name__}).'
 
 
 async def _falha(registrar, texto, historico=()):
