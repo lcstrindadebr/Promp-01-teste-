@@ -49,6 +49,9 @@ class NormalizarTests(unittest.TestCase):
         r = hig.normalizar(resposta(), CPF, HOJE)
         self.assertEqual(r['nome'], 'Ana Teste Silva')
         self.assertEqual(r['nascimento'], '1980-05-02')
+        self.assertEqual((r['nome_mae'], r['nome_pai']), ('Joana Teste', None), 'Sem nome do pai na API: fica vazio')
+        dados = resposta(); dados['dadosPessoais']['nomePai'] = 'José Teste'
+        self.assertEqual(hig.normalizar(dados, CPF, HOJE)['nome_pai'], 'José Teste')
         nums = [t['numero'] for t in r['telefones']]
         self.assertEqual(nums[0], '71991112222')
         bom = r['telefones'][0]

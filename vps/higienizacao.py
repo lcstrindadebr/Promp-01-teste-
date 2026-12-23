@@ -605,6 +605,7 @@ def normalizar(dados, cpf, hoje=None):
         'nascimento': nascimento.isoformat() if nascimento else None,
         'sexo': str(pessoais.get('sexo') or '').strip().upper()[:1] or None,
         'nome_mae': str(pessoais.get('nomeMae') or '').strip()[:200] or None,
+        'nome_pai': str(pessoais.get('nomePai') or '').strip()[:200] or None,
         'obito': bool(pessoais.get('flagObito')) or bool(pessoais.get('dataObito')),
         'situacao_rf': str(pessoais.get('situacaoRF') or '').strip()[:60] or None,
         'telefones': lista,
