@@ -16,7 +16,7 @@ function load(state){
  const dom=new JSDOM(source.replace(/<script\b[^>]*><\/script>/g,''),{url:'https://painel.test/',runScripts:'outside-only',pretendToBeVisual:true});
  const w=dom.window;
  w.SUPABASE_CONFIG={url:'https://test.supabase.co',key:'sb_publishable_test'};
- w.setInterval=()=>0;w.URL.createObjectURL=()=>'blob:pdf';w.URL.revokeObjectURL=()=>{};
+ w.setInterval=()=>0;w.DecompressionStream=DecompressionStream;w.TextDecoder=TextDecoder;w.URL.createObjectURL=()=>'blob:pdf';w.URL.revokeObjectURL=()=>{};
  w.HTMLAnchorElement.prototype.click=function(){state.saved=this.download;};w.HTMLElement.prototype.scrollIntoView=function(){};w.confirm=()=>true;
  if(!w.crypto?.randomUUID)Object.defineProperty(w,'crypto',{value:require('crypto').webcrypto});
  const proto=w.HTMLDialogElement?.prototype;if(proto&&!proto.showModal){proto.showModal=function(){this.open=true;};proto.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'));};}
@@ -261,8 +261,12 @@ const now=new Date().toISOString();
   const input=pdf.querySelector('input[type="file"][name="arquivos"]');
   Object.defineProperty(input,'files',{value:[new w.File(['x'],'foto.png',{type:'image/png'})],configurable:true});
   pdf.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await tick(10);
-  assert.equal(pdf.querySelector('[role="status"]').textContent,'Anexe só arquivos PDF.');
-  Object.defineProperty(input,'files',{value:[new w.File(['%PDF'],'Boleto Bia.pdf',{type:'application/pdf'})],configurable:true});
+  assert.equal(pdf.querySelector('[role="status"]').textContent,'Anexe só arquivos PDF ou ZIP com PDFs.');
+  Object.defineProperty(input,'files',{value:[new w.File(['MZ'],'virus.pdf',{type:'application/pdf'})],configurable:true});
+  pdf.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await tick(10);
+  assert.equal(pdf.querySelector('[role="status"]').textContent,'"virus.pdf" não é um PDF de verdade.');
+  assert.equal(state.uploads,undefined,'Nada sobe antes de conferir');
+  Object.defineProperty(input,'files',{value:[new w.File(['%PDF-1.4'],'Boleto Bia.pdf',{type:'application/pdf'})],configurable:true});
   pdf.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await tick(30);
   assert.equal(state.uploads.length,1);
   assert.match(state.uploads[0].url,/\/storage\/v1\/object\/boletos\/a3\/[0-9a-f-]{36}\.pdf$/);

@@ -132,7 +132,7 @@ do $$ declare f bc; e be; p public.pedidos; caminho text; begin
  perform set_config('request.jwt.claim.sub',f.admin::text,true);
  begin insert into storage.objects(bucket_id,name) values('boletos',e.digi::text||'/'||gen_random_uuid()||'.pdf');raise exception 'PDF em boleto Digi+ passou';
  exception when insufficient_privilege then null;end;
- insert into storage.objects(bucket_id,name) values('boletos',caminho);
+ insert into storage.objects(bucket_id,name,metadata) values('boletos',caminho,'{"mimetype":"application/pdf","size":2048}');
  -- Digi+: o boleto vai para o e-mail do contrato; basta confirmar.
  p:=public.atendimento_responder(e.digi,'emitido','{}');
  if p.resultado<>'{"enviado_para":"maria@exemplo.com"}'::jsonb then raise exception 'Boleto Digi+ emitido errado: %',p.resultado;end if;
@@ -145,8 +145,23 @@ do $$ declare f bc; e be; p public.pedidos; caminho text; begin
  begin perform public.atendimento_responder(e.ana,'emitido',jsonb_build_object('arquivos',jsonb_build_array(jsonb_build_object('path',e.ana::text||'/'||gen_random_uuid()||'.pdf'))));
   raise exception 'PDF que não subiu passou';
  exception when invalid_parameter_value then null;end;
+ -- O servidor confere de novo o que está no Storage: só PDF de até 20 MB, no máximo 20 arquivos.
+ declare outro text=e.ana::text||'/'||gen_random_uuid()||'.pdf'; grande text=e.ana::text||'/'||gen_random_uuid()||'.pdf'; begin
+  insert into storage.objects(bucket_id,name,metadata) values('boletos',outro,'{"mimetype":"application/zip","size":10}'),
+   ('boletos',grande,'{"mimetype":"application/pdf","size":20971521}');
+  begin perform public.atendimento_responder(e.ana,'emitido',jsonb_build_object('arquivos',jsonb_build_array(jsonb_build_object('path',outro))));
+   raise exception 'Arquivo que não é PDF passou';
+  exception when invalid_parameter_value then null;end;
+  begin perform public.atendimento_responder(e.ana,'emitido',jsonb_build_object('arquivos',jsonb_build_array(jsonb_build_object('path',grande))));
+   raise exception 'PDF acima de 20 MB passou';
+  exception when invalid_parameter_value then null;end;
+  delete from storage.objects o where o.name in (outro,grande);
+ end;
+ begin perform public.atendimento_responder(e.ana,'emitido',jsonb_build_object('arquivos',(select jsonb_agg(jsonb_build_object('path',caminho)) from generate_series(1,21))));
+  raise exception '21 arquivos passaram';
+ exception when invalid_parameter_value then null;end;
  p:=public.atendimento_responder(e.ana,'emitido',jsonb_build_object('valor','8000.4','arquivos',jsonb_build_array(
-  jsonb_build_object('path',caminho,'nome','<b>Boleto Ana</b>.pdf'),jsonb_build_object('path',caminho,'nome','repetido.pdf'))));
+  jsonb_build_object('path',caminho,'nome','<b>Boleto Ana</b>.pdf'))||(select jsonb_agg(jsonb_build_object('path',caminho,'nome','repetido.pdf')) from generate_series(1,19))));
  if p.resultado<>jsonb_build_object('arquivos',jsonb_build_array(jsonb_build_object('path',caminho,'nome','bBoleto Anab.pdf')),'valor',8000.40)
  then raise exception 'Boleto Master emitido errado: %',p.resultado;end if;
  -- Depois de emitido, ninguém mais envia PDF para esse pedido.
