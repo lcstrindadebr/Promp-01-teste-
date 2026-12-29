@@ -568,8 +568,8 @@
     ${p.provedor==='master'?`<div class="atendimento-caixas">${[['fatura_enquadrada','Fatura enquadrada'],['saldo_credor','Saldo credor']].map(([k,l])=>
      `<fieldset><legend>${l} <small>(obrigatório com saldo encontrado)</small></legend><label><input type="radio" name="${k}" value="sim"> Sim</label><label><input type="radio" name="${k}" value="nao"> Não</label></fieldset>`).join('')}</div>`:''}`
    :p.provedor==='master'
-    ?`<div class="boleto-field"><label class="field" for="pdf-${esc(p.id)}">PDF do boleto <small>(obrigatório para emitido · até 5 arquivos de 10 MB)</small></label>
-     <input id="pdf-${esc(p.id)}" type="file" name="arquivos" accept="application/pdf,.pdf" multiple></div>${valorVenc}`
+    ?`<div class="boleto-field"><label class="field" for="pdf-${esc(p.id)}">PDF do boleto <small>(obrigatório para emitido · até 20 PDFs de 20 MB, soltos ou em ZIP)</small></label>
+     <input id="pdf-${esc(p.id)}" type="file" name="arquivos" accept="application/pdf,.pdf,application/zip,.zip" multiple></div>${valorVenc}`
     :`<p class="boleto-aviso boleto-entrega">O Digi+ envia o boleto para o e-mail do contrato: <strong>${esc(p.dados?.email||'—')}</strong>. Emita no Digi+ e responda "Enviado ao e-mail".</p>${valorVenc}`;
   return `<form class="atendimento-resposta" data-at-answer="${esc(p.id)}"><label class="field">Resultado<select name="status">${opts}</select></label>${fields}
    <label class="field">Mensagem para quem pediu <small>(opcional)</small><textarea name="resposta" maxlength="1000" rows="2"></textarea></label>
@@ -922,22 +922,24 @@
    f.querySelector('[role="status"]').textContent='Marque se a fatura está enquadrada e se há saldo credor.';return;
   }
   // Master: os PDFs sobem para o Storage, na pasta do pedido, antes da resposta.
-  const input=f.querySelector('input[type="file"][name="arquivos"]'),files=data.status==='emitido'&&input?[...input.files]:[];
+  // ZIPs são abertos aqui e conferidos (boleto-arquivos.js); só PDFs verdadeiros sobem.
+  const input=f.querySelector('input[type="file"][name="arquivos"]');let files=[];
   if(input&&data.status==='emitido'){
-   const problem=!files.length?'Anexe o PDF do boleto.':files.length>5?'Anexe no máximo 5 PDFs.'
-    :files.some(x=>!/\.pdf$/i.test(x.name)&&x.type!=='application/pdf')?'Anexe só arquivos PDF.':files.some(x=>x.size>10485760)?'Cada PDF pode ter até 10 MB.':'';
-   if(problem){status.textContent=problem;input.setAttribute('aria-invalid','true');input.focus();return;}
+   if([...input.files].some(x=>/\.zip$/i.test(x.name)))status.textContent='Conferindo o ZIP…';
+   button.disabled=true;
+   try{files=await window.BoletoArquivos.prepararPdfs(input.files);}
+   catch(e){button.disabled=false;status.textContent=e.anexo?e.message:'Não foi possível ler os anexos.';input.setAttribute('aria-invalid','true');input.focus();return;}
    input.removeAttribute('aria-invalid');
   }
   button.disabled=true;status.textContent='Enviando…';
   try{
    if(files.length){
     resultado.arquivos=[];
-    for(const [i,file] of files.entries()){
+    for(const [i,{nome,arquivo}] of files.entries()){
      status.textContent=files.length>1?`Enviando PDF ${i+1} de ${files.length}…`:'Enviando PDF…';
      const path=`${f.dataset.atAnswer}/${crypto.randomUUID()}.pdf`;
-     await sbUpload('boletos',path,file.type?file:new Blob([file],{type:'application/pdf'}));
-     resultado.arquivos.push({path,nome:file.name});
+     await sbUpload('boletos',path,arquivo);
+     resultado.arquivos.push({path,nome});
     }
     status.textContent='Enviando…';
    }
