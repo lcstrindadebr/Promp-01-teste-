@@ -66,7 +66,7 @@
   chip.innerHTML=`<span class="saldo-chip-rotulo">Saldo</span><strong>${money(v)}</strong>${retido>0?`<small class="saldo-chip-retido">${money(retido)} retido</small>`:''}`;
   chip.classList.toggle('negativo',v<0);
   chip.setAttribute('aria-label','Saldo disponível da empresa: '+money(v)+(retido>0?', '+money(retido)+' retido em boletos em andamento':'')+'. Fazer recarga');
-  chip.title=retido>0?`Disponível ${money(v)} · ${money(retido)} retido em boletos que ainda não foram emitidos`:'Saldo da empresa · clique para fazer uma recarga';
+  chip.title=retido>0?`Disponível ${money(v)} · ${money(retido)} retido em boletos em atendimento`:'Saldo da empresa · clique para fazer uma recarga';
   $d('#recargaSaldoAtual').textContent=money(v)+(retido>0?` (mais ${money(retido)} retido em boletos em andamento)`:'');
  }
  async function carregarSaldo(){
