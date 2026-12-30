@@ -49,8 +49,10 @@ do $$ declare f sr; r jsonb; g jsonb; g2 jsonb; begin
  perform public.admin_cobranca_bonus(f.company,'digimais',1,'Bônus');
  insert into public.pedidos(tenant_id,user_id,modulo,provedor,nome,cpf) values(f.company,f.dono,'boleto','digimais','Ana','00000000191') returning id into f.p1;
  if apoiarcred_private.saldo_reais(f.company)<>425.50 or (select saldo from apoiarcred_private.carteiras where tenant_id=f.company and provedor='digimais')<>0 then raise exception 'não usou o bônus primeiro';end if;
- -- Depois, o saldo: Master R$ 350 -> sobra 75,50.
+ -- Depois, o saldo: Master R$ 350 fica retido quando entra em atendimento -> sobra 75,50.
  insert into public.pedidos(tenant_id,user_id,modulo,provedor,nome,cpf) values(f.company,f.dono,'boleto','master','Bia','00000000272') returning id into f.p2;
+ if apoiarcred_private.saldo_reais(f.company)<>425.50 then raise exception 'Master na fila reteve';end if;
+ update public.pedidos set status='solicitado' where id=f.p2;
  if apoiarcred_private.saldo_reais(f.company)<>75.50 then raise exception 'Master não descontou: %',apoiarcred_private.saldo_reais(f.company);end if;
  -- Sem saldo para outro Master: recusa com mensagem de recarga.
  begin insert into public.pedidos(tenant_id,user_id,modulo,provedor,nome,cpf) values(f.company,f.dono,'boleto','master','Caio','00000000353');raise exception 'pediu sem saldo';
@@ -59,7 +61,9 @@ do $$ declare f sr; r jsonb; g jsonb; g2 jsonb; begin
  update public.pedidos set status='recusado' where id=f.p2;
  if apoiarcred_private.saldo_reais(f.company)<>425.50 then raise exception 'recusa não devolveu reais';end if;
  update public.pedidos set status='aguardando' where id=f.p2;
- if apoiarcred_private.saldo_reais(f.company)<>75.50 then raise exception 'reabertura não cobrou';end if;
+ if apoiarcred_private.saldo_reais(f.company)<>425.50 then raise exception 'voltar para a fila reteve';end if;
+ update public.pedidos set status='solicitado' where id=f.p2;
+ if apoiarcred_private.saldo_reais(f.company)<>75.50 then raise exception 'atendimento não reteve';end if;
  delete from public.pedidos where id=f.p2;
  if apoiarcred_private.saldo_reais(f.company)<>425.50 then raise exception 'cancelamento não devolveu';end if;
  update public.pedidos set status='erro' where id=f.p1;
@@ -85,7 +89,8 @@ do $$ declare f sr; r jsonb; g jsonb; g2 jsonb; begin
  if (public.saldo_empresa()->>'saldo')::numeric<>10 then raise exception 'outra empresa vê o saldo errado';end if;
 
  -- Estorno do Pix retira o valor mesmo já usado: saldo fica negativo e bloqueia.
- insert into public.pedidos(tenant_id,user_id,modulo,provedor,nome,cpf) values(f.company,f.dono,'boleto','master','Davi','00000000434');
+ insert into public.pedidos(tenant_id,user_id,modulo,provedor,nome,cpf) values(f.company,f.dono,'boleto','master','Davi','00000000434') returning id into f.p2;
+ update public.pedidos set status='solicitado' where id=f.p2;
  perform public.cobranca_pagamento_atualizar('pay_r3','REFUNDED',425.50,g->>'pagamento_id');
  if apoiarcred_private.saldo_reais(f.company)<>-350 then raise exception 'estorno: %',apoiarcred_private.saldo_reais(f.company);end if;
  begin insert into public.pedidos(tenant_id,user_id,modulo,provedor,nome,cpf) values(f.company,f.dono,'boleto','digimais','Eva','00000000515');

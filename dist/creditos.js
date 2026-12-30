@@ -18,7 +18,7 @@
  const canSee=()=>Boolean(authenticated&&currentAccess?.active&&currentAccess.tenant);
  let state=null;
  panel.innerHTML=`<section class="card cred-card"><div class="heading"><div><span class="section-kicker">EMPRESA · SALDO</span><h2>Saldo da empresa</h2>
-<p>Recarregue por Pix o valor que quiser. Para pedir um boleto é preciso ter saldo: o valor fica retido até o boleto ser emitido e só então é descontado. Boleto recusado, com erro ou cancelado libera o valor retido. Cada CPF higienizado desconta do saldo; consulta sem resultado devolve o valor.</p></div>
+<p>Recarregue por Pix o valor que quiser. Para pedir um boleto é preciso ter saldo. No Master, o valor só fica retido quando o pedido entra em atendimento e só é descontado quando o boleto é emitido; no Digi+, fica retido ao pedir. Boleto recusado, com erro ou cancelado libera o valor retido. Cada CPF higienizado desconta do saldo; consulta sem resultado devolve o valor.</p></div>
 <span id="credSituacao" class="pill">Carregando…</span></div>
 <div class="cred-saldo"><div><span class="muted">Saldo disponível</span><strong id="credSaldo">—</strong><small id="credRetido" class="muted" hidden></small></div>
 <button type="button" class="primary" id="credRecarga">Fazer recarga</button></div>
@@ -35,7 +35,7 @@
   const saldo=Number(s.saldo_reais||0);
   $('#credSaldo').textContent=money(saldo);$('#credSaldo').classList.toggle('cred-negativo',saldo<0);
   const retido=Number(s.saldo_retido||0);$('#credRetido').hidden=!(retido>0);
-  $('#credRetido').textContent=`+ ${money(retido)} retido em boletos que ainda não foram emitidos`;
+  $('#credRetido').textContent=`+ ${money(retido)} retido em boletos em atendimento`;
   $('#credRecarga').hidden=!s.pode_recarregar;
   const carteiras=[...(s.carteiras||[])].sort((a,b)=>(ORDEM[a.provedor]||9)-(ORDEM[b.provedor]||9));
   $('#credCarteiras').innerHTML=(s.pode_recarregar?carteiras.map(c=>`<article class="cred-wallet"><span class="cred-wallet-banco">${esc(ITEM[c.provedor]||c.provedor)}</span>
